@@ -3215,9 +3215,9 @@ private fun KeyboardProofreadDiffPanel(
     isBusy: Boolean,
     onClose: () -> Unit
 ) {
-    // Result text must contrast with the keyboard surface even when a custom theme
-    // contains a stale or mismatched text color setting.
-    val resultTextColor = if (palette.isDark) Color(0xFFF5F5F5) else Color(0xFF1A1A1A)
+    // Keep AI results readable in every keyboard theme, including light themes.
+    val resultBackground = Color(0xFF151A21)
+    val resultTextColor = Color(0xFFF5F5F5)
     val correctedLine = remember(review.originalText, review.correctedText, resultTextColor) {
         buildAnnotatedString {
             WordDiffUtil.computeWordDiff(review.originalText, review.correctedText)
@@ -3244,7 +3244,11 @@ private fun KeyboardProofreadDiffPanel(
         }
     }
     Column(
-        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(resultBackground)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         val isTranslation = review.targetLanguage != null
