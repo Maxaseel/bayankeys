@@ -3374,6 +3374,8 @@ private fun KeyboardProofreadDiffPanel(
                         Icons.Rounded.Bolt,
                         "لصق تدريجي",
                         palette,
+                        containerColor = Color(0xFFF59E0B),
+                        contentColor = Color(0xFF3B2500),
                         enabled = !review.isApplied && !review.canRedo,
                         onClick = onApplyGradually
                     )
@@ -3409,12 +3411,14 @@ private fun ResultIconButton(
     icon: ImageVector,
     description: String,
     palette: ResolvedKeyboardPalette,
+    containerColor: Color = palette.accent,
+    contentColor: Color = Color.White,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(onClick = onClick, enabled = enabled, shape = CircleShape,
-        color = palette.accent.copy(alpha = if (enabled) 1f else 0.45f),
-        contentColor = Color.White, modifier = Modifier.size(38.dp).testTag("result_${description}")) {
+        color = containerColor.copy(alpha = if (enabled) 1f else 0.45f),
+        contentColor = contentColor, modifier = Modifier.size(38.dp).testTag("result_${description}")) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = description, modifier = Modifier.size(21.dp))
         }
