@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -80,6 +82,7 @@ fun ClipboardDictionaryScreen(
     onTogglePinClip: (ClipboardEntity) -> Unit,
     onDeleteClip: (Long) -> Unit,
     onMovePinnedClip: (ClipboardEntity, Int) -> Unit = { _, _ -> },
+    onMovePinnedClipTo: (ClipboardEntity, Int) -> Unit = { _, _ -> },
     onClearUnpinned: () -> Unit,
     onAddCustomWord: (String, KeyboardLanguage) -> Unit,
     onDeleteLearnedWord: (String, String) -> Unit,
@@ -345,6 +348,9 @@ fun ClipboardDictionaryScreen(
                             onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
                             onDelete = { onDeleteClip(clip.id) },
                             onMove = { direction -> onMovePinnedClip(clip, direction) },
+                            onMoveTo = { target -> onMovePinnedClipTo(clip, target) },
+                            startIndex = pinned.indexOfFirst { it.id == clip.id },
+                            itemCount = pinned.size,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -391,23 +397,53 @@ private fun ClipCard(
     onCopy: () -> Unit,
     onDelete: () -> Unit,
     onMove: (Int) -> Unit = {},
+    onMoveTo: (Int) -> Unit = {},
+    startIndex: Int = -1,
+    itemCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    var isDragging by remember(clip.id) { mutableStateOf(false) }
+    var dragX by remember(clip.id) { mutableStateOf(0f) }
+    var dragY by remember(clip.id) { mutableStateOf(0f) }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (pinned) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
         border = BorderStroke(if (pinned) 1.5.dp else 1.dp, if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-        modifier = modifier.pointerInput(pinned, clip.id) {
+        modifier = modifier
+            .graphicsLayer {
+                translationX = if (isDragging) dragX else 0f
+                translationY = if (isDragging) dragY else 0f
+                rotationZ = if (isDragging) (kotlin.math.sin((dragX + dragY) / 24f) * 3f).toFloat() else 0f
+                shadowElevation = if (isDragging) 18.dp.toPx() else 0f
+            }
+            .pointerInput(pinned, clip.id, startIndex, itemCount) {
             if (pinned) {
-                var dragDistance = 0f
-                detectVerticalDragGestures(
-                    onVerticalDrag = { _, dragAmount -> dragDistance += dragAmount },
-                    onDragEnd = {
-                        if (kotlin.math.abs(dragDistance) > 36f) {
-                            onMove(if (dragDistance > 0) 1 else -1)
-                        }
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        isDragging = true
+                        dragX = 0f
+                        dragY = 0f
                     },
-                    onDragCancel = { dragDistance = 0f }
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragX += amount.x
+                        dragY += amount.y
+                    },
+                    onDragEnd = {
+                        val horizontalShift = (dragX / 260f).roundToInt()
+                        val verticalShift = (dragY / 120f).roundToInt() * 2
+                        val target = (startIndex + horizontalShift + verticalShift)
+                            .coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+                        isDragging = false
+                        dragX = 0f
+                        dragY = 0f
+                        if (itemCount > 0 && target != startIndex) onMoveTo(target)
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        dragX = 0f
+                        dragY = 0f
+                    }
                 )
             }
         }

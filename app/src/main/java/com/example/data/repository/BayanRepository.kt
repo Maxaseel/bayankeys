@@ -154,6 +154,20 @@ class BayanRepository(
         dao.updateClipboardPinOrder(other.id, currentOrder)
     }
 
+    suspend fun movePinnedClipboardTo(item: ClipboardEntity, targetIndex: Int) = withContext(Dispatchers.IO) {
+        if (!item.isPinned) return@withContext
+        val pinned = dao.getClipboardItemsOnce(200).filter { it.isPinned }.toMutableList()
+        val currentIndex = pinned.indexOfFirst { it.id == item.id }
+        if (currentIndex < 0 || pinned.isEmpty()) return@withContext
+        val safeTarget = targetIndex.coerceIn(0, pinned.lastIndex)
+        if (safeTarget == currentIndex) return@withContext
+        val moving = pinned.removeAt(currentIndex)
+        pinned.add(safeTarget, moving)
+        pinned.forEachIndexed { index, clip ->
+            dao.updateClipboardPinOrder(clip.id, index.toLong() + 1L)
+        }
+    }
+
     suspend fun deleteClipboard(id: Long) = withContext(Dispatchers.IO) {
         dao.deleteClipboardItem(id)
     }

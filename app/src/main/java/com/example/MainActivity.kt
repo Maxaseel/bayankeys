@@ -540,6 +540,7 @@ private fun BayanAppShell(
                             onTogglePinClip = viewModel::togglePinClipboard,
                             onDeleteClip = viewModel::deleteClipboard,
                             onMovePinnedClip = viewModel::movePinnedClipboard,
+                            onMovePinnedClipTo = viewModel::movePinnedClipboardTo,
                             onClearUnpinned = viewModel::clearUnpinnedClipboard,
                             onAddCustomWord = viewModel::addCustomWord,
                             onDeleteLearnedWord = viewModel::deleteLearnedWord,

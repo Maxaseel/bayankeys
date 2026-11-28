@@ -581,6 +581,10 @@ class BayanViewModel(
         viewModelScope.launch { repository.movePinnedClipboard(item, direction) }
     }
 
+    fun movePinnedClipboardTo(item: ClipboardEntity, targetIndex: Int) {
+        viewModelScope.launch { repository.movePinnedClipboardTo(item, targetIndex) }
+    }
+
     fun deleteClipboard(id: Long) {
         viewModelScope.launch { repository.deleteClipboard(id) }
     }

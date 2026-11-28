@@ -692,6 +692,13 @@ data class ToolbarVisibilityConfig(
         val currentIdx = order.indexOf(action)
         if (currentIdx == -1) return this
         val targetIdx = (currentIdx + delta).coerceIn(0, order.lastIndex)
+        return moveActionTo(action, targetIdx)
+    }
+
+    fun moveActionTo(action: ToolbarAction, targetIndex: Int): ToolbarVisibilityConfig {
+        val currentIdx = order.indexOf(action)
+        if (currentIdx == -1 || order.isEmpty()) return this
+        val targetIdx = targetIndex.coerceIn(0, order.lastIndex)
         if (targetIdx == currentIdx) return this
         val mutable = order.toMutableList()
         val removed = mutable.removeAt(currentIdx)

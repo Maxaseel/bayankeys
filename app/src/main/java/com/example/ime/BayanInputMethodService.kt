@@ -510,6 +510,10 @@ class BayanInputMethodService :
         val isMultiLine = (currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
         if (!isMultiLine && imeAction != EditorInfo.IME_ACTION_NONE && imeAction != EditorInfo.IME_ACTION_UNSPECIFIED) {
             ic.performEditorAction(imeAction)
+        } else if (isMultiLine) {
+            // Commit the newline directly. Sending a raw KeyEvent can make some
+            // editors restart the input view, which visibly shifts the toolbar.
+            ic.commitText("\n", 1)
         } else {
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
