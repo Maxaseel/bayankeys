@@ -3215,25 +3215,25 @@ private fun KeyboardProofreadDiffPanel(
     isBusy: Boolean,
     onClose: () -> Unit
 ) {
-    val correctedLine = remember(review.originalText, review.correctedText) {
+    val correctedLine = remember(review.originalText, review.correctedText, palette.text) {
         buildAnnotatedString {
             WordDiffUtil.computeWordDiff(review.originalText, review.correctedText)
                 .filter { it.kind != DiffKind.WRONG_REMOVED }
                 .forEach { segment ->
-                    val color = if (segment.kind == DiffKind.CORRECTED_ADDED) Color(0xFF20B99B) else Color.White
+                    val color = if (segment.kind == DiffKind.CORRECTED_ADDED) Color(0xFF20B99B) else palette.text
                     pushStyle(SpanStyle(color = color))
                     append(segment.text)
                     pop()
                 }
         }
     }
-    val originalLine = remember(review.originalText, review.correctedText) {
+    val originalLine = remember(review.originalText, review.correctedText, palette.text) {
         buildAnnotatedString {
             append("الأصلي: ")
             WordDiffUtil.computeWordDiff(review.originalText, review.correctedText)
                 .filter { it.kind != DiffKind.CORRECTED_ADDED }
                 .forEach { segment ->
-                    val color = if (segment.kind == DiffKind.WRONG_REMOVED) Color(0xFFEF5350) else Color.White
+                    val color = if (segment.kind == DiffKind.WRONG_REMOVED) Color(0xFFEF5350) else palette.text
                     pushStyle(SpanStyle(color = color))
                     append(segment.text)
                     pop()
@@ -3279,7 +3279,7 @@ private fun KeyboardProofreadDiffPanel(
                 ) {
                     Text(
                         text = "النتيجة:",
-                        color = Color(0xFF9B9B9B),
+                        color = palette.text.copy(alpha = 0.65f),
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = LocalBayanFontFamily.current
@@ -3298,7 +3298,7 @@ private fun KeyboardProofreadDiffPanel(
                         ) {
                             Text(
                                 text = review.targetLanguage!!.labelEn,
-                                color = Color.White,
+                                color = palette.text,
                                 fontSize = 16.sp,
                                 fontFamily = LocalBayanFontFamily.current
                             )
@@ -3309,7 +3309,7 @@ private fun KeyboardProofreadDiffPanel(
                 Text(
                     text = review.correctedText,
                     modifier = Modifier.fillMaxWidth(),
-                    color = Color.White,
+                    color = palette.text,
                     fontSize = 19.sp,
                     lineHeight = 29.sp,
                     fontFamily = LocalBayanFontFamily.current,
