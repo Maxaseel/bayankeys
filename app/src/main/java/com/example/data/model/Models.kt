@@ -654,7 +654,7 @@ enum class ToolbarAction(
         fun fromId(id: String?): ToolbarAction? = entries.firstOrNull { it.id == id }
 
         fun defaultOrder(): List<ToolbarAction> = listOf(
-            PROOFREAD, BOTS, CLIPBOARD, QUICK_TOOLS, VOICE, PASSWORDS, TRANSLATE, EMOJI, SETTINGS
+            PROOFREAD, TRANSLATE, CLIPBOARD, BOTS, EMOJI, QUICK_TOOLS, PASSWORDS, SETTINGS
         )
     }
 }

@@ -298,7 +298,14 @@ object KeyboardLayouts {
             return numpadRows(language, numberRowStyle)
         }
         val core = when (layer) {
-            KeyboardLayer.SYMBOLS_1 -> symbols1Rows
+            KeyboardLayer.SYMBOLS_1 -> symbols1Rows.map { row ->
+                row.map { key ->
+                    if (key.output == "?") {
+                        val question = if (language == KeyboardLanguage.ARABIC) "؟" else "?"
+                        key.copy(label = question, output = question, shiftLabel = question, shiftOutput = question)
+                    } else key
+                }
+            }
             KeyboardLayer.SYMBOLS_2 -> symbols2Rows
             KeyboardLayer.NUMPAD -> emptyList()
             KeyboardLayer.LETTERS -> {

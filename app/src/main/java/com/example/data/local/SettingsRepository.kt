@@ -226,13 +226,12 @@ class SettingsRepository(private val context: Context) {
 
     val toolbarVisibilityFlow: Flow<ToolbarVisibilityConfig> = context.bayanDataStore.data.map { prefs ->
         val rawOrder = prefs[Keys.TB_ORDER]
-        val parsedOrder = if (rawOrder.isNullOrBlank()) {
-            ToolbarAction.defaultOrder() + ToolbarAction.entries.filter { it.isQuickInputTool }
-        } else {
-            val saved = rawOrder.split(",").mapNotNull { ToolbarAction.fromId(it.trim()) }.distinct()
-            val missing = ToolbarAction.entries.filter { it !in saved }
-            saved + missing
-        }
+        val savedQuickTools = rawOrder.orEmpty().split(",")
+            .mapNotNull { ToolbarAction.fromId(it.trim()) }
+            .filter { it.isQuickInputTool }
+            .distinct()
+        val parsedOrder = ToolbarAction.defaultOrder() +
+            (savedQuickTools + ToolbarAction.entries.filter { it.isQuickInputTool && it !in savedQuickTools }).distinct()
         val rawHidden = prefs[Keys.TB_HIDDEN]
         val hiddenSet = if (rawHidden != null) {
             rawHidden.split(",").mapNotNull { ToolbarAction.fromId(it.trim()) }.toSet()

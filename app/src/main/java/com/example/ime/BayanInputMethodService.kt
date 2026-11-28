@@ -101,6 +101,8 @@ class BayanInputMethodService :
     private val composingWord = StringBuilder()
     private var previousWord: String? = null
     private var lastShiftTapTime = 0L
+    private var symbolReturnTapCount = 0
+    private var lastSymbolToggleTime = 0L
 
     private var undoBackupFullText: String? = null
     private var redoBackupFullText: String? = null
@@ -467,6 +469,21 @@ class BayanInputMethodService :
 
     private fun handleSymbolsToggle() {
         val current = keyboardState.value
+        val now = SystemClock.uptimeMillis()
+        if (current.layer == KeyboardLayer.LETTERS) {
+            symbolReturnTapCount = 0
+            lastSymbolToggleTime = now
+        } else {
+            symbolReturnTapCount = if (now - lastSymbolToggleTime <= 450L) {
+                symbolReturnTapCount + 1
+            } else 1
+            lastSymbolToggleTime = now
+            if (symbolReturnTapCount >= 2) {
+                symbolReturnTapCount = 0
+                keyboardState.value = current.copy(layer = KeyboardLayer.LETTERS)
+                return
+            }
+        }
         val nextLayer = when (current.layer) {
             KeyboardLayer.LETTERS -> KeyboardLayer.SYMBOLS_1
             KeyboardLayer.SYMBOLS_1 -> KeyboardLayer.SYMBOLS_2
