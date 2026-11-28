@@ -3358,24 +3358,16 @@ private fun KeyboardProofreadDiffPanel(
                         Icon(Icons.Rounded.Check, contentDescription = "تطبيق", modifier = Modifier.size(20.dp))
                     }
                 }
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xFFF59E0B).copy(alpha = if (review.isApplied || review.canRedo) 0.35f else 0.18f),
-                    contentColor = Color(0xFFF59E0B),
-                    modifier = Modifier.width(112.dp).height(44.dp)
-                        .clickable(enabled = !review.isApplied && !review.canRedo, onClick = onApplyGradually)
-                ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = "لصق تدريجي", modifier = Modifier.size(19.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("لصق تدريجي", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = LocalBayanFontFamily.current)
-                    }
-                }
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     ResultReportButton(palette)
+                    ResultIconButton(
+                        Icons.Rounded.Bolt,
+                        "لصق تدريجي",
+                        palette,
+                        enabled = !review.isApplied && !review.canRedo,
+                        onClick = onApplyGradually
+                    )
                     ResultIconButton(Icons.AutoMirrored.Rounded.Redo, "إعادة", palette, enabled = review.canRedo, onClick = onRedoApplied)
                     ResultIconButton(Icons.AutoMirrored.Rounded.Undo, "تراجع", palette, enabled = review.isApplied, onClick = onUndoApplied)
                     ResultIconButton(Icons.Rounded.ContentCopy, "نسخ", palette, onClick = onCopy)
