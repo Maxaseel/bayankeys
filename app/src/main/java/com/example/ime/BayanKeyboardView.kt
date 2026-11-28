@@ -3347,10 +3347,8 @@ private fun KeyboardProofreadDiffPanel(
                     color = palette.accent.copy(alpha = if (review.isApplied || review.canRedo) 0.55f else 1f),
                     contentColor = Color.White,
                     modifier = Modifier.width(96.dp).height(44.dp).clip(RoundedCornerShape(24.dp))
-                        .combinedClickable(
-                            onClick = { if (!review.isApplied && !review.canRedo) onApply() },
-                            onLongClick = { if (!review.isApplied && !review.canRedo) onApplyGradually() }
-                        ).testTag("proofread_apply_button")
+                        .clickable(enabled = !review.isApplied && !review.canRedo, onClick = onApply)
+                        .testTag("proofread_apply_button")
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center) {
@@ -3358,6 +3356,21 @@ private fun KeyboardProofreadDiffPanel(
                             fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = LocalBayanFontFamily.current)
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.Rounded.Check, contentDescription = "تطبيق", modifier = Modifier.size(20.dp))
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xFFF59E0B).copy(alpha = if (review.isApplied || review.canRedo) 0.35f else 0.18f),
+                    contentColor = Color(0xFFF59E0B),
+                    modifier = Modifier.width(112.dp).height(44.dp)
+                        .clickable(enabled = !review.isApplied && !review.canRedo, onClick = onApplyGradually)
+                ) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = "لصق تدريجي", modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("لصق تدريجي", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = LocalBayanFontFamily.current)
                     }
                 }
                 Spacer(Modifier.weight(1f))

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -693,47 +694,23 @@ fun HomeScreen(
                                             Spacer(Modifier.width(6.dp))
                                             Text(pick(isAr, "نسخ", "Copy"), style = MaterialTheme.typography.labelLarge)
                                         }
-                                        @OptIn(ExperimentalFoundationApi::class)
-                                        Surface(
+                                        Button(
+                                            onClick = onApplyPlaygroundDiff,
                                             shape = RoundedCornerShape(12.dp),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier
-                                                .weight(1.2f)
-                                                .height(48.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .combinedClickable(
-                                                    onClick = onApplyPlaygroundDiff,
-                                                    onLongClick = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        onApplyPlaygroundDiffGradually()
-                                                    }
-                                                )
-                                                .testTag("diff_apply_button")
+                                            modifier = Modifier.weight(1f).height(48.dp).testTag("diff_apply_button")
                                         ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(horizontal = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center
-                                            ) {
-                                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(pick(isAr, "تطبيق", "Apply"), style = MaterialTheme.typography.labelLarge)
-                                                Spacer(Modifier.width(6.dp))
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f),
-                                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                                ) {
-                                                    Text(
-                                                        text = pick(isAr, "⚡ مطوّل", "⚡ Hold"),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                    )
-                                                }
-                                            }
+                                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(pick(isAr, "تطبيق", "Apply"), style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onApplyPlaygroundDiffGradually,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f).height(48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(pick(isAr, "لصق تدريجي", "Gradual paste"), style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                 }
