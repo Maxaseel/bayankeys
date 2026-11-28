@@ -6,7 +6,6 @@ import com.example.data.local.CustomBotEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.LearnedWordEntity
 import com.example.data.local.PasswordEntryEntity
-import com.example.data.local.SeedDictionary
 import com.example.data.local.SettingsRepository
 import com.example.data.local.WordBigramEntity
 import com.example.data.model.BotIconOption
@@ -69,48 +68,11 @@ class BayanRepository(
         }
     }
 
+    /**
+     * A fresh installation intentionally starts with no learned words and no pinned clips.
+     * User-created data is still populated normally through the regular insert methods.
+     */
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-        val isEmptyDb = dao.getTopWordsForLanguage(KeyboardLanguage.ARABIC.code, 1).isEmpty()
-        if (!isEmptyDb && settings.isDictionarySeeded()) return@withContext
-        val now = System.currentTimeMillis()
-        val entities = buildList {
-            SeedDictionary.arabicCoreWords.forEachIndexed { idx, w ->
-                add(LearnedWordEntity(w, KeyboardLanguage.ARABIC.code, frequency = 250 - idx.coerceAtMost(200), lastUsedAt = now))
-            }
-            SeedDictionary.englishCoreWords.forEachIndexed { idx, w ->
-                add(LearnedWordEntity(w, KeyboardLanguage.ENGLISH.code, frequency = 250 - idx.coerceAtMost(200), lastUsedAt = now))
-            }
-            SeedDictionary.frenchCoreWords.forEachIndexed { idx, w ->
-                add(LearnedWordEntity(w, KeyboardLanguage.FRENCH.code, frequency = 120 - idx.coerceAtMost(90), lastUsedAt = now))
-            }
-            SeedDictionary.spanishCoreWords.forEachIndexed { idx, w ->
-                add(LearnedWordEntity(w, KeyboardLanguage.SPANISH.code, frequency = 120 - idx.coerceAtMost(90), lastUsedAt = now))
-            }
-            SeedDictionary.turkishCoreWords.forEachIndexed { idx, w ->
-                add(LearnedWordEntity(w, KeyboardLanguage.TURKISH.code, frequency = 120 - idx.coerceAtMost(90), lastUsedAt = now))
-            }
-        }
-        dao.insertWordsIgnore(entities)
-        SeedDictionary.initialBigrams.forEach { (prev, next, lang) ->
-            dao.insertBigram(WordBigramEntity(prev, next, lang, frequency = 25, lastUsedAt = now))
-        }
-        // Add helpful starter pinned clips
-        if (dao.getClipboardItemsOnce(1).isEmpty()) {
-            dao.insertClipboardItem(
-                ClipboardEntity(
-                    text = "السلام عليكم ورحمة الله وبركاته",
-                    timestamp = now,
-                    isPinned = true
-                )
-            )
-            dao.insertClipboardItem(
-                ClipboardEntity(
-                    text = "Thank you for reaching out! I will get back to you shortly.",
-                    timestamp = now - 1000,
-                    isPinned = true
-                )
-            )
-        }
         settings.markDictionarySeeded()
     }
 

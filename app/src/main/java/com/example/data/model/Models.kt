@@ -438,7 +438,7 @@ enum class KeyboardFontStyle(
 }
 
 data class KeyboardThemeConfig(
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.DARK,
     val presetId: String = KeyboardThemePresets.midnightEmerald.id,
     val backgroundArgb: Long = KeyboardThemePresets.midnightEmerald.backgroundArgb,
     val keyArgb: Long = KeyboardThemePresets.midnightEmerald.keyArgb,
@@ -582,11 +582,11 @@ data class KeyboardSizeConfig(
 )
 
 data class AiProviderConfig(
-    val aiProvider: AiProviderType = AiProviderType.GEMINI,
+    val aiProvider: AiProviderType = AiProviderType.EXAM1,
     val activeCustomProviderId: Long? = null,
     val activeCustomProviderName: String? = null,
     val aiApiKey: String = "",
-    val aiModel: String = AiProviderType.GEMINI.defaultModel,
+    val aiModel: String = AiProviderType.EXAM1.defaultModel,
     val aiCustomBaseUrl: String = AiProviderType.CUSTOM.defaultBaseUrl,
     val translationProvider: TranslationProviderType = TranslationProviderType.USE_AI,
     val translationApiKey: String = "",
@@ -785,17 +785,17 @@ enum class GradualPasteMode(
 }
 
 data class GradualPasteConfig(
-    val enabled: Boolean = false,
+    val enabled: Boolean = true,
     val mode: GradualPasteMode = GradualPasteMode.CHAR_BY_CHAR,
-    val charSpeed: Int = 25,
-    val wordSpeed: Int = 22,
-    val spaceNewlineRhythm: Int = 20,
-    val arrowNavSpeed: Int = 25,
-    val naturalRhythmPulse: Int = 15,
-    val breathIntensity: Int = 18,
-    val charsBeforeBreath: Int = 25,
-    val breathPauseDuration: Int = 20,
-    val startDelay: Int = 10
+    val charSpeed: Int = 10,
+    val wordSpeed: Int = 6,
+    val spaceNewlineRhythm: Int = 8,
+    val arrowNavSpeed: Int = 5,
+    val naturalRhythmPulse: Int = 42,
+    val breathIntensity: Int = 26,
+    val charsBeforeBreath: Int = 6,
+    val breathPauseDuration: Int = 30,
+    val startDelay: Int = 20
 ) {
     fun charDelayMs(): Int = (169 - (charSpeed.coerceIn(1, 50) - 1) * 3.333f).toInt().coerceAtLeast(8)
     fun wordDelayMs(): Int = (280 - (wordSpeed.coerceIn(1, 50) - 1) * 5.2f).toInt().coerceAtLeast(18)

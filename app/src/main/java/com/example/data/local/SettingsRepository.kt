@@ -127,13 +127,13 @@ class SettingsRepository(private val context: Context) {
     val appThemeModeFlow: Flow<ThemeMode> = context.bayanDataStore.data.map { prefs ->
         prefs[Keys.APP_THEME_MODE]?.let { id ->
             ThemeMode.entries.firstOrNull { it.id == id }
-        } ?: ThemeMode.SYSTEM
+        } ?: ThemeMode.DARK
     }
 
     val themeConfigFlow: Flow<KeyboardThemeConfig> = context.bayanDataStore.data.map { prefs ->
         val defaultPreset = KeyboardThemePresets.midnightEmerald
         KeyboardThemeConfig(
-            themeMode = ThemeMode.fromId(prefs[Keys.THEME_MODE]),
+            themeMode = prefs[Keys.THEME_MODE]?.let { ThemeMode.fromId(it) } ?: ThemeMode.DARK,
             presetId = prefs[Keys.PRESET_ID] ?: defaultPreset.id,
             backgroundArgb = prefs[Keys.BG_ARGB] ?: defaultPreset.backgroundArgb,
             keyArgb = prefs[Keys.KEY_ARGB] ?: defaultPreset.keyArgb,
@@ -149,17 +149,17 @@ class SettingsRepository(private val context: Context) {
 
     val gradualPasteConfigFlow: Flow<GradualPasteConfig> = context.bayanDataStore.data.map { prefs ->
         GradualPasteConfig(
-            enabled = prefs[Keys.GP_ENABLED] ?: false,
+            enabled = prefs[Keys.GP_ENABLED] ?: true,
             mode = GradualPasteMode.fromId(prefs[Keys.GP_MODE]),
-            charSpeed = (prefs[Keys.GP_CHAR_SPEED] ?: 25).coerceIn(1, 50),
-            wordSpeed = (prefs[Keys.GP_WORD_SPEED] ?: 22).coerceIn(1, 50),
-            spaceNewlineRhythm = (prefs[Keys.GP_SPACE_RHYTHM] ?: 20).coerceIn(1, 50),
-            arrowNavSpeed = (prefs[Keys.GP_ARROW_SPEED] ?: 25).coerceIn(1, 50),
-            naturalRhythmPulse = (prefs[Keys.GP_NATURAL_PULSE] ?: 15).coerceIn(1, 50),
-            breathIntensity = (prefs[Keys.GP_BREATH_INTENSITY] ?: 18).coerceIn(1, 50),
-            charsBeforeBreath = (prefs[Keys.GP_CHARS_BEFORE_BREATH] ?: 25).coerceIn(1, 50),
-            breathPauseDuration = (prefs[Keys.GP_BREATH_DURATION] ?: 20).coerceIn(1, 50),
-            startDelay = (prefs[Keys.GP_START_DELAY] ?: 10).coerceIn(1, 50)
+            charSpeed = (prefs[Keys.GP_CHAR_SPEED] ?: 10).coerceIn(1, 50),
+            wordSpeed = (prefs[Keys.GP_WORD_SPEED] ?: 6).coerceIn(1, 50),
+            spaceNewlineRhythm = (prefs[Keys.GP_SPACE_RHYTHM] ?: 8).coerceIn(1, 50),
+            arrowNavSpeed = (prefs[Keys.GP_ARROW_SPEED] ?: 5).coerceIn(1, 50),
+            naturalRhythmPulse = (prefs[Keys.GP_NATURAL_PULSE] ?: 42).coerceIn(1, 50),
+            breathIntensity = (prefs[Keys.GP_BREATH_INTENSITY] ?: 26).coerceIn(1, 50),
+            charsBeforeBreath = (prefs[Keys.GP_CHARS_BEFORE_BREATH] ?: 6).coerceIn(1, 50),
+            breathPauseDuration = (prefs[Keys.GP_BREATH_DURATION] ?: 30).coerceIn(1, 50),
+            startDelay = (prefs[Keys.GP_START_DELAY] ?: 20).coerceIn(1, 50)
         )
     }
 
@@ -198,7 +198,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     val aiConfigFlow: Flow<AiProviderConfig> = context.bayanDataStore.data.map { prefs ->
-        val provider = AiProviderType.fromId(prefs[Keys.AI_PROVIDER])
+        val provider = prefs[Keys.AI_PROVIDER]?.let { AiProviderType.fromId(it) } ?: AiProviderType.EXAM1
         val customId = prefs[Keys.ACTIVE_CUSTOM_ID]?.takeIf { it > 0L }
         val customName = prefs[Keys.ACTIVE_CUSTOM_NAME]
         val tProvider = TranslationProviderType.fromId(prefs[Keys.TRANSLATION_PROVIDER])
