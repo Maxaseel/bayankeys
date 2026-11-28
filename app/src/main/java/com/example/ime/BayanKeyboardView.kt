@@ -1646,7 +1646,7 @@ private fun KeyboardClipboardPanel(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = if (gradualEnabled) "⚡ مطوّل = لصق تدريجي" else "مطوّل = لصق تدريجي (غير مفعل)",
+                text = if (gradualEnabled) "⚡ اضغط الزر للصق تدريجيًا • المطوّل اختصار" else "⚡ فعّل اللصق التدريجي من الإعدادات",
                 color = if (gradualEnabled) Color(0xFFF59E0B) else palette.text.copy(alpha = 0.55f),
                 fontSize = 9.5.sp,
                 fontFamily = LocalBayanFontFamily.current
@@ -1726,6 +1726,21 @@ private fun KeyboardClipboardPanel(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
+                                                .clickable { onGradualPaste(clip.text) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Bolt,
+                                                contentDescription = "لصق تدريجي",
+                                                tint = Color(0xFFF59E0B),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .size(24.dp)
@@ -1808,6 +1823,21 @@ private fun KeyboardClipboardPanel(
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
+                                                .clickable { onGradualPaste(clip.text) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Bolt,
+                                                contentDescription = "لصق تدريجي",
+                                                tint = Color(0xFFF59E0B),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .size(24.dp)
