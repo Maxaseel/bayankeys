@@ -3232,7 +3232,9 @@ private fun KeyboardProofreadDiffPanel(
     }
     val originalLine = remember(review.originalText, review.correctedText, resultTextColor) {
         buildAnnotatedString {
+            pushStyle(SpanStyle(color = resultTextColor))
             append("الأصلي: ")
+            pop()
             WordDiffUtil.computeWordDiff(review.originalText, review.correctedText)
                 .filter { it.kind != DiffKind.CORRECTED_ADDED }
                 .forEach { segment ->
