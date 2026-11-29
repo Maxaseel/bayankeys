@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -210,6 +211,7 @@ data class KeyboardUiState(
     val isAiBusy: Boolean = false,
     val isVoiceListening: Boolean = false,
     val isGradualPasting: Boolean = false,
+    val isSearchField: Boolean = false,
     val gradualPasteDisabledPrompt: Boolean = false,
     val statusMessage: String? = null,
     val isErrorStatus: Boolean = false,
@@ -407,12 +409,14 @@ fun BayanKeyboardView(
                     val rows = remember(
                         state.activeLanguage,
                         state.layer,
+                        state.isSearchField,
                         sizeConfig.showNumberRow,
                         sizeConfig.numberRowStyle
                     ) {
                         KeyboardLayouts.getRowsFor(
                             language = state.activeLanguage,
                             layer = state.layer,
+                            isSearchField = state.isSearchField,
                             showNumberRow = sizeConfig.showNumberRow,
                             numberRowStyle = sizeConfig.numberRowStyle
                         )
@@ -1483,8 +1487,8 @@ private fun KeyboardKeyButton(
                 modifier = Modifier.size(if (isPreviewMode) 15.dp else 19.dp)
             )
             KeyKind.ENTER -> Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
-                contentDescription = "Enter",
+                imageVector = if (spec.label == "⌕") Icons.Rounded.Search else Icons.AutoMirrored.Rounded.KeyboardReturn,
+                contentDescription = if (spec.label == "⌕") "بحث" else "Enter",
                 tint = fgColor,
                 modifier = Modifier.size(if (isPreviewMode) 16.dp else 20.dp)
             )
@@ -1628,8 +1632,14 @@ private fun KeyboardClipboardPanel(
     onDelete: (Long) -> Unit,
     onClose: () -> Unit
 ) {
-    val unpinned = remember(items) { items.filter { !it.isPinned } }
-    val pinned = remember(items) { items.filter { it.isPinned } }
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredItems = remember(items, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isBlank()) items else items.filter { it.text.contains(query, ignoreCase = true) }
+    }
+    val unpinned = filteredItems.filter { !it.isPinned }
+    val pinned = filteredItems.filter { it.isPinned }
     val pinnedRows = remember(pinned) { pinned.chunked(2) }
 
     Column(
@@ -1643,14 +1653,32 @@ private fun KeyboardClipboardPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = "الحافظة والمثبتة • Clipboard",
-                color = palette.text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = LocalBayanFontFamily.current,
-                modifier = Modifier.weight(1f)
-            )
+            if (searchVisible) {
+                BasicTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = palette.text, fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current),
+                    decorationBox = { innerTextField ->
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (searchQuery.isEmpty()) {
+                                Text("ابحث في الحافظة...", color = palette.text.copy(alpha = 0.5f), fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current)
+                            }
+                            innerTextField()
+                        }
+                    },
+                    modifier = Modifier.weight(1f).background(palette.specialKey, RoundedCornerShape(9.dp)).padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+            } else {
+                Text(
+                    text = "الحافظة والمثبتة • Clipboard",
+                    color = palette.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = LocalBayanFontFamily.current,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             Text(
                 text = if (gradualEnabled) "⚡ اضغط الزر للصق تدريجيًا • المطوّل اختصار" else "⚡ فعّل اللصق التدريجي من الإعدادات",
                 color = if (gradualEnabled) Color(0xFFF59E0B) else palette.text.copy(alpha = 0.55f),
@@ -1662,22 +1690,39 @@ private fun KeyboardClipboardPanel(
                     .size(32.dp)
                     .clip(CircleShape)
                     .background(palette.specialKey)
-                    .clickable(onClick = onClose),
+                    .clickable {
+                        if (searchVisible) {
+                            searchVisible = false
+                            searchQuery = ""
+                        } else {
+                            searchVisible = true
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close Clipboard",
+                    imageVector = if (searchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = if (searchVisible) "إغلاق البحث" else "البحث في الحافظة",
                     tint = palette.text,
                     modifier = Modifier.size(16.dp)
                 )
             }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(palette.specialKey)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, "Close Clipboard", tint = palette.text, modifier = Modifier.size(16.dp))
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
-        if (items.isEmpty()) {
+        if (filteredItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "لا توجد نصوص منسوخة بعد",
+                    text = if (items.isEmpty()) "لا توجد نصوص منسوخة بعد" else "لا توجد نتائج مطابقة",
                     color = palette.text.copy(alpha = 0.55f),
                     fontFamily = LocalBayanFontFamily.current,
                     fontSize = 13.sp
@@ -1708,7 +1753,7 @@ private fun KeyboardClipboardPanel(
                                 items(unpinned, key = { "u_${it.id}" }) { clip ->
                                     Row(
                                         modifier = Modifier
-                                            .widthIn(min = 120.dp, max = 210.dp)
+                                            .widthIn(min = 180.dp, max = 300.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(palette.specialKey)
                                             .border(
@@ -1804,6 +1849,7 @@ private fun KeyboardClipboardPanel(
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
+                                        .heightIn(min = 96.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(palette.key)
                                         .border(
@@ -1821,9 +1867,9 @@ private fun KeyboardClipboardPanel(
                                     Text(
                                         text = clip.text,
                                         color = palette.text,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 13.sp,
                                         fontFamily = LocalBayanFontFamily.current,
-                                        maxLines = 2,
+                                        maxLines = 3,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )

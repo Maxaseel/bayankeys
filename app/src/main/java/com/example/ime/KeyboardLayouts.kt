@@ -248,7 +248,7 @@ object KeyboardLayouts {
         )
     )
 
-    fun bottomRow(language: KeyboardLanguage, layer: KeyboardLayer): List<KeySpec> {
+    fun bottomRow(language: KeyboardLanguage, layer: KeyboardLayer, isSearchField: Boolean = false): List<KeySpec> {
         val comma = if (language == KeyboardLanguage.ARABIC) "،" else ","
         val question = if (language == KeyboardLanguage.ARABIC) "؟" else "?"
         val toggleLabel = if (layer == KeyboardLayer.LETTERS) {
@@ -263,7 +263,14 @@ object KeyboardLayouts {
             KeySpec("🌐", "", "🌐", "", weight = 1.0f, kind = KeyKind.LANGUAGE_SWITCH),
             KeySpec(language.spaceLabel, " ", language.spaceLabel, " ", weight = 4.2f, kind = KeyKind.SPACE),
             KeySpec(".", ".", ".", ".", dotLongPress, weight = 0.9f),
-            KeySpec("→", "\n", "→", "\n", weight = 1.55f, kind = KeyKind.ENTER)
+            KeySpec(
+                if (isSearchField) "⌕" else "→",
+                if (isSearchField) "" else "\n",
+                if (isSearchField) "⌕" else "→",
+                if (isSearchField) "" else "\n",
+                weight = 1.55f,
+                kind = KeyKind.ENTER
+            )
         )
     }
 
@@ -292,6 +299,7 @@ object KeyboardLayouts {
         language: KeyboardLanguage,
         layer: KeyboardLayer,
         showNumberRow: Boolean,
+        isSearchField: Boolean = false,
         numberRowStyle: NumberRowStyle = NumberRowStyle.WESTERN
     ): List<List<KeySpec>> {
         if (layer == KeyboardLayer.NUMPAD) {
@@ -327,6 +335,6 @@ object KeyboardLayouts {
                 }
             }
         }
-        return addDefaultLongPressVariants(core + listOf(bottomRow(language, layer)), language, layer)
+        return addDefaultLongPressVariants(core + listOf(bottomRow(language, layer, isSearchField)), language, layer)
     }
 }

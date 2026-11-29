@@ -272,11 +272,14 @@ class BayanInputMethodService :
         composingWord.clear()
         previousWord = null
         captureSystemClipboard()
+        val editorAction = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
+        val isSearchField = editorAction == EditorInfo.IME_ACTION_SEARCH
         val keepPasswordsPanel = restarting && keyboardState.value.panel == KeyboardPanel.PASSWORDS
         keyboardState.value = keyboardState.value.copy(
             panel = if (keepPasswordsPanel) KeyboardPanel.PASSWORDS else KeyboardPanel.KEYS,
             customizeTabIndex = 0,
             layer = KeyboardLayer.LETTERS,
+            isSearchField = isSearchField,
             canUndoAi = false,
             isGradualPasting = false,
             gradualPasteDisabledPrompt = false,
@@ -508,7 +511,9 @@ class BayanInputMethodService :
 
         val imeAction = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
         val isMultiLine = (currentInputEditorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
-        if (!isMultiLine && imeAction != EditorInfo.IME_ACTION_NONE && imeAction != EditorInfo.IME_ACTION_UNSPECIFIED) {
+        if (keyboardState.value.isSearchField) {
+            ic.performEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        } else if (!isMultiLine && imeAction != EditorInfo.IME_ACTION_NONE && imeAction != EditorInfo.IME_ACTION_UNSPECIFIED) {
             ic.performEditorAction(imeAction)
         } else if (isMultiLine) {
             // Commit the newline directly. Sending a raw KeyEvent can make some
