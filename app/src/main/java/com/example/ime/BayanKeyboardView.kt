@@ -105,7 +105,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusable
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -1704,7 +1703,6 @@ private fun KeyboardClipboardPanel(
                     },
                     modifier = Modifier.weight(1f).background(palette.specialKey, RoundedCornerShape(9.dp)).padding(horizontal = 10.dp, vertical = 7.dp)
                         .focusRequester(searchFocusRequester)
-                        .focusable()
                 )
             } else {
                 Text(
