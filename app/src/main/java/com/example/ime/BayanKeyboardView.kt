@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -42,6 +43,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -294,6 +296,8 @@ fun BayanKeyboardView(
             vibrateForKey(vibrator)
         }
     }
+    // Keep the clipboard position when the panel is closed and opened again.
+    val clipboardListState = rememberLazyListState()
 
     BoxWithConstraints(
         modifier = Modifier
@@ -550,6 +554,7 @@ fun BayanKeyboardView(
                     ) {
                     KeyboardClipboardPanel(
                         items = clipboardItems,
+                        listState = clipboardListState,
                         gradualEnabled = gradualPasteConfig.enabled,
                         palette = palette,
                         height = panelHeight,
@@ -1613,6 +1618,7 @@ private fun displayLongPressVariant(variant: String): String {
 @Composable
 private fun KeyboardClipboardPanel(
     items: List<ClipboardEntity>,
+    listState: LazyListState,
     gradualEnabled: Boolean,
     palette: ResolvedKeyboardPalette,
     height: Dp,
@@ -1679,6 +1685,7 @@ private fun KeyboardClipboardPanel(
             }
         } else {
             LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 4.dp),
                 modifier = Modifier.fillMaxSize()
