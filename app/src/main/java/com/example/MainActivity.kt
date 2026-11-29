@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
@@ -74,6 +75,7 @@ import com.example.data.model.ThemeMode
 import com.example.ui.AppStrings.pick
 import com.example.ui.BayanViewModel
 import com.example.ui.components.ProvideSafeTextToolbar
+import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.screens.BackupScreen
 import com.example.ui.screens.BotAssistantHubScreen
@@ -93,6 +95,7 @@ private object Routes {
     const val BACKUP = "backup"
     const val BOTS = "bots"
     const val CREATE_BOT = "create_bot"
+    const val ABOUT = "about"
 }
 
 private data class NavDestination(
@@ -361,6 +364,15 @@ private fun BayanAppShell(
                                 )
                             )
                         }
+                        IconButton(
+                            onClick = { navigateTo(Routes.ABOUT) },
+                            modifier = Modifier.testTag("about_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = pick(isAr, "حول التطبيق", "About")
+                            )
+                        }
                         Surface(
                             onClick = {
                                 textToolbar.hide()
@@ -562,6 +574,12 @@ private fun BayanAppShell(
                                 viewModel.savePasswordEntry(id, site, url, user, pass, brand, localIconPath)
                             },
                             onDeleteEntry = viewModel::deletePasswordEntry
+                        )
+                    }
+                    composable(Routes.ABOUT) {
+                        AboutScreen(
+                            isAr = isAr,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                     composable(Routes.BOTS) {
