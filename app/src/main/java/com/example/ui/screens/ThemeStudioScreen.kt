@@ -271,7 +271,7 @@ fun ThemeStudioScreen(
                         onKeyText = {},
                         onBackspace = {},
                         onShiftToggle = onPreviewShift,
-                        onSymbolsToggle = onPreviewSymbols,
+                        onSymbolsToggle = { _ -> onPreviewSymbols() },
                         onSwitchLanguage = { onPreviewSwitchLanguage() },
                         onEnter = {},
                         onSuggestionClick = {},
