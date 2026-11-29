@@ -468,11 +468,11 @@ class BayanInputMethodService :
         lastShiftTapTime = now
     }
 
-    private fun handleSymbolsToggle() {
+    private fun handleSymbolsToggle(label: String) {
         val current = keyboardState.value
         val nextLayer = when (current.layer) {
             KeyboardLayer.LETTERS -> KeyboardLayer.SYMBOLS_1
-            KeyboardLayer.SYMBOLS_1 -> KeyboardLayer.SYMBOLS_2
+            KeyboardLayer.SYMBOLS_1 -> if (label == "=\\<") KeyboardLayer.SYMBOLS_2 else KeyboardLayer.LETTERS
             KeyboardLayer.SYMBOLS_2 -> KeyboardLayer.LETTERS
             KeyboardLayer.NUMPAD -> KeyboardLayer.LETTERS
         }

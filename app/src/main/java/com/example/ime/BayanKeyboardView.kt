@@ -248,7 +248,7 @@ fun BayanKeyboardView(
     onKeyText: (String) -> Unit,
     onBackspace: () -> Unit,
     onShiftToggle: () -> Unit,
-    onSymbolsToggle: () -> Unit,
+    onSymbolsToggle: (String) -> Unit,
     onSwitchLanguage: (Int) -> Unit,
     onEnter: () -> Unit,
     onSuggestionClick: (SuggestionCandidate) -> Unit,
@@ -486,7 +486,7 @@ fun BayanKeyboardView(
                                                     KeyKind.ENTER -> onEnter()
                                                     KeyKind.BACKSPACE -> onBackspace()
                                                     KeyKind.SHIFT -> onShiftToggle()
-                                                    KeyKind.SYMBOLS_TOGGLE -> onSymbolsToggle()
+                                                    KeyKind.SYMBOLS_TOGGLE -> onSymbolsToggle(spec.label)
                                                     KeyKind.LANGUAGE_SWITCH -> onSwitchLanguage(1)
                                                     KeyKind.EMOJI -> onPanelChange(KeyboardPanel.EMOJI)
                                                 }
