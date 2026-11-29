@@ -254,6 +254,15 @@ class BayanInputMethodService :
                     onClipboardDelete = { id ->
                         serviceScope.launch { repository.deleteClipboard(id) }
                     },
+                    onClipboardSearchVisibleChange = { visible ->
+                        keyboardState.value = keyboardState.value.copy(
+                            isClipboardSearchVisible = visible,
+                            clipboardSearchQuery = if (visible) keyboardState.value.clipboardSearchQuery else ""
+                        )
+                    },
+                    onClipboardSearchQueryChange = { query ->
+                        keyboardState.value = keyboardState.value.copy(clipboardSearchQuery = query)
+                    },
                     onOpenSettings = ::openCompanionSettings
                 )
                 }
@@ -388,6 +397,12 @@ class BayanInputMethodService :
     }
 
     private fun handleTextInput(text: String) {
+        if (keyboardState.value.panel == KeyboardPanel.CLIPBOARD && keyboardState.value.isClipboardSearchVisible) {
+            keyboardState.value = keyboardState.value.copy(
+                clipboardSearchQuery = keyboardState.value.clipboardSearchQuery + text
+            )
+            return
+        }
         val ic = currentInputConnection ?: return
         recordEditorUndoSnapshot()
         // Once the user proceeds to type/input without tapping the recent copied chip, hide it from suggestions
@@ -430,6 +445,13 @@ class BayanInputMethodService :
     }
 
     private fun handleBackspace() {
+        if (keyboardState.value.panel == KeyboardPanel.CLIPBOARD && keyboardState.value.isClipboardSearchVisible) {
+            val query = keyboardState.value.clipboardSearchQuery
+            if (query.isNotEmpty()) {
+                keyboardState.value = keyboardState.value.copy(clipboardSearchQuery = query.dropLast(1))
+            }
+            return
+        }
         val ic = currentInputConnection ?: return
         recordEditorUndoSnapshot()
         dismissRecentClipSuggestion()

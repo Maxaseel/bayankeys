@@ -86,6 +86,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -102,6 +103,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusable
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -212,6 +216,8 @@ data class KeyboardUiState(
     val isVoiceListening: Boolean = false,
     val isGradualPasting: Boolean = false,
     val isSearchField: Boolean = false,
+    val isClipboardSearchVisible: Boolean = false,
+    val clipboardSearchQuery: String = "",
     val gradualPasteDisabledPrompt: Boolean = false,
     val statusMessage: String? = null,
     val isErrorStatus: Boolean = false,
@@ -282,6 +288,8 @@ fun BayanKeyboardView(
     onClipboardPaste: (String) -> Unit,
     onClipboardPinToggle: (ClipboardEntity) -> Unit,
     onClipboardDelete: (Long) -> Unit,
+    onClipboardSearchVisibleChange: (Boolean) -> Unit = {},
+    onClipboardSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit
 ) {
     val palette = themeConfig.resolvePalette(isSystemInDarkTheme())
@@ -558,6 +566,8 @@ fun BayanKeyboardView(
                     ) {
                     KeyboardClipboardPanel(
                         items = clipboardItems,
+                        searchVisible = state.isClipboardSearchVisible,
+                        searchQuery = state.clipboardSearchQuery,
                         listState = clipboardListState,
                         gradualEnabled = gradualPasteConfig.enabled,
                         palette = palette,
@@ -578,6 +588,8 @@ fun BayanKeyboardView(
                             performHaptic()
                             onClipboardDelete(it)
                         },
+                        onSearchVisibleChange = onClipboardSearchVisibleChange,
+                        onSearchQueryChange = onClipboardSearchQueryChange,
                         onClose = { onPanelChange(KeyboardPanel.KEYS) }
                     )
                     }
@@ -1622,6 +1634,8 @@ private fun displayLongPressVariant(variant: String): String {
 @Composable
 private fun KeyboardClipboardPanel(
     items: List<ClipboardEntity>,
+    searchVisible: Boolean,
+    searchQuery: String,
     listState: LazyListState,
     gradualEnabled: Boolean,
     palette: ResolvedKeyboardPalette,
@@ -1630,10 +1644,14 @@ private fun KeyboardClipboardPanel(
     onGradualPaste: (String) -> Unit,
     onPinToggle: (ClipboardEntity) -> Unit,
     onDelete: (Long) -> Unit,
+    onSearchVisibleChange: (Boolean) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onClose: () -> Unit
 ) {
-    var searchVisible by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(searchVisible) {
+        if (searchVisible) searchFocusRequester.requestFocus()
+    }
     val filteredItems = remember(items, searchQuery) {
         val query = searchQuery.trim()
         if (query.isBlank()) items else items.filter { it.text.contains(query, ignoreCase = true) }
@@ -1673,7 +1691,7 @@ private fun KeyboardClipboardPanel(
             if (searchVisible) {
                 BasicTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = onSearchQueryChange,
                     singleLine = true,
                     textStyle = TextStyle(color = palette.text, fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current),
                     decorationBox = { innerTextField ->
@@ -1685,6 +1703,8 @@ private fun KeyboardClipboardPanel(
                         }
                     },
                     modifier = Modifier.weight(1f).background(palette.specialKey, RoundedCornerShape(9.dp)).padding(horizontal = 10.dp, vertical = 7.dp)
+                        .focusRequester(searchFocusRequester)
+                        .focusable()
                 )
             } else {
                 Text(
@@ -1709,10 +1729,10 @@ private fun KeyboardClipboardPanel(
                     .background(palette.specialKey)
                     .clickable {
                         if (searchVisible) {
-                            searchVisible = false
-                            searchQuery = ""
+                            onSearchVisibleChange(false)
+                            onSearchQueryChange("")
                         } else {
-                            searchVisible = true
+                            onSearchVisibleChange(true)
                         }
                     },
                 contentAlignment = Alignment.Center
