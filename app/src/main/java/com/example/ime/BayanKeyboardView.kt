@@ -1640,7 +1640,24 @@ private fun KeyboardClipboardPanel(
     }
     val unpinned = filteredItems.filter { !it.isPinned }
     val pinned = filteredItems.filter { it.isPinned }
-    val pinnedRows = remember(pinned) { pinned.chunked(2) }
+    val pinnedRows = remember(pinned) {
+        val rows = mutableListOf<List<ClipboardEntity>>()
+        var pendingShort: ClipboardEntity? = null
+        pinned.forEach { clip ->
+            if (clip.text.length > 90) {
+                pendingShort?.let { rows += listOf(it) }
+                pendingShort = null
+                rows += listOf(clip)
+            } else if (pendingShort == null) {
+                pendingShort = clip
+            } else {
+                rows += listOf(pendingShort!!, clip)
+                pendingShort = null
+            }
+        }
+        pendingShort?.let { rows += listOf(it) }
+        rows
+    }
 
     Column(
         modifier = Modifier
@@ -1846,10 +1863,14 @@ private fun KeyboardClipboardPanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             pair.forEach { clip ->
+                                val cardModifier = if (pair.size == 1) {
+                                    Modifier.fillMaxWidth()
+                                } else {
+                                    Modifier.weight(1f)
+                                }
                                 Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 96.dp)
+                                    modifier = cardModifier
+                                        .heightIn(min = 76.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(palette.key)
                                         .border(
