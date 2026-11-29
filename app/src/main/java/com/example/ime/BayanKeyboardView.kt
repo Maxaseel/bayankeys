@@ -86,7 +86,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -103,8 +102,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -1647,10 +1644,6 @@ private fun KeyboardClipboardPanel(
     onSearchQueryChange: (String) -> Unit,
     onClose: () -> Unit
 ) {
-    val searchFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(searchVisible) {
-        if (searchVisible) searchFocusRequester.requestFocus()
-    }
     val filteredItems = remember(items, searchQuery) {
         val query = searchQuery.trim()
         if (query.isBlank()) items else items.filter { it.text.contains(query, ignoreCase = true) }
@@ -1702,7 +1695,6 @@ private fun KeyboardClipboardPanel(
                         }
                     },
                     modifier = Modifier.weight(1f).background(palette.specialKey, RoundedCornerShape(9.dp)).padding(horizontal = 10.dp, vertical = 7.dp)
-                        .focusRequester(searchFocusRequester)
                 )
             } else {
                 Text(

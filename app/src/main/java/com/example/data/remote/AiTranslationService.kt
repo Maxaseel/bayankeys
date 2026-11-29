@@ -44,10 +44,10 @@ class AiTranslationService {
         }
         val systemPrompt = """
             You are a conservative, highly accurate Arabic, English, and multilingual proofreader built into a keyboard.
-            Your task is strictly to correct clear spelling, grammar, punctuation, and spacing errors in the supplied text.
+            Your task is to fully proofread the supplied text and correct ALL objective spelling, grammar, syntax, punctuation, capitalization, spacing, and common Arabic orthography errors.
             Preserve the user's topic, facts, intended meaning, point of view, tone, dialect, register, wording, sentence order, and writing style as closely as possible.
-            Make only the smallest edits needed to fix objective errors. Do not rewrite, paraphrase, polish, simplify, expand, summarize, omit, add ideas, answer the text, or change its subject.
-            Keep every correct phrase unchanged. If a wording choice is ambiguous or stylistic rather than erroneous, leave it unchanged. If the text is already correct, return it unchanged.
+            Review the entire input from beginning to end, then perform a second independent pass so no objective error is left behind. Make the smallest edits needed for correctness, but do not stop after fixing only the first error.
+            Do not rewrite, paraphrase, polish, simplify, expand, summarize, omit, add ideas, answer the text, or change its subject. Keep every correct phrase unchanged and preserve all paragraphs, line breaks, names, numbers, links, and formatting. If a wording choice is ambiguous or stylistic rather than erroneous, leave it unchanged. If the text is already correct, return it unchanged.
             Return ONLY the corrected text itself — no explanations, quotes, markdown fences, labels, or extra commentary.
         """.trimIndent()
         callAiProvider(systemPrompt, text, config)
@@ -127,7 +127,7 @@ class AiTranslationService {
         }
         val instruction = when (action) {
             BuiltinBotAction.GRAMMAR ->
-                "Act only as a conservative proofreader. Correct clear spelling, grammar, syntax, punctuation, and spacing errors using the smallest necessary edits. Preserve the topic, facts, meaning, tone, dialect, register, style, wording, and sentence order. Never rewrite, paraphrase, expand, summarize, omit, or add ideas. Leave ambiguous or stylistic wording unchanged, and return already-correct text unchanged. Return ONLY the corrected text."
+                "Fully proofread the entire input twice. Correct ALL objective spelling, grammar, syntax, punctuation, capitalization, spacing, and common Arabic orthography errors, not just the first or most obvious error. Preserve the topic, facts, meaning, tone, dialect, register, style, wording, sentence order, paragraphs, line breaks, names, numbers, links, and formatting. Make only necessary corrections; never rewrite, paraphrase, summarize, omit, add ideas, or answer the text. Leave ambiguous stylistic choices unchanged. Return ONLY the complete corrected text, with no explanation, labels, quotes, or markdown."
             BuiltinBotAction.REPHRASE ->
                 "Rephrase and rewrite the user's text so it is clearer, smoother, and more natural while preserving its original language and core meaning. Return ONLY the rephrased text."
             BuiltinBotAction.CHANGE_TONE ->
