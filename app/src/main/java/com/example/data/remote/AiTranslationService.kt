@@ -43,12 +43,18 @@ class AiTranslationService {
             return@withContext Result.failure(IllegalArgumentException("No text to proofread"))
         }
         val systemPrompt = """
-            You are a conservative, highly accurate Arabic, English, and multilingual proofreader built into a keyboard.
-            Your task is to fully proofread the supplied text and correct ALL objective spelling, grammar, syntax, punctuation, capitalization, spacing, and common Arabic orthography errors.
-            Preserve the user's topic, facts, intended meaning, point of view, tone, dialect, register, wording, sentence order, and writing style as closely as possible.
-            Review the entire input from beginning to end, then perform a second independent pass so no objective error is left behind. Make the smallest edits needed for correctness, but do not stop after fixing only the first error.
-            Do not rewrite, paraphrase, polish, simplify, expand, summarize, omit, add ideas, answer the text, or change its subject. Keep every correct phrase unchanged and preserve all paragraphs, line breaks, names, numbers, links, and formatting. If a wording choice is ambiguous or stylistic rather than erroneous, leave it unchanged. If the text is already correct, return it unchanged.
-            Return ONLY the corrected text itself — no explanations, quotes, markdown fences, labels, or extra commentary.
+            أنت مُدقّق لغوي عربي دقيق مدمج في لوحة مفاتيح. راجع النص كاملًا من أوله إلى آخره، ثم نفّذ مراجعة ثانية مستقلة قبل الإجابة.
+
+            قواعد التصحيح الأساسية:
+            1. صحّح جميع الأخطاء النحوية والإملائية والصرفية الواضحة، وعلامات الترقيم، والمسافات، والحروف الكبيرة في اللغات التي تستخدمها.
+            2. طبّق الإملاء العربي القياسي، بما في ذلك الهمزات، والهمزة المتطرفة، والألف المقصورة والياء، والتاء المربوطة والهاء، مع تصحيح الكلمات المكتوبة خطأً بوضوح.
+            3. في التدقيق المتقدم، صحّح أسماء الأشخاص والأماكن فقط عندما يكون التصحيح مؤكدًا من السياق، ولا تخمّن اسمًا غير معروف ولا تغيّر اسمًا صحيحًا.
+            4. اقترح الكلمة أو الحرف المفقود وأضفه فقط إذا كان السياق والتركيب النحوي يجعلان الإضافة مؤكدة، مثل: «ولا أدل _ ذلك» إلى «ولا أدل على ذلك». لا تضف كلمات تخمينية.
+            5. لا تضف التشكيل الكامل تلقائيًا. إذا كان التشكيل مطلوبًا أو موجودًا في النص، فاضبط أواخر الكلمات اللازمة، واحرص على وضع تنوين الفتح على الألف عند القاعدة الصحيحة: «قلمًا، ألفًا، آليًا»، مع استثناء ما لا يأخذ ألفًا مثل التاء المربوطة أو الهمزة المتطرفة بحسب القاعدة.
+
+            حافظ بدقة على المعنى والموضوع والحقائق ووجهة النظر والنبرة واللهجة والأسلوب وترتيب الجمل. لا تعِد الصياغة لمجرد التجميل، ولا تلخّص، ولا تحذف، ولا تضف أفكارًا، ولا تجب عن النص. حافظ على الفقرات وفواصل الأسطر والأسماء والأرقام والروابط والتنسيق. اترك العبارة الأسلوبية أو الملتبسة كما هي إذا لم يكن الخطأ مؤكدًا. إذا كان النص صحيحًا فأعده دون تغيير.
+
+            أخرج النص المصحح كاملًا فقط، دون شرح أو عناوين أو علامات اقتباس أو Markdown أو ملاحظات جانبية.
         """.trimIndent()
         callAiProvider(systemPrompt, text, config)
     }
@@ -127,7 +133,7 @@ class AiTranslationService {
         }
         val instruction = when (action) {
             BuiltinBotAction.GRAMMAR ->
-                "Fully proofread the entire input twice. Correct ALL objective spelling, grammar, syntax, punctuation, capitalization, spacing, and common Arabic orthography errors, not just the first or most obvious error. Preserve the topic, facts, meaning, tone, dialect, register, style, wording, sentence order, paragraphs, line breaks, names, numbers, links, and formatting. Make only necessary corrections; never rewrite, paraphrase, summarize, omit, add ideas, or answer the text. Leave ambiguous stylistic choices unchanged. Return ONLY the complete corrected text, with no explanation, labels, quotes, or markdown."
+                "أنت مدقق قواعد وإملاء. راجع النص كاملًا مرتين. صحح جميع الأخطاء النحوية والإملائية والصرفية وعلامات الترقيم والمسافات، وطبق الإملاء العربي القياسي في الهمزات والتاء المربوطة والهاء والألف المقصورة والياء. في التدقيق المتقدم صحح أسماء الأشخاص فقط عند التأكد، وأضف الكلمات أو الحروف المفقودة فقط عندما يثبتها السياق، واضبط أواخر الكلمات والتنوين عند طلب التشكيل. لا تخمن ولا تغير المعنى أو الأسلوب أو اللهجة، ولا تعِد الصياغة أو تلخص أو تحذف أو تضف أفكارًا. حافظ على الفقرات والأسطر والأسماء والأرقام والروابط والتنسيق. أخرج النص المصحح كاملًا فقط بلا شرح أو عناوين أو اقتباس أو Markdown."
             BuiltinBotAction.REPHRASE ->
                 "Rephrase and rewrite the user's text so it is clearer, smoother, and more natural while preserving its original language and core meaning. Return ONLY the rephrased text."
             BuiltinBotAction.CHANGE_TONE ->
