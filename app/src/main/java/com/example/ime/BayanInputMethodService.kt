@@ -254,6 +254,9 @@ class BayanInputMethodService :
                     onClipboardDelete = { id ->
                         serviceScope.launch { repository.deleteClipboard(id) }
                     },
+                    onMovePinned = { clip, direction ->
+                        serviceScope.launch { repository.movePinnedClipboard(clip, direction) }
+                    },
                     onClipboardSearchVisibleChange = { visible ->
                         keyboardState.value = keyboardState.value.copy(
                             isClipboardSearchVisible = visible,

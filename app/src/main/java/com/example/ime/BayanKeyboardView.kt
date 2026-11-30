@@ -284,6 +284,7 @@ fun BayanKeyboardView(
     onClipboardPaste: (String) -> Unit,
     onClipboardPinToggle: (ClipboardEntity) -> Unit,
     onClipboardDelete: (Long) -> Unit,
+    onMovePinned: (ClipboardEntity, Int) -> Unit = { _, _ -> },
     onClipboardSearchVisibleChange: (Boolean) -> Unit = {},
     onClipboardSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit
@@ -583,6 +584,10 @@ fun BayanKeyboardView(
                         onDelete = {
                             performHaptic()
                             onClipboardDelete(it)
+                        },
+                        onMovePinned = { clip, direction ->
+                            performHaptic()
+                            onMovePinned(clip, direction)
                         },
                         onSearchVisibleChange = onClipboardSearchVisibleChange,
                         onSearchQueryChange = onClipboardSearchQueryChange,
@@ -1640,6 +1645,7 @@ private fun KeyboardClipboardPanel(
     onGradualPaste: (String) -> Unit,
     onPinToggle: (ClipboardEntity) -> Unit,
     onDelete: (Long) -> Unit,
+    onMovePinned: (ClipboardEntity, Int) -> Unit,
     onSearchVisibleChange: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClose: () -> Unit
@@ -1650,24 +1656,7 @@ private fun KeyboardClipboardPanel(
     }
     val unpinned = filteredItems.filter { !it.isPinned }
     val pinned = filteredItems.filter { it.isPinned }
-    val pinnedRows = remember(pinned) {
-        val rows = mutableListOf<List<ClipboardEntity>>()
-        var pendingShort: ClipboardEntity? = null
-        pinned.forEach { clip ->
-            if (clip.text.length > 90) {
-                pendingShort?.let { rows += listOf(it) }
-                pendingShort = null
-                rows += listOf(clip)
-            } else if (pendingShort == null) {
-                pendingShort = clip
-            } else {
-                rows += listOf(pendingShort!!, clip)
-                pendingShort = null
-            }
-        }
-        pendingShort?.let { rows += listOf(it) }
-        rows
-    }
+    val pinnedRows = remember(pinned) { pinned.chunked(2) }
 
     Column(
         modifier = Modifier
@@ -1746,6 +1735,16 @@ private fun KeyboardClipboardPanel(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
+        if (searchVisible) {
+            InlineSearchKeyboard(
+                query = searchQuery,
+                isArabicInitial = true,
+                palette = palette,
+                onQueryChange = onSearchQueryChange,
+                onDone = { onSearchVisibleChange(false) }
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
         if (filteredItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -1872,15 +1871,11 @@ private fun KeyboardClipboardPanel(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            pair.forEach { clip ->
-                                val cardModifier = if (pair.size == 1) {
-                                    Modifier.fillMaxWidth()
-                                } else {
-                                    Modifier.weight(1f)
-                                }
+                            pair.forEachIndexed { pairIndex, clip ->
                                 Row(
-                                    modifier = cardModifier
-                                        .heightIn(min = 76.dp)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 96.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(palette.key)
                                         .border(
@@ -1900,7 +1895,7 @@ private fun KeyboardClipboardPanel(
                                         color = palette.text,
                                         fontSize = 13.sp,
                                         fontFamily = LocalBayanFontFamily.current,
-                                        maxLines = 3,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -1950,6 +1945,23 @@ private fun KeyboardClipboardPanel(
                                                 modifier = Modifier.size(13.dp)
                                             )
                                         }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Box(
+                                                modifier = Modifier.size(24.dp).clip(CircleShape)
+                                                    .clickable(enabled = rowIdx * 2 + pairIndex > 0) { onMovePinned(clip, -1) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Rounded.ChevronLeft, "تحريك لليسار", tint = palette.text.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
+                                            }
+                                            Box(
+                                                modifier = Modifier.size(24.dp).clip(CircleShape)
+                                                    .clickable(enabled = rowIdx * 2 + pairIndex < pinned.lastIndex) { onMovePinned(clip, 1) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Rounded.ChevronRight, "تحريك لليمين", tint = palette.text.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
+                                            }
+                                        }
+                                    }
                                     }
                                 }
                             }
@@ -2558,6 +2570,22 @@ private fun KeyboardEmojiPanel(
                         modifier = Modifier.size(19.dp)
                     )
                 }
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(palette.specialKey)
+                    .clickable(onClick = onBackspace),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                    contentDescription = if (isArabicUi) "حذف" else "Delete",
+                    tint = palette.text,
+                    modifier = Modifier.size(19.dp)
+                )
             }
             Spacer(modifier = Modifier.width(6.dp))
             Box(
