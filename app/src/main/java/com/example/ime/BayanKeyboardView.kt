@@ -819,9 +819,17 @@ private fun KeyboardToolbar(
     // are removed into the second row only when that option is enabled.
     val originalToolbarActions = visibleActions.filterNot { it.isQuickInputTool }
     val selectedQuickTools = visibleActions.filter { it.isQuickInputTool }
+    val mainToolbarHasClipboard = visibleActions.contains(ToolbarAction.CLIPBOARD)
+    val mainToolbarHasEmoji = visibleActions.contains(ToolbarAction.EMOJI)
+    val mainToolbarHasSettings = visibleActions.contains(ToolbarAction.SETTINGS)
+    val secondaryQuickTools = selectedQuickTools.filterNot { action ->
+        (action == ToolbarAction.TOOL_CLIPBOARD && mainToolbarHasClipboard) ||
+            (action == ToolbarAction.TOOL_EMOJI && mainToolbarHasEmoji) ||
+            (action == ToolbarAction.TOOL_SETTINGS && mainToolbarHasSettings)
+    }
     val primaryActions = (if (sizeConfig.quickToolsSecondRow) originalToolbarActions else visibleActions)
         .let { if (isArabicUi) it.asReversed() else it }
-    val secondaryActions = (if (sizeConfig.quickToolsSecondRow) selectedQuickTools else emptyList())
+    val secondaryActions = (if (sizeConfig.quickToolsSecondRow) secondaryQuickTools else emptyList())
         .let { if (isArabicUi) it.asReversed() else it }
     val pinnedBots = remember(customBots) {
         customBots.filter { it.isPinnedToToolbar }
