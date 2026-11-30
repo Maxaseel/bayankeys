@@ -1974,7 +1974,6 @@ private fun KeyboardClipboardPanel(
             }
         }
     }
-}
 
 @Composable
 private fun KeyboardPasswordsPanel(
