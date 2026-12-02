@@ -20,3 +20,11 @@ data class ChatAttachment(
 ) {
     val isImage: Boolean get() = mimeType.startsWith("image/")
 }
+
+data class ChatSession(
+    val id: Long,
+    val title: String,
+    val messages: List<ChatMessage>,
+    val pinned: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)

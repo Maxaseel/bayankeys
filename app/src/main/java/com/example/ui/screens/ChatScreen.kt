@@ -1,14 +1,11 @@
 package com.example.ui.screens
 
 import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +28,9 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.ChatAttachment
 import com.example.ui.ChatMessage
+import com.example.ui.ChatSession
 import com.example.ui.AppStrings.pick
 import java.util.Locale
 
@@ -63,15 +64,21 @@ import java.util.Locale
 fun ChatScreen(
     isAr: Boolean,
     messages: List<ChatMessage>,
+    sessions: List<ChatSession>,
     isBusy: Boolean,
     errorMessage: String?,
     onSend: (String, List<ChatAttachment>) -> Unit,
     onClear: () -> Unit,
+    onSave: () -> Unit,
+    onOpenSession: (ChatSession) -> Unit,
+    onTogglePinSession: (ChatSession) -> Unit,
+    onDeleteSession: (ChatSession) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var draft by remember { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
+    var showHistory by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val added = uris.mapNotNull { uri ->
@@ -112,8 +119,51 @@ fun ChatScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            IconButton(onClick = onSave, enabled = messages.isNotEmpty() && !isBusy) {
+                Icon(Icons.Rounded.Save, contentDescription = pick(isAr, "حفظ المحادثة", "Save chat"))
+            }
+            IconButton(onClick = { showHistory = !showHistory }) {
+                Icon(Icons.Rounded.History, contentDescription = pick(isAr, "سجل المحادثات", "Chat history"))
+            }
             IconButton(onClick = onClear, enabled = messages.isNotEmpty() && !isBusy) {
                 Icon(Icons.Rounded.DeleteSweep, contentDescription = pick(isAr, "مسح المحادثة", "Clear chat"))
+            }
+        }
+
+        if (showHistory) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                if (sessions.isEmpty()) {
+                    Text(pick(isAr, "لا توجد محادثات محفوظة بعد", "No saved chats yet"), modifier = Modifier.padding(14.dp))
+                } else {
+                    Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        sessions.forEach { session ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    session.title,
+                                    modifier = Modifier.weight(1f).padding(8.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(onClick = { onTogglePinSession(session) }) {
+                                    Icon(Icons.Rounded.PushPin, contentDescription = pick(isAr, if (session.pinned) "إلغاء التثبيت" else "تثبيت", if (session.pinned) "Unpin" else "Pin"), tint = if (session.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(onClick = { onDeleteSession(session) }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = pick(isAr, "حذف", "Delete"))
+                                }
+                                Surface(onClick = { onOpenSession(session); showHistory = false }, color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape) {
+                                    Text(pick(isAr, "فتح", "Open"), modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

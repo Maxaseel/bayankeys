@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -29,6 +30,9 @@ import com.example.data.model.ToolbarAction
 import com.example.data.model.ToolbarVisibilityConfig
 import com.example.data.model.isQuickInputTool
 import com.example.data.model.TranslationProviderType
+import com.example.ui.ChatAttachment
+import com.example.ui.ChatMessage
+import com.example.ui.ChatSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -115,6 +119,7 @@ class SettingsRepository(private val context: Context) {
         val TB_SHOW_TRANSLATE = booleanPreferencesKey("tb_show_translate")
         val TB_SHOW_EMOJI = booleanPreferencesKey("tb_show_emoji")
         val TB_SHOW_SETTINGS = booleanPreferencesKey("tb_show_settings")
+        val CHAT_SESSIONS = stringPreferencesKey("chat_sessions")
 
         fun aiKeyFor(providerId: String) = stringPreferencesKey("ai_key_$providerId")
         fun aiModelFor(providerId: String) = stringPreferencesKey("ai_model_$providerId")
@@ -441,6 +446,88 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+
+    val chatSessionsFlow: Flow<List<ChatSession>> = context.bayanDataStore.data.map { prefs ->
+        decodeChatSessions(prefs[Keys.CHAT_SESSIONS].orEmpty())
+    }
+
+    suspend fun saveChatSession(session: ChatSession) {
+        val current = chatSessionsFlow.first().filterNot { it.id == session.id }
+        val next = (current + session).sortedWith(compareByDescending<ChatSession> { it.pinned }.thenByDescending { it.updatedAt })
+        context.bayanDataStore.edit { it[Keys.CHAT_SESSIONS] = encodeChatSessions(next) }
+    }
+
+    suspend fun setChatSessionPinned(id: Long, pinned: Boolean) {
+        val next = chatSessionsFlow.first().map { if (it.id == id) it.copy(pinned = pinned) else it }
+        context.bayanDataStore.edit { it[Keys.CHAT_SESSIONS] = encodeChatSessions(next) }
+    }
+
+    suspend fun deleteChatSession(id: Long) {
+        val next = chatSessionsFlow.first().filterNot { it.id == id }
+        context.bayanDataStore.edit { it[Keys.CHAT_SESSIONS] = encodeChatSessions(next) }
+    }
+
+    private fun encodeChatSessions(sessions: List<ChatSession>): String = JSONArray().apply {
+        sessions.forEach { session ->
+            put(JSONObject().apply {
+                put("id", session.id)
+                put("title", session.title)
+                put("pinned", session.pinned)
+                put("updatedAt", session.updatedAt)
+                put("messages", JSONArray().apply {
+                    session.messages.forEach { message ->
+                        put(JSONObject().apply {
+                            put("id", message.id)
+                            put("text", message.text)
+                            put("user", message.isUser)
+                            put("error", message.isError)
+                            put("attachments", JSONArray().apply {
+                                message.attachments.forEach { attachment ->
+                                    put(JSONObject().apply {
+                                        put("uri", attachment.uri.toString())
+                                        put("name", attachment.name)
+                                        put("mime", attachment.mimeType)
+                                        put("size", attachment.sizeBytes)
+                                        put("extracted", attachment.extractedText ?: JSONObject.NULL)
+                                    })
+                                }
+                            })
+                        })
+                    }
+                })
+            })
+        }
+    }.toString()
+
+    private fun decodeChatSessions(raw: String): List<ChatSession> = runCatching {
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val messagesJson = item.optJSONArray("messages") ?: JSONArray()
+                val messages = buildList {
+                    for (j in 0 until messagesJson.length()) {
+                        val message = messagesJson.optJSONObject(j) ?: continue
+                        val attachmentsJson = message.optJSONArray("attachments") ?: JSONArray()
+                        val attachments = buildList {
+                            for (k in 0 until attachmentsJson.length()) {
+                                val attachment = attachmentsJson.optJSONObject(k) ?: continue
+                                add(ChatAttachment(
+                                    uri = Uri.parse(attachment.optString("uri")),
+                                    name = attachment.optString("name", "attachment"),
+                                    mimeType = attachment.optString("mime", "application/octet-stream"),
+                                    sizeBytes = attachment.optLong("size", 0L),
+                                    extractedText = attachment.optString("extracted").takeIf { it.isNotBlank() }
+                                ))
+                            }
+                        }
+                        add(ChatMessage(message.optLong("id"), message.optString("text"), message.optBoolean("user"), attachments, message.optBoolean("error")))
+                    }
+                }
+                add(ChatSession(item.optLong("id"), item.optString("title", "محادثة"), messages, item.optBoolean("pinned"), item.optLong("updatedAt")))
+            }
+        }.sortedWith(compareByDescending<ChatSession> { it.pinned }.thenByDescending { it.updatedAt })
+    }.getOrDefault(emptyList())
 
     suspend fun exportSettingsJson(): JSONArray {
         val snapshot = context.bayanDataStore.data.first()

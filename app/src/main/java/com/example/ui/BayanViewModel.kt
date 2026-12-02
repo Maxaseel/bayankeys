@@ -164,6 +164,9 @@ class BayanViewModel(
     private val _chatError = MutableStateFlow<String?>(null)
     val chatError: StateFlow<String?> = _chatError.asStateFlow()
 
+    val chatSessions: StateFlow<List<ChatSession>> = settings.chatSessionsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private var chatMessageId = 0L
 
     private val _previewKeyboardState = MutableStateFlow(
@@ -208,6 +211,39 @@ class BayanViewModel(
             _chatMessages.value = emptyList()
             _chatError.value = null
         }
+    }
+
+    fun saveCurrentChat() {
+        val messages = _chatMessages.value
+        if (messages.isEmpty()) return
+        val title = messages.firstOrNull { it.isUser }?.text?.trim()?.take(48).orEmpty()
+            .ifBlank { "محادثة جديدة" }
+        val existing = chatSessions.value.firstOrNull { it.id == messages.first().id }
+        viewModelScope.launch {
+            settings.saveChatSession(
+                ChatSession(
+                    id = messages.first().id,
+                    title = title,
+                    messages = messages,
+                    pinned = existing?.pinned ?: false
+                )
+            )
+        }
+    }
+
+    fun openChatSession(session: ChatSession) {
+        if (!_chatBusy.value) {
+            _chatMessages.value = session.messages
+            _chatError.value = null
+        }
+    }
+
+    fun toggleChatSessionPinned(session: ChatSession) {
+        viewModelScope.launch { settings.setChatSessionPinned(session.id, !session.pinned) }
+    }
+
+    fun deleteChatSession(session: ChatSession) {
+        viewModelScope.launch { settings.deleteChatSession(session.id) }
     }
 
     fun refreshImeStatus(context: Context) {

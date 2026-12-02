@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -293,6 +294,7 @@ private fun BayanAppShell(
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
     val chatError by viewModel.chatError.collectAsStateWithLifecycle()
+    val chatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
@@ -309,9 +311,15 @@ private fun BayanAppShell(
         }
     }
 
+    val navigateToChild: (String) -> Unit = { route ->
+        textToolbar.hide()
+        focusManager.clearFocus(force = true)
+        navController.navigate(route) { launchSingleTop = true }
+    }
+
     LaunchedEffect(pendingOpenPasswords) {
         if (pendingOpenPasswords) {
-            navigateTo(Routes.PASSWORDS)
+            navigateToChild(Routes.PASSWORDS)
             onOpenPasswordsHandled()
         }
     }
@@ -338,6 +346,18 @@ private fun BayanAppShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
+                    navigationIcon = if (currentRoute !in setOf(Routes.HOME, Routes.CHAT, Routes.EXTENSIONS)) {
+                        {
+                            IconButton(onClick = { navController.popBackStack() }) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = pick(isAr, "رجوع", "Back")
+                                )
+                            }
+                        }
+                    } else {
+                        {}
+                    },
                     title = {
                         Text(
                             text = pick(isAr, "لوحة بيان الذكية", "Bayan Keys"),
@@ -366,7 +386,7 @@ private fun BayanAppShell(
                             )
                         }
                         IconButton(
-                            onClick = { navigateTo(Routes.ABOUT) },
+                            onClick = { navigateToChild(Routes.ABOUT) },
                             modifier = Modifier.testTag("about_button")
                         ) {
                             Icon(
@@ -483,34 +503,39 @@ private fun BayanAppShell(
                             onTranslatePlayground = viewModel::translatePlayground,
                             onUndoPlayground = viewModel::undoPlayground,
                             onRunCustomBotPlayground = viewModel::runCustomBotPlayground,
-                            onOpenBotsHub = { navController.navigate(Routes.BOTS) },
+                            onOpenBotsHub = { navigateToChild(Routes.BOTS) },
                             onRequestMicPermission = {
                                 micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             },
-                            onOpenAiSettings = { navigateTo(Routes.AI_API) }
+                            onOpenAiSettings = { navigateToChild(Routes.AI_API) }
                         )
                     }
                     composable(Routes.CHAT) {
                         ChatScreen(
                             isAr = isAr,
                             messages = chatMessages,
+                            sessions = chatSessions,
                             isBusy = chatBusy,
                             errorMessage = chatError,
                             onSend = viewModel::sendChatMessage,
                             onClear = viewModel::clearChat,
+                            onSave = viewModel::saveCurrentChat,
+                            onOpenSession = viewModel::openChatSession,
+                            onTogglePinSession = viewModel::toggleChatSessionPinned,
+                            onDeleteSession = viewModel::deleteChatSession,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
                     composable(Routes.EXTENSIONS) {
                         ExtensionsScreen(
                             isAr = isAr,
-                            onOpenAiSettings = { navigateTo(Routes.AI_API) },
-                            onOpenTheme = { navigateTo(Routes.THEME) },
-                            onOpenClipboard = { navigateTo(Routes.CLIPBOARD) },
-                            onOpenBackup = { navigateTo(Routes.BACKUP) },
-                            onOpenPasswords = { navigateTo(Routes.PASSWORDS) },
-                            onOpenBots = { navigateTo(Routes.BOTS) },
-                            onOpenAbout = { navigateTo(Routes.ABOUT) },
+                            onOpenAiSettings = { navigateToChild(Routes.AI_API) },
+                            onOpenTheme = { navigateToChild(Routes.THEME) },
+                            onOpenClipboard = { navigateToChild(Routes.CLIPBOARD) },
+                            onOpenBackup = { navigateToChild(Routes.BACKUP) },
+                            onOpenPasswords = { navigateToChild(Routes.PASSWORDS) },
+                            onOpenBots = { navigateToChild(Routes.BOTS) },
+                            onOpenAbout = { navigateToChild(Routes.ABOUT) },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -584,8 +609,8 @@ private fun BayanAppShell(
                             onResetDictionary = viewModel::resetLearnedDictionary,
                             onExportBackup = viewModel::exportBackup,
                             onImportBackup = viewModel::importBackup,
-                            onOpenBackup = { navigateTo(Routes.BACKUP) },
-                            onBack = { navigateTo(Routes.HOME) }
+                            onOpenBackup = { navigateToChild(Routes.BACKUP) },
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable(Routes.PASSWORDS) {
