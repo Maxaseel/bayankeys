@@ -13,7 +13,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -96,7 +95,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -121,7 +119,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import androidx.compose.ui.window.Popup
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -3126,7 +3123,7 @@ private fun KeyboardToolbarCustomizePanel(
                     }
                 }
 
-                // Grid (2 columns) for Toolbar Actions instead of stacked list!
+                // Grid (2 columns) for Toolbar Actions. Reordering is done with the arrows only.
                 items(toolbarRows.size, key = { "tb_grid_row_$it" }) { rowIdx ->
                     val pair = toolbarRows[rowIdx]
                     Row(
@@ -3138,64 +3135,20 @@ private fun KeyboardToolbarCustomizePanel(
                             val visible = config.isVisible(action)
                             val canMoveLeft = idx > 0
                             val canMoveRight = idx < config.order.lastIndex
-                            var isDragging by remember(action) { mutableStateOf(false) }
-                            var dragX by remember(action) { mutableStateOf(0f) }
-                            var dragY by remember(action) { mutableStateOf(0f) }
 
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .graphicsLayer {
-                                        translationX = if (isDragging) dragX else 0f
-                                        translationY = if (isDragging) dragY else 0f
-                                        rotationZ = if (isDragging) {
-                                            (sin((dragX + dragY) / 22f) * 3.2f).toFloat()
-                                        } else 0f
-                                        shadowElevation = if (isDragging) 14.dp.toPx() else 0f
-                                    }
                                     .background(
-                                        if (isDragging) palette.accent.copy(alpha = 0.30f)
-                                        else if (visible) palette.key else palette.specialKey.copy(alpha = 0.55f)
+                                        if (visible) palette.key else palette.specialKey.copy(alpha = 0.55f)
                                     )
                                     .border(
                                         width = 1.dp,
-                                        color = if (isDragging) palette.accent
-                                        else if (visible) palette.accent.copy(alpha = 0.65f)
+                                        color = if (visible) palette.accent.copy(alpha = 0.65f)
                                         else palette.text.copy(alpha = 0.1f),
                                         shape = RoundedCornerShape(12.dp)
                                     )
-                                    .pointerInput(action, config.order) {
-                                        detectDragGestures(
-                                            onDragStart = {
-                                                isDragging = true
-                                                dragX = 0f
-                                                dragY = 0f
-                                            },
-                                            onDrag = { change, amount ->
-                                                change.consume()
-                                                dragX += amount.x
-                                                dragY += amount.y
-                                            },
-                                            onDragEnd = {
-                                                val columnShift = (dragX / 150f).roundToInt()
-                                                val rowShift = (dragY / 96f).roundToInt()
-                                                val target = (idx + columnShift + rowShift * 2)
-                                                    .coerceIn(0, config.order.lastIndex)
-                                                isDragging = false
-                                                dragX = 0f
-                                                dragY = 0f
-                                                if (target != idx) {
-                                                    onUpdateToolbar { it.moveActionTo(action, target) }
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                isDragging = false
-                                                dragX = 0f
-                                                dragY = 0f
-                                            }
-                                        )
-                                    }
                                     .clickable {
                                         onUpdateToolbar { it.withVisibility(action, !visible) }
                                     }
