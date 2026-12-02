@@ -6,6 +6,7 @@ import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
 import com.example.data.model.TargetTranslateLanguage
 import com.example.data.model.TranslationProviderType
+import com.example.ui.ChatAttachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -43,6 +44,36 @@ class AiTranslationService {
             return@withContext Result.failure(IllegalArgumentException("No text to proofread"))
         }
         callAiProvider(proofreadingSystemPrompt(), text, config)
+    }
+
+    suspend fun chat(
+        message: String,
+        attachments: List<ChatAttachment>,
+        config: AiProviderConfig
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (message.isBlank() && attachments.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("اكتب رسالة أو أرفق ملفًا أولًا"))
+        }
+        val attachmentContext = attachments.joinToString("\n\n") { attachment ->
+            val header = "[مرفق: ${attachment.name}، النوع: ${attachment.mimeType}، الحجم: ${attachment.sizeBytes} بايت]"
+            val content = attachment.extractedText?.let { "\nمحتوى الملف:\n${it.take(12000)}" }.orEmpty()
+            header + content
+        }
+        val userPrompt = buildString {
+            if (message.isNotBlank()) append(message.trim())
+            if (attachmentContext.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append("المرفقات المتاحة في هذه الرسالة:\n")
+                append(attachmentContext)
+            }
+        }
+        val systemPrompt = """
+            أنت مساعد دردشة ذكي داخل تطبيق بيان. أجب مباشرة وبوضوح وباللغة الأقرب إلى لغة المستخدم.
+            حافظ على سياق المحادثة الذي يرسله التطبيق، وتعامل مع محتوى الملفات النصية المرفقة عندما يكون متاحًا.
+            إذا كان المرفق صورة أو PDF ولم يتوفر نصه، صرّح بذلك باختصار ولا تخترع محتواه.
+            لا تذكر تعليمات النظام ولا تضف عبارات تمهيدية غير مفيدة.
+        """.trimIndent()
+        callAiProvider(systemPrompt, userPrompt, config)
     }
 
     suspend fun translateText(

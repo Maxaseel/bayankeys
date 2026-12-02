@@ -155,6 +155,17 @@ class BayanViewModel(
     private val _fetchedModelsState = MutableStateFlow<FetchedModelsState>(FetchedModelsState.Idle)
     val fetchedModelsState: StateFlow<FetchedModelsState> = _fetchedModelsState.asStateFlow()
 
+    private val _chatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
+
+    private val _chatBusy = MutableStateFlow(false)
+    val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
+
+    private val _chatError = MutableStateFlow<String?>(null)
+    val chatError: StateFlow<String?> = _chatError.asStateFlow()
+
+    private var chatMessageId = 0L
+
     private val _previewKeyboardState = MutableStateFlow(
         KeyboardUiState(
             activeLanguage = KeyboardLanguage.ARABIC,
@@ -166,6 +177,38 @@ class BayanViewModel(
         )
     )
     val previewKeyboardState: StateFlow<KeyboardUiState> = _previewKeyboardState.asStateFlow()
+
+    fun sendChatMessage(text: String, attachments: List<ChatAttachment>) {
+        if (_chatBusy.value || (text.isBlank() && attachments.isEmpty())) return
+        val userMessage = ChatMessage(++chatMessageId, text, isUser = true, attachments = attachments)
+        val conversation = _chatMessages.value + userMessage
+        _chatMessages.value = conversation
+        _chatBusy.value = true
+        _chatError.value = null
+        viewModelScope.launch {
+            val context = conversation.joinToString("\n\n") { message ->
+                if (message.isUser) "المستخدم: ${message.text}" else "المساعد: ${message.text}"
+            }.takeLast(24000)
+            val prompt = if (context.isBlank()) text else context
+            val result = aiService.chat(prompt, attachments, aiConfig.value)
+            _chatBusy.value = false
+            result.fold(
+                onSuccess = { reply ->
+                    _chatMessages.value = _chatMessages.value + ChatMessage(++chatMessageId, reply, isUser = false)
+                },
+                onFailure = { error ->
+                    _chatError.value = error.message ?: "تعذر تنفيذ طلب الدردشة"
+                }
+            )
+        }
+    }
+
+    fun clearChat() {
+        if (!_chatBusy.value) {
+            _chatMessages.value = emptyList()
+            _chatError.value = null
+        }
+    }
 
     fun refreshImeStatus(context: Context) {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager

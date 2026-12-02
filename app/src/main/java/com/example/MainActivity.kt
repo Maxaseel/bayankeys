@@ -27,16 +27,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,8 +76,10 @@ import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.screens.BackupScreen
 import com.example.ui.screens.BotAssistantHubScreen
+import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.ClipboardDictionaryScreen
 import com.example.ui.screens.CreateOrEditBotScreen
+import com.example.ui.screens.ExtensionsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PasswordManagerScreen
 import com.example.ui.screens.ThemeStudioScreen
@@ -88,6 +87,8 @@ import com.example.ui.theme.BayanTheme
 
 private object Routes {
     const val HOME = "home"
+    const val CHAT = "chat"
+    const val EXTENSIONS = "extensions"
     const val AI_API = "ai_api"
     const val THEME = "theme"
     const val CLIPBOARD = "clipboard"
@@ -107,11 +108,8 @@ private data class NavDestination(
 
 private val destinations = listOf(
     NavDestination(Routes.HOME, "الرئيسية", "Home", Icons.Rounded.Home),
-    NavDestination(Routes.AI_API, "الذكاء", "AI & API", Icons.Rounded.AutoAwesome),
-    NavDestination(Routes.THEME, "المظهر", "Themes", Icons.Rounded.Palette),
-    NavDestination(Routes.BACKUP, "النسخ", "Backup", Icons.Rounded.CloudUpload),
-    NavDestination(Routes.CLIPBOARD, "الحافظة", "Clipboard", Icons.Rounded.ContentPaste),
-    NavDestination(Routes.PASSWORDS, "المرور", "Passwords", Icons.Rounded.VpnKey)
+    NavDestination(Routes.CHAT, "الدردشة", "Chat", Icons.Rounded.ChatBubbleOutline),
+    NavDestination(Routes.EXTENSIONS, "الإعدادات والملحقات", "Settings & Extensions", Icons.Rounded.Apps)
 )
 
 class MainActivity : ComponentActivity() {
@@ -292,6 +290,9 @@ private fun BayanAppShell(
     val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
     val fetchedModelsState by viewModel.fetchedModelsState.collectAsStateWithLifecycle()
     val previewState by viewModel.previewKeyboardState.collectAsStateWithLifecycle()
+    val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
+    val chatError by viewModel.chatError.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
@@ -487,6 +488,30 @@ private fun BayanAppShell(
                                 micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             },
                             onOpenAiSettings = { navigateTo(Routes.AI_API) }
+                        )
+                    }
+                    composable(Routes.CHAT) {
+                        ChatScreen(
+                            isAr = isAr,
+                            messages = chatMessages,
+                            isBusy = chatBusy,
+                            errorMessage = chatError,
+                            onSend = viewModel::sendChatMessage,
+                            onClear = viewModel::clearChat,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    composable(Routes.EXTENSIONS) {
+                        ExtensionsScreen(
+                            isAr = isAr,
+                            onOpenAiSettings = { navigateTo(Routes.AI_API) },
+                            onOpenTheme = { navigateTo(Routes.THEME) },
+                            onOpenClipboard = { navigateTo(Routes.CLIPBOARD) },
+                            onOpenBackup = { navigateTo(Routes.BACKUP) },
+                            onOpenPasswords = { navigateTo(Routes.PASSWORDS) },
+                            onOpenBots = { navigateTo(Routes.BOTS) },
+                            onOpenAbout = { navigateTo(Routes.ABOUT) },
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                     composable(Routes.AI_API) {
