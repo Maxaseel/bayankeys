@@ -295,6 +295,7 @@ private fun BayanAppShell(
     val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
     val chatError by viewModel.chatError.collectAsStateWithLifecycle()
     val chatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
+    val temporaryChat by viewModel.temporaryChat.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
@@ -517,9 +518,10 @@ private fun BayanAppShell(
                             sessions = chatSessions,
                             isBusy = chatBusy,
                             errorMessage = chatError,
+                            temporaryChat = temporaryChat,
                             onSend = viewModel::sendChatMessage,
                             onClear = viewModel::clearChat,
-                            onSave = viewModel::saveCurrentChat,
+                            onStartNewChat = viewModel::startNewChat,
                             onOpenSession = viewModel::openChatSession,
                             onTogglePinSession = viewModel::toggleChatSessionPinned,
                             onDeleteSession = viewModel::deleteChatSession,

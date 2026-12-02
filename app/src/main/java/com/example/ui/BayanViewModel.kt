@@ -168,6 +168,10 @@ class BayanViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var chatMessageId = 0L
+    private val _activeChatSessionId = MutableStateFlow<Long?>(null)
+    val activeChatSessionId: StateFlow<Long?> = _activeChatSessionId.asStateFlow()
+    private val _temporaryChat = MutableStateFlow(false)
+    val temporaryChat: StateFlow<Boolean> = _temporaryChat.asStateFlow()
 
     private val _previewKeyboardState = MutableStateFlow(
         KeyboardUiState(
@@ -181,13 +185,21 @@ class BayanViewModel(
     )
     val previewKeyboardState: StateFlow<KeyboardUiState> = _previewKeyboardState.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            settings.chatSessionsFlow.first().firstOrNull()?.let { openChatSession(it) }
+        }
+    }
+
     fun sendChatMessage(text: String, attachments: List<ChatAttachment>) {
         if (_chatBusy.value || (text.isBlank() && attachments.isEmpty())) return
         val userMessage = ChatMessage(++chatMessageId, text, isUser = true, attachments = attachments)
         val conversation = _chatMessages.value + userMessage
+        if (_activeChatSessionId.value == null) _activeChatSessionId.value = System.currentTimeMillis()
         _chatMessages.value = conversation
         _chatBusy.value = true
         _chatError.value = null
+        persistActiveChat()
         viewModelScope.launch {
             val context = conversation.joinToString("\n\n") { message ->
                 if (message.isUser) "المستخدم: ${message.text}" else "المساعد: ${message.text}"
@@ -198,9 +210,11 @@ class BayanViewModel(
             result.fold(
                 onSuccess = { reply ->
                     _chatMessages.value = _chatMessages.value + ChatMessage(++chatMessageId, reply, isUser = false)
+                    persistActiveChat()
                 },
                 onFailure = { error ->
                     _chatError.value = error.message ?: "تعذر تنفيذ طلب الدردشة"
+                    persistActiveChat()
                 }
             )
         }
@@ -210,31 +224,41 @@ class BayanViewModel(
         if (!_chatBusy.value) {
             _chatMessages.value = emptyList()
             _chatError.value = null
+            _activeChatSessionId.value = null
+        }
+    }
+
+    fun startNewChat(temporary: Boolean) {
+        if (_chatBusy.value) return
+        _chatMessages.value = emptyList()
+        _chatError.value = null
+        _activeChatSessionId.value = null
+        _temporaryChat.value = temporary
+    }
+
+    private fun persistActiveChat() {
+        val sessionId = _activeChatSessionId.value ?: return
+        if (_temporaryChat.value || _chatMessages.value.isEmpty()) return
+        val messages = _chatMessages.value
+        val title = messages.firstOrNull { it.isUser }?.text?.trim()?.take(48).orEmpty()
+            .ifBlank { "محادثة جديدة" }
+        val existing = chatSessions.value.firstOrNull { it.id == sessionId }
+        viewModelScope.launch {
+            settings.saveChatSession(ChatSession(sessionId, title, messages, existing?.pinned ?: false))
         }
     }
 
     fun saveCurrentChat() {
-        val messages = _chatMessages.value
-        if (messages.isEmpty()) return
-        val title = messages.firstOrNull { it.isUser }?.text?.trim()?.take(48).orEmpty()
-            .ifBlank { "محادثة جديدة" }
-        val existing = chatSessions.value.firstOrNull { it.id == messages.first().id }
-        viewModelScope.launch {
-            settings.saveChatSession(
-                ChatSession(
-                    id = messages.first().id,
-                    title = title,
-                    messages = messages,
-                    pinned = existing?.pinned ?: false
-                )
-            )
-        }
+        persistActiveChat()
     }
 
     fun openChatSession(session: ChatSession) {
         if (!_chatBusy.value) {
             _chatMessages.value = session.messages
             _chatError.value = null
+            _activeChatSessionId.value = session.id
+            _temporaryChat.value = false
+            chatMessageId = session.messages.maxOfOrNull { it.id } ?: 0L
         }
     }
 
