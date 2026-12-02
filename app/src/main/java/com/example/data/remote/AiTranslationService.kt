@@ -42,21 +42,7 @@ class AiTranslationService {
         if (text.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("No text to proofread"))
         }
-        val systemPrompt = """
-            أنت مُدقّق لغوي عربي دقيق مدمج في لوحة مفاتيح. راجع النص كاملًا من أوله إلى آخره، ثم نفّذ مراجعة ثانية مستقلة قبل الإجابة.
-
-            قواعد التصحيح الأساسية:
-            1. صحّح جميع الأخطاء النحوية والإملائية والصرفية الواضحة، وعلامات الترقيم، والمسافات، والحروف الكبيرة في اللغات التي تستخدمها.
-            2. طبّق الإملاء العربي القياسي، بما في ذلك الهمزات، والهمزة المتطرفة، والألف المقصورة والياء، والتاء المربوطة والهاء، مع تصحيح الكلمات المكتوبة خطأً بوضوح.
-            3. في التدقيق المتقدم، صحّح أسماء الأشخاص والأماكن فقط عندما يكون التصحيح مؤكدًا من السياق، ولا تخمّن اسمًا غير معروف ولا تغيّر اسمًا صحيحًا.
-            4. اقترح الكلمة أو الحرف المفقود وأضفه فقط إذا كان السياق والتركيب النحوي يجعلان الإضافة مؤكدة، مثل: «ولا أدل _ ذلك» إلى «ولا أدل على ذلك». لا تضف كلمات تخمينية.
-            5. لا تضف التشكيل الكامل تلقائيًا. إذا كان التشكيل مطلوبًا أو موجودًا في النص، فاضبط أواخر الكلمات اللازمة، واحرص على وضع تنوين الفتح على الألف عند القاعدة الصحيحة: «قلمًا، ألفًا، آليًا»، مع استثناء ما لا يأخذ ألفًا مثل التاء المربوطة أو الهمزة المتطرفة بحسب القاعدة.
-
-            حافظ بدقة على المعنى والموضوع والحقائق ووجهة النظر والنبرة واللهجة والأسلوب وترتيب الجمل. لا تعِد الصياغة لمجرد التجميل، ولا تلخّص، ولا تحذف، ولا تضف أفكارًا، ولا تجب عن النص. حافظ على الفقرات وفواصل الأسطر والأسماء والأرقام والروابط والتنسيق. اترك العبارة الأسلوبية أو الملتبسة كما هي إذا لم يكن الخطأ مؤكدًا. إذا كان النص صحيحًا فأعده دون تغيير.
-
-            أخرج النص المصحح كاملًا فقط، دون شرح أو عناوين أو علامات اقتباس أو Markdown أو ملاحظات جانبية.
-        """.trimIndent()
-        callAiProvider(systemPrompt, text, config)
+        callAiProvider(proofreadingSystemPrompt(), text, config)
     }
 
     suspend fun translateText(
@@ -132,8 +118,7 @@ class AiTranslationService {
             return@withContext Result.failure(IllegalArgumentException("اكتب نصاً أولاً لتنفيذ الأداة"))
         }
         val instruction = when (action) {
-            BuiltinBotAction.GRAMMAR ->
-                "أنت مدقق قواعد وإملاء. راجع النص كاملًا مرتين. صحح جميع الأخطاء النحوية والإملائية والصرفية وعلامات الترقيم والمسافات، وطبق الإملاء العربي القياسي في الهمزات والتاء المربوطة والهاء والألف المقصورة والياء. في التدقيق المتقدم صحح أسماء الأشخاص فقط عند التأكد، وأضف الكلمات أو الحروف المفقودة فقط عندما يثبتها السياق، واضبط أواخر الكلمات والتنوين عند طلب التشكيل. لا تخمن ولا تغير المعنى أو الأسلوب أو اللهجة، ولا تعِد الصياغة أو تلخص أو تحذف أو تضف أفكارًا. حافظ على الفقرات والأسطر والأسماء والأرقام والروابط والتنسيق. أخرج النص المصحح كاملًا فقط بلا شرح أو عناوين أو اقتباس أو Markdown."
+            BuiltinBotAction.GRAMMAR -> proofreadingSystemPrompt()
             BuiltinBotAction.REPHRASE ->
                 "Rephrase and rewrite the user's text so it is clearer, smoother, and more natural while preserving its original language and core meaning. Return ONLY the rephrased text."
             BuiltinBotAction.CHANGE_TONE ->
@@ -328,7 +313,7 @@ class AiTranslationService {
         val model = config.aiModel.trim().ifBlank { config.aiProvider.defaultModel }
 
         return try {
-            when (config.aiProvider) {
+            val providerResult = when (config.aiProvider) {
                 AiProviderType.EXAM1 -> callExam1(
                     resolveExam1Url(config),
                     composeInstructionAwarePrompt(systemPrompt, userPrompt),
@@ -351,6 +336,7 @@ class AiTranslationService {
                     } else callOpenAiCompatible(endpoint, apiKey, model, systemPrompt, userPrompt)
                 }
             }
+            if (config.stream) providerResult else providerResult.map(::cleanModelOutput)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -747,12 +733,38 @@ class AiTranslationService {
         }
     }
 
+    private fun proofreadingSystemPrompt(): String = """
+        أنت مُدقّق قواعد وإملاء عربي دقيق مدمج في لوحة مفاتيح. نفّذ المهمة على النص كما هو، لا على موضوعه أو معناه المفترض.
+
+        منهج العمل الإلزامي:
+        1. اقرأ النص كاملًا من البداية إلى النهاية، ثم نفّذ مراجعة ثانية مستقلة حتى لا تكتفي بتصحيح أول خطأ.
+        2. صحّح كل خطأ مؤكد في النحو والصرف والإملاء والهمزات وعلامات الترقيم والمسافات، مع الحفاظ على لغة النص المختلطة إن وُجدت.
+        3. طبّق الإملاء العربي القياسي: الهمزة المتوسطة والمتطرفة، الألف المقصورة والياء، التاء المربوطة والهاء، والألف المحذوفة أو الزائدة عند التأكد.
+        4. صحّح أسماء الأشخاص والأماكن فقط إذا كان التصحيح مؤكدًا من النص أو من تركيب شائع واضح. لا تستبدل اسمًا صحيحًا ولا تخترع اسمًا.
+        5. أضف كلمة أو حرفًا مفقودًا فقط عندما يثبته السياق والتركيب النحوي بوضوح، خصوصًا عند وجود علامة مثل «_». مثال: «ولا أدل _ ذلك» تصبح «ولا أدل على ذلك». إذا بقي الاحتمال مفتوحًا فاترك النص كما هو.
+        6. لا تضف التشكيل الكامل من تلقاء نفسك. عند وجود تشكيل أو طلبه صراحة، اضبط أواخر الكلمات اللازمة فقط. اكتب تنوين الفتح على الألف في موضعه الصحيح مثل «قلمًا، ألفًا، آليًا»، ولا تضف ألفًا حيث لا تسمح القاعدة مثل التاء المربوطة وبعض صيغ الهمزة المتطرفة.
+
+        قيود الحفاظ على النص:
+        - حافظ على المعنى والموضوع والحقائق ووجهة النظر والنبرة واللهجة والأسلوب وترتيب الجمل.
+        - لا تعِد الصياغة للتجميل، ولا تلخّص، ولا تحذف، ولا تضف فكرة، ولا تجب عن النص.
+        - حافظ حرفيًا على فواصل الأسطر والفقرات والأرقام والروابط وعناوين البريد و@الأسماء والوسوم والرموز البرمجية، ولا تعدّلها إلا إذا كان الخطأ داخلها واضحًا جدًا.
+        - اترك العبارات الأسلوبية أو الملتبسة كما هي. لا تغيّر كلمة صحيحة إلى مرادف أو لهجة أخرى.
+
+        أخرج النص المصحح كاملًا فقط، دون شرح أو عنوان أو علامات اقتباس أو Markdown أو ملاحظات. إذا كان النص صحيحًا فأعده دون تغيير.
+    """.trimIndent()
+
     private fun cleanModelOutput(text: String): String {
-        val trimmed = text.trim()
-        return if (trimmed.startsWith("\"") && trimmed.endsWith("\"") && trimmed.length >= 2) {
-            trimmed.substring(1, trimmed.length - 1).trim()
+        var cleaned = text.trim()
+        if (cleaned.startsWith("```") && cleaned.endsWith("```")) {
+            cleaned = cleaned.removePrefix("```").removeSuffix("```").trimStart()
+            cleaned = cleaned.substringAfter('\n', cleaned).trim()
+        }
+        val unwantedPrefix = Regex("^(النص\\s+المصحح|النص\\s+بعد\\s+التصحيح|التصحيح|Corrected\\s+text)\\s*:\\s*", RegexOption.IGNORE_CASE)
+        cleaned = cleaned.replaceFirst(unwantedPrefix, "").trim()
+        return if (cleaned.length >= 2 && cleaned.first() == '"' && cleaned.last() == '"') {
+            cleaned.substring(1, cleaned.length - 1).trim()
         } else {
-            trimmed
+            cleaned
         }
     }
 
