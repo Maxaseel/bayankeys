@@ -1560,13 +1560,6 @@ class BayanInputMethodService :
                 keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.KEYS)
                 handleVoiceClick()
             }
-            QuickInputTool.CLIPBOARD -> {
-                keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.CLIPBOARD)
-            }
-            QuickInputTool.EMOJI -> {
-                keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.EMOJI)
-            }
-            QuickInputTool.SETTINGS -> openCompanionSettings()
         }
     }
 
