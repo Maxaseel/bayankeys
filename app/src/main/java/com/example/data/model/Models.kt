@@ -245,6 +245,19 @@ enum class ThemeMode(val id: String, val labelEn: String, val labelAr: String) {
     }
 }
 
+/**
+ * Optional asset package bundled under app/src/main/assets/themes.
+ * The Compose color renderer remains the fallback, so older presets and
+ * devices that cannot load an image can continue using the same theme data.
+ */
+data class ThemeAssetBundle(val rootPath: String) {
+    val configPath: String get() = "$rootPath/config.json"
+    val previewPath: String get() = "$rootPath/preview.png"
+    val popupBackgroundPath: String get() = "$rootPath/popup_background.png"
+
+    fun keyPath(keyName: String): String = "$rootPath/key/$keyName.png"
+}
+
 data class KeyboardThemePreset(
     val id: String,
     val nameEn: String,
@@ -258,7 +271,8 @@ data class KeyboardThemePreset(
     val toolbarArgb: Long? = null,
     val isNew: Boolean = false,
     val keyPaletteArgb: List<Long> = emptyList(),
-    val previewResId: Int = 0
+    val previewResId: Int = 0,
+    val assetBundle: ThemeAssetBundle? = null
 )
 
 object KeyboardThemePresets {
@@ -355,16 +369,16 @@ object KeyboardThemePresets {
         royalOcean,
         bayanMidnightBlue,
         roseQuartz,
-        KeyboardThemePreset("darkmode_blur_glass", "Blur Glass", "زجاج ضبابي", true, 0xFF45464C, 0xFF686A72, 0xFF55565E, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_blur_glass),
-        KeyboardThemePreset("darkmode_classic_dark", "Classic Dark", "داكن كلاسيكي", true, 0xFF2D3139, 0xFF444852, 0xFF373C46, 0xFF8AA4FF, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_classic_dark),
-        KeyboardThemePreset("darkmode_forest", "Forest", "الغابة", true, 0xFF303232, 0xFF464847, 0xFF373A39, 0xFF16FF02, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_forest),
-        KeyboardThemePreset("darkmode_glass_elegance", "Glass Elegance", "أناقة زجاجية", true, 0xFF595A5E, 0xFF77797D, 0xFF66686C, 0xFF9B9B9B, 0xFFE5E5E5, isNew = true, previewResId = R.drawable.theme_dark_glass_elegance),
-        KeyboardThemePreset("darkmode_highlight_pink", "Highlight Pink", "وردي مضيء", true, 0xFF4C4E53, 0xFF6D7078, 0xFF595B62, 0xFFF56DB9, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_highlight_pink),
-        KeyboardThemePreset("darkmode_minimal_dark", "Minimal Dark", "داكن بسيط", true, 0xFF2A2F35, 0xFF424B55, 0xFF343C45, 0xFF61C9F0, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_minimal_dark),
-        KeyboardThemePreset("darkmode_neptune_blue", "Neptune Blue", "أزرق نبتون", true, 0xFF30363A, 0xFF495258, 0xFF3A454B, 0xFF06B3F3, 0xFF06B3F3, isNew = true, previewResId = R.drawable.theme_dark_neptune_blue),
-        KeyboardThemePreset("darkmode_snowy_sky", "Snowy Sky", "سماء ثلجية", true, 0xFF1C2145, 0xFF303D70, 0xFF252D59, 0xFF80BFFF, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_snowy_sky),
-        KeyboardThemePreset("darkmode_titanium_luster", "Titanium Luster", "بريق التيتانيوم", true, 0xFF3A3A3D, 0xFF606064, 0xFF4A4A4E, 0xFFC7C7C7, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_titanium_luster),
-        KeyboardThemePreset("darkmode_vivid_lime", "Vivid Lime", "ليموني زاهٍ", true, 0xFF232628, 0xFF3D4144, 0xFF2D3234, 0xFFC7FF02, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_vivid_lime),
+        KeyboardThemePreset("darkmode_blur_glass", "Blur Glass", "زجاج ضبابي", true, 0xFF45464C, 0xFF686A72, 0xFF55565E, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_blur_glass, assetBundle = ThemeAssetBundle("themes/darkmode_blur_glass")),
+        KeyboardThemePreset("darkmode_classic_dark", "Classic Dark", "داكن كلاسيكي", true, 0xFF2D3139, 0xFF444852, 0xFF373C46, 0xFF8AA4FF, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_classic_dark, assetBundle = ThemeAssetBundle("themes/darkmode_classic_dark")),
+        KeyboardThemePreset("darkmode_forest", "Forest", "الغابة", true, 0xFF303232, 0xFF464847, 0xFF373A39, 0xFF16FF02, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_forest, assetBundle = ThemeAssetBundle("themes/darkmode_forest")),
+        KeyboardThemePreset("darkmode_glass_elegance", "Glass Elegance", "أناقة زجاجية", true, 0xFF595A5E, 0xFF77797D, 0xFF66686C, 0xFF9B9B9B, 0xFFE5E5E5, isNew = true, previewResId = R.drawable.theme_dark_glass_elegance, assetBundle = ThemeAssetBundle("themes/darkmode_glass_elegance")),
+        KeyboardThemePreset("darkmode_highlight_pink", "Highlight Pink", "وردي مضيء", true, 0xFF4C4E53, 0xFF6D7078, 0xFF595B62, 0xFFF56DB9, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_highlight_pink, assetBundle = ThemeAssetBundle("themes/darkmode_highlight_pink")),
+        KeyboardThemePreset("darkmode_minimal_dark", "Minimal Dark", "داكن بسيط", true, 0xFF2A2F35, 0xFF424B55, 0xFF343C45, 0xFF61C9F0, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_minimal_dark, assetBundle = ThemeAssetBundle("themes/darkmode_minimal_dark")),
+        KeyboardThemePreset("darkmode_neptune_blue", "Neptune Blue", "أزرق نبتون", true, 0xFF30363A, 0xFF495258, 0xFF3A454B, 0xFF06B3F3, 0xFF06B3F3, isNew = true, previewResId = R.drawable.theme_dark_neptune_blue, assetBundle = ThemeAssetBundle("themes/darkmode_neptune_blue")),
+        KeyboardThemePreset("darkmode_snowy_sky", "Snowy Sky", "سماء ثلجية", true, 0xFF1C2145, 0xFF303D70, 0xFF252D59, 0xFF80BFFF, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_snowy_sky, assetBundle = ThemeAssetBundle("themes/darkmode_snowy_sky")),
+        KeyboardThemePreset("darkmode_titanium_luster", "Titanium Luster", "بريق التيتانيوم", true, 0xFF3A3A3D, 0xFF606064, 0xFF4A4A4E, 0xFFC7C7C7, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_titanium_luster, assetBundle = ThemeAssetBundle("themes/darkmode_titanium_luster")),
+        KeyboardThemePreset("darkmode_vivid_lime", "Vivid Lime", "ليموني زاهٍ", true, 0xFF232628, 0xFF3D4144, 0xFF2D3234, 0xFFC7FF02, 0xFFFFFFFF, isNew = true, previewResId = R.drawable.theme_dark_vivid_lime, assetBundle = ThemeAssetBundle("themes/darkmode_vivid_lime")),
         KeyboardThemePreset("graphite_gray", "Graphite Gray", "رمادي الغرافيت", true, 0xFF20252B, 0xFF343B44, 0xFF292F36, 0xFF9BA8B5, 0xFFF2F5F7, isNew = true),
         KeyboardThemePreset("deep_black", "Deep Black", "أسود عميق", true, 0xFF090A0C, 0xFF191B1F, 0xFF111317, 0xFF7C9CFF, 0xFFF5F6F8, isNew = true),
         KeyboardThemePreset("os_premium_white", "OS Premium White", "أبيض فاخر", false, 0xFFE9EDF2, 0xFFFFFFFF, 0xFFD9E0E8, 0xFF2769C5, 0xFF182331, isNew = true),
