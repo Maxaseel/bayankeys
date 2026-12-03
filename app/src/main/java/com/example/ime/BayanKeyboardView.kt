@@ -2754,6 +2754,7 @@ private fun KeyboardToolbarCustomizePanel(
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     val toolbarRows = remember(config.order) { config.order.chunked(2) }
+    val quickToolRows = remember { QuickInputTool.entries.chunked(3) }
 
     Column(
         modifier = Modifier
