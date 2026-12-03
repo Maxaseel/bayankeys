@@ -1,5 +1,6 @@
 package com.example.ime
 
+import android.content.Context
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.NumberRowStyle
 
@@ -32,6 +33,106 @@ enum class KeyKind {
 }
 
 object KeyboardLayouts {
+
+    private data class LanguageAssetData(
+        val popupVariants: Map<String, List<String>> = emptyMap(),
+        val labels: Map<String, String> = emptyMap()
+    )
+
+    private var assetsLoaded = false
+    private var assetLetterRows: Map<KeyboardLanguage, List<List<KeySpec>>> = emptyMap()
+    private var assetLanguageData: Map<KeyboardLanguage, LanguageAssetData> = emptyMap()
+
+    /**
+     * Loads the source keyboard data shipped with the supplied asset archive.
+     * The built-in layouts remain available when an asset is missing or malformed.
+     */
+    @Synchronized
+    fun initializeFromAssets(context: Context) {
+        if (assetsLoaded) return
+        val assetManager = context.applicationContext.assets
+        val layoutFiles = mapOf(
+            KeyboardLanguage.ARABIC to "arabic.txt",
+            KeyboardLanguage.ENGLISH to "qwerty.txt",
+            KeyboardLanguage.FRENCH to "qwerty.txt",
+            KeyboardLanguage.SPANISH to "qwerty.txt",
+            KeyboardLanguage.TURKISH to "turkish.txt"
+        )
+        val languageData = buildMap {
+            layoutFiles.keys.forEach { language ->
+                val data = runCatching {
+                    assetManager.open("language_key_texts/${language.code}.txt")
+                        .bufferedReader().use { parseLanguageAsset(it.readText()) }
+                }.getOrDefault(LanguageAssetData())
+                put(language, data)
+            }
+        }
+        val loaded = buildMap {
+            layoutFiles.forEach { (language, fileName) ->
+                val rows = runCatching {
+                    assetManager.open("layouts/$fileName").bufferedReader().useLines { lines ->
+                        val parsedRows = mutableListOf<MutableList<KeySpec>>()
+                        var current = mutableListOf<KeySpec>()
+                        lines.forEach { rawLine ->
+                            val line = rawLine.trim()
+                            if (line.isEmpty()) {
+                                if (current.isNotEmpty()) {
+                                    parsedRows += current
+                                    current = mutableListOf()
+                                }
+                            } else {
+                                val value = line.first().toString()
+                                current += KeySpec(
+                                    label = value,
+                                    output = value,
+                                    shiftLabel = value.uppercase(),
+                                    shiftOutput = value.uppercase(),
+                                    longPressChars = languageData[language]?.popupVariants?.get(value).orEmpty()
+                                )
+                            }
+                        }
+                        if (current.isNotEmpty()) parsedRows += current
+                        parsedRows.map { it.toList() }
+                    }
+                }.getOrNull()
+                if (!rows.isNullOrEmpty() && rows.all { it.isNotEmpty() }) put(language, rows)
+            }
+        }
+        assetLetterRows = loaded
+        assetLanguageData = languageData
+        assetsLoaded = true
+    }
+
+    private fun parseLanguageAsset(text: String): LanguageAssetData {
+        val popup = linkedMapOf<String, List<String>>()
+        val labels = linkedMapOf<String, String>()
+        var section = ""
+        text.lineSequence().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEach
+            if (line.startsWith("[") && line.endsWith("]")) {
+                section = line.removePrefix("[").removeSuffix("]")
+                return@forEach
+            }
+            when (section) {
+                "popup_keys" -> {
+                    val tokens = line.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                    if (tokens.size > 1 && tokens.first() != "punctuation") {
+                        popup[tokens.first()] = tokens.drop(1)
+                            .filterNot { it.startsWith("!fixedColumnOrder!") }
+                            .flatMap { it.split("|") }
+                            .filter { it.isNotEmpty() }
+                            .distinct()
+                    }
+                }
+                "labels" -> {
+                    val separator = line.indexOf(':')
+                    if (separator > 0) labels[line.substring(0, separator).trim()] = line.substring(separator + 1).trim()
+                }
+            }
+        }
+        return LanguageAssetData(popupVariants = popup, labels = labels)
+    }
 
     private val arabicLongPressVariants = listOf("َ", "ُ", "ِ", "ّ", "ْ", "ً", "ٌ", "ٍ", "ـ")
     private val latinLongPressVariants = mapOf(
@@ -249,11 +350,12 @@ object KeyboardLayouts {
     )
 
     fun bottomRow(language: KeyboardLanguage, layer: KeyboardLayer, isSearchField: Boolean = false): List<KeySpec> {
-        val comma = if (language == KeyboardLanguage.ARABIC) "،" else ","
-        val question = if (language == KeyboardLanguage.ARABIC) "؟" else "?"
+        val languageData = assetLanguageData[language]
+        val comma = languageData?.labels?.get("comma") ?: if (language == KeyboardLanguage.ARABIC) "،" else ","
+        val question = languageData?.labels?.get("question") ?: if (language == KeyboardLanguage.ARABIC) "؟" else "?"
         val toggleLabel = if (layer == KeyboardLayer.LETTERS) {
-            if (language == KeyboardLanguage.ARABIC) "٣٢١؟" else "?123"
-        } else if (language == KeyboardLanguage.ARABIC) "أ‌ب‌ج" else "ABC"
+            languageData?.labels?.get("symbol") ?: if (language == KeyboardLanguage.ARABIC) "٣٢١؟" else "?123"
+        } else languageData?.labels?.get("alphabet") ?: if (language == KeyboardLanguage.ARABIC) "أ‌ب‌ج" else "ABC"
         val dotLongPress = if (language == KeyboardLanguage.ARABIC) {
             listOf("ٕ", "ٔ", "ْ", "ٍ", "ٌ", "ً", "ّ", "ٖ", "ٰ", "ٓ", "ِ", "ُ", "َ", "ـ")
         } else listOf(question, "!", "…")
@@ -317,7 +419,7 @@ object KeyboardLayouts {
             KeyboardLayer.SYMBOLS_2 -> symbols2Rows
             KeyboardLayer.NUMPAD -> emptyList()
             KeyboardLayer.LETTERS -> {
-                val base = when (language) {
+                val base = assetLetterRows[language] ?: when (language) {
                     KeyboardLanguage.ARABIC -> arabicRowsNormal
                     KeyboardLanguage.ENGLISH -> englishRows
                     KeyboardLanguage.FRENCH -> frenchRows

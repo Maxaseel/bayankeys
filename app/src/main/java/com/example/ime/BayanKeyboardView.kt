@@ -294,6 +294,7 @@ fun BayanKeyboardView(
     val appLanguage = LocalConfiguration.current.locales[0]?.language.orEmpty()
     val isArabicUi = appLanguage.equals("ar", ignoreCase = true)
     val context = LocalContext.current
+    KeyboardLayouts.initializeFromAssets(context)
     val haptic = LocalHapticFeedback.current
     @Suppress("DEPRECATION")
     val vibrator = remember(context) {
