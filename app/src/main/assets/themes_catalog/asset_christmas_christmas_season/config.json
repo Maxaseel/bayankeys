@@ -1,0 +1,23 @@
+{
+  "key": {
+    "customKey": "snow"
+  },
+  "font": {
+    "fontColor": "#FFFFFF",
+    "fontFamily": "Baloo-Medium"
+  },
+  "swipe": {
+    "customSwipe": "swipe_d2"
+  },
+  "effect": "effect_d2",
+  "len": {
+    "lenName": "",
+    "blurry": ""
+  },
+  "popup": {
+    "useImage": false,
+    "textColor": "#FFFFFF"
+  },
+  "tintColor": "#FFFFFF",
+  "primaryColor": "#b8b802"
+}

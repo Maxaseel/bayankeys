@@ -1,0 +1,25 @@
+{
+  "font": {
+    "fontColor": "#4A79A0",
+    "fontFamily": "Roboto-Regular"
+  },
+  "swipe": {
+    "customSwipe": ""
+  },
+  "effect": "",
+  "popup": {
+    "useImage": true,
+    "textColor": "#4A79A0"
+  },
+  "tintColor": "#FFFFFF",
+  "primaryColor": "#4A79A0",
+  "decorateKeys": [
+    "space",
+    "shift",
+    "return",
+    "emoji",
+    "backspace",
+    "mic"
+  ],
+  "decorateKeyColor": "#FFFFFF"
+}
