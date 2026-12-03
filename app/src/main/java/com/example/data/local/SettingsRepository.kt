@@ -231,12 +231,16 @@ class SettingsRepository(private val context: Context) {
 
     val toolbarVisibilityFlow: Flow<ToolbarVisibilityConfig> = context.bayanDataStore.data.map { prefs ->
         val rawOrder = prefs[Keys.TB_ORDER]
-        val savedQuickTools = rawOrder.orEmpty().split(",")
+        val savedOrder = rawOrder.orEmpty().split(",")
             .mapNotNull { ToolbarAction.fromId(it.trim()) }
-            .filter { it.isQuickInputTool }
             .distinct()
-        val parsedOrder = ToolbarAction.defaultOrder() +
-            (savedQuickTools + ToolbarAction.entries.filter { it.isQuickInputTool && it !in savedQuickTools }).distinct()
+        // Preserve the user's saved order for all actions; append only actions
+        // introduced in a newer version so upgrades remain backward compatible.
+        val parsedOrder = if (savedOrder.isEmpty()) {
+            ToolbarAction.defaultOrder() + ToolbarAction.entries.filter { it.isQuickInputTool }
+        } else {
+            savedOrder + ToolbarAction.entries.filter { it !in savedOrder }
+        }
         val rawHidden = prefs[Keys.TB_HIDDEN]
         val hiddenSet = if (rawHidden != null) {
             rawHidden.split(",").mapNotNull { ToolbarAction.fromId(it.trim()) }.toSet()
