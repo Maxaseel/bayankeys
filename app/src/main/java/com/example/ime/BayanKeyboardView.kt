@@ -811,7 +811,10 @@ private fun KeyboardToolbar(
     onOpenSettings: () -> Unit
 ) {
     val visibleActions = remember(toolbarConfig) {
-        toolbarConfig.order.filter { toolbarConfig.isVisible(it) }
+        toolbarConfig.order.filter { action ->
+            action in ToolbarAction.defaultOrder() ||
+                (toolbarConfig.isVisible(action) && (!action.isQuickInputTool || toolbarConfig.showQuickTools))
+        }
     }
     // Keep the original toolbar actions in their saved order. Quick input tools
     // are removed into the second row only when that option is enabled.
@@ -825,9 +828,9 @@ private fun KeyboardToolbar(
             (action == ToolbarAction.TOOL_EMOJI && mainToolbarHasEmoji) ||
             (action == ToolbarAction.TOOL_SETTINGS && mainToolbarHasSettings)
     }
-    // With a dedicated row enabled, selected tools move there. Otherwise they
-    // sit beside the main icons only while the input-tools grid button is visible.
-    val inlineQuickToolsEnabled = toolbarConfig.isVisible(ToolbarAction.QUICK_TOOLS)
+    // The grid button is permanent. The dedicated-row option moves selected tools
+    // below the main toolbar; otherwise they appear alongside the main icons.
+    val inlineQuickToolsEnabled = toolbarConfig.showQuickTools
     val inlineActions = if (inlineQuickToolsEnabled) visibleActions else originalToolbarActions
     val primaryActions = (if (sizeConfig.quickToolsSecondRow) originalToolbarActions else inlineActions)
         .let { if (isArabicUi) it.asReversed() else it }
@@ -3059,14 +3062,14 @@ private fun KeyboardToolbarCustomizePanel(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "إظهار زر شبكة أدوات الإدخال والتحرير",
+                                    text = "إظهار أدوات الإدخال والتحرير المحددة",
                                     color = palette.text,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = LocalBayanFontFamily.current
                                 )
                                 Text(
-                                    text = "إظهار أو إخفاء زر الشبكة في الشريط الرئيسي",
+                                    text = "يؤثر على الأدوات المحددة فقط؛ أزرار الشريط الرئيسي تبقى ظاهرة",
                                     color = palette.text.copy(alpha = 0.65f),
                                     fontSize = 10.sp,
                                     fontFamily = LocalBayanFontFamily.current
@@ -3076,7 +3079,7 @@ private fun KeyboardToolbarCustomizePanel(
                                 checked = config.showQuickTools,
                                 onCheckedChange = { checked ->
                                     onUpdateToolbar {
-                                        it.withVisibility(ToolbarAction.QUICK_TOOLS, checked)
+                                        it.withQuickToolsVisibility(checked)
                                     }
                                 }
                             )
@@ -3177,6 +3180,7 @@ private fun KeyboardToolbarCustomizePanel(
                     ) {
                         pair.forEach { action ->
                             val idx = config.order.indexOf(action)
+                            val fixedMainAction = action in ToolbarAction.defaultOrder()
                             val visible = config.isVisible(action)
                             val canMoveLeft = idx > 0
                             val canMoveRight = idx < config.order.lastIndex
@@ -3194,7 +3198,7 @@ private fun KeyboardToolbarCustomizePanel(
                                         else palette.text.copy(alpha = 0.1f),
                                         shape = RoundedCornerShape(12.dp)
                                     )
-                                    .clickable {
+                                    .clickable(enabled = !fixedMainAction) {
                                         onUpdateToolbar { it.withVisibility(action, !visible) }
                                     }
                                     .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -3222,7 +3226,7 @@ private fun KeyboardToolbarCustomizePanel(
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = if (visible) "مفعّل" else "مخفي",
+                                            text = if (fixedMainAction) "ثابت" else if (visible) "مفعّل" else "مخفي",
                                             color = if (visible) Color.White else palette.text.copy(alpha = 0.7f),
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,

@@ -690,8 +690,8 @@ fun ThemeStudioScreen(
                             Text(
                                 text = pick(
                                     isAr,
-                                    "حرّك أي أيقونة يميناً أو يساراً (بما فيها أيقونة التصحيح) أو أظهرها وأخفِها.",
-                                    "Move any icon left or right (including AI Fix) and toggle visibility."
+                                    "الأزرار الرئيسية الثمانية ثابتة. يمكنك تغيير ترتيبها، وإظهار أو إخفاء الأدوات الإضافية المحددة.",
+                                    "The eight main buttons are permanent. Reorder them and toggle visibility for optional tools."
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -699,13 +699,13 @@ fun ThemeStudioScreen(
                             SettingToggleRow(
                                 label = pick(
                                     isAr,
-                                    "إظهار زر شبكة أدوات الإدخال والتحرير",
-                                    "Show Input & Editing Tools Grid Button"
+                                    "إظهار أدوات الإدخال والتحرير المحددة",
+                                    "Show Selected Input & Editing Tools"
                                 ),
                                 checked = toolbarConfig.showQuickTools,
                                 onCheckedChange = { checked ->
                                     onUpdateToolbarConfig {
-                                        it.withVisibility(ToolbarAction.QUICK_TOOLS, checked)
+                                        it.withQuickToolsVisibility(checked)
                                     }
                                 }
                             )
@@ -723,8 +723,8 @@ fun ThemeStudioScreen(
                             Text(
                                 text = pick(
                                     isAr,
-                                    "عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه. عند إيقافه تظهر بجوار أيقونات الشريط فقط إذا كان زر الشبكة مفعّلاً.",
-                                    "When enabled, selected tools move to the second row. Otherwise, they appear beside toolbar icons only when the grid button is enabled."
+                                    "عند إيقاف إظهار الأدوات تختفي الأدوات المحددة فقط؛ تبقى الأزرار الرئيسية الثمانية ظاهرة دائماً. عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه.",
+                                    "Hiding selected tools never hides the eight main buttons. When the second row is enabled, selected tools move there."
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -739,9 +739,12 @@ fun ThemeStudioScreen(
                                         pair.forEach { action ->
                                             val idx = toolbarConfig.order.indexOf(action)
                                             val visible = toolbarConfig.isVisible(action)
+                                            val fixedMainAction = action in ToolbarAction.defaultOrder()
                                             Surface(
                                                 onClick = {
-                                                    onUpdateToolbarConfig { it.withVisibility(action, !visible) }
+                                                    if (!fixedMainAction) {
+                                                        onUpdateToolbarConfig { it.withVisibility(action, !visible) }
+                                                    }
                                                 },
                                                 shape = RoundedCornerShape(14.dp),
                                                 color = if (visible) {
@@ -773,8 +776,11 @@ fun ThemeStudioScreen(
                                                         )
                                                         Switch(
                                                             checked = visible,
+                                                            enabled = !fixedMainAction,
                                                             onCheckedChange = { c ->
-                                                                onUpdateToolbarConfig { it.withVisibility(action, c) }
+                                                                if (!fixedMainAction) {
+                                                                    onUpdateToolbarConfig { it.withVisibility(action, c) }
+                                                                }
                                                             }
                                                         )
                                                     }
