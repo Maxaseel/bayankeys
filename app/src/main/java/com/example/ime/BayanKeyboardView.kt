@@ -2,12 +2,14 @@ package com.example.ime
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -97,6 +99,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -106,6 +109,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -1342,6 +1346,16 @@ private fun SuggestionStrip(
     }
 }
 
+private fun keyAssetFileName(kind: KeyKind): String = when (kind) {
+    KeyKind.BACKSPACE -> "backspace.png"
+    KeyKind.EMOJI -> "emoji.png"
+    KeyKind.CHARACTER -> "key.png"
+    KeyKind.SYMBOLS_TOGGLE, KeyKind.LANGUAGE_SWITCH -> "modeChange.png"
+    KeyKind.ENTER -> "return.png"
+    KeyKind.SHIFT -> "shift.png"
+    KeyKind.SPACE -> "space.png"
+}
+
 @Composable
 private fun KeyboardKeyButton(
     spec: KeySpec,
@@ -1371,6 +1385,19 @@ private fun KeyboardKeyButton(
     var showLongPressOptions by remember { mutableStateOf(false) }
     var selectedLongPressIndex by remember { mutableIntStateOf(-1) }
     var isPressed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val keyAssetBitmap = remember(palette.keyAssetRoot, spec.kind) {
+        val root = palette.keyAssetRoot
+        if (root == null) {
+            null
+        } else {
+            runCatching {
+                context.assets.open("$root/key/${keyAssetFileName(spec.kind)}").use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
 
     val noBg = palette.keyShape == KeyButtonShape.NO_BACKGROUND
     val bgColor = when (spec.kind) {
@@ -1405,7 +1432,7 @@ private fun KeyboardKeyButton(
         modifier = modifier
             .height(keyHeight)
             .clip(shape)
-            .background(bgColor)
+            .background(if (keyAssetBitmap == null) bgColor else Color.Transparent)
             .then(
                 if (palette.showBorders && (!noBg || spec.kind == KeyKind.SPACE)) {
                     Modifier.border(
@@ -1497,6 +1524,14 @@ private fun KeyboardKeyButton(
             },
         contentAlignment = Alignment.Center
     ) {
+        if (keyAssetBitmap != null) {
+            Image(
+                bitmap = keyAssetBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         when (spec.kind) {
             KeyKind.BACKSPACE -> Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Backspace,

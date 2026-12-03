@@ -514,7 +514,8 @@ data class KeyboardThemeConfig(
                     showBorders = showKeyBorders,
                     keyShape = keyShape,
                     toolbarBackground = Color(preset.toolbarArgb ?: preset.backgroundArgb),
-                    keyPalette = preset.keyPaletteArgb.map { Color(it) }
+                    keyPalette = preset.keyPaletteArgb.map { Color(it) },
+                    keyAssetRoot = preset.assetBundle?.rootPath
                 )
             }
             ThemeMode.DARK, ThemeMode.LIGHT -> {
@@ -532,7 +533,8 @@ data class KeyboardThemeConfig(
                     showBorders = showKeyBorders,
                     keyShape = keyShape,
                     toolbarBackground = Color(preset.toolbarArgb ?: preset.backgroundArgb),
-                    keyPalette = preset.keyPaletteArgb.map { Color(it) }
+                    keyPalette = preset.keyPaletteArgb.map { Color(it) },
+                    keyAssetRoot = preset.assetBundle?.rootPath
                 )
             }
         }
@@ -558,7 +560,8 @@ data class ResolvedKeyboardPalette(
     val showBorders: Boolean,
     val keyShape: KeyButtonShape = KeyButtonShape.ROUNDED,
     val toolbarBackground: Color = Color.Transparent,
-    val keyPalette: List<Color> = emptyList()
+    val keyPalette: List<Color> = emptyList(),
+    val keyAssetRoot: String? = null
 )
 
 enum class NumberRowStyle(
