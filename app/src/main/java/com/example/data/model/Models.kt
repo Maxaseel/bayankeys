@@ -782,10 +782,7 @@ enum class ToolbarAction(
     TOOL_SPLIT_KEYBOARD("quick_split_keyboard", "لوحة مقسمة", "Split Keyboard"),
     TOOL_INCOGNITO("quick_incognito", "الوضع المتخفي", "Incognito"),
     TOOL_AUTO_CORRECT("quick_auto_correct", "تصحيح تلقائي", "Auto-Correct"),
-    TOOL_VOICE_INPUT("quick_voice_input", "إدخال صوتي", "Voice Input"),
-    TOOL_CLIPBOARD("quick_clipboard", "الحافظة", "Clipboard"),
-    TOOL_EMOJI("quick_emoji", "الإيموجي", "Emoji"),
-    TOOL_SETTINGS("quick_settings", "إعدادات اللوحة", "Keyboard Settings");
+    TOOL_VOICE_INPUT("quick_voice_input", "إدخال صوتي", "Voice Input");
 
     companion object {
         fun fromId(id: String?): ToolbarAction? = entries.firstOrNull { it.id == id }
@@ -998,10 +995,7 @@ enum class QuickInputTool(
     SPLIT_KEYBOARD("split_keyboard", "لوحة مقسمة", "Split Keys", QuickToolCategory.MODES_ACTIONS),
     INCOGNITO("incognito", "تصفح متخفي", "Incognito", QuickToolCategory.MODES_ACTIONS),
     AUTO_CORRECT("auto_correct", "تصحيح تلقائي", "Auto-Correct", QuickToolCategory.MODES_ACTIONS),
-    VOICE_INPUT("voice_input", "إدخال صوتي", "Voice Input", QuickToolCategory.MODES_ACTIONS),
-    CLIPBOARD("clipboard", "الحافظة", "Clipboard", QuickToolCategory.MODES_ACTIONS),
-    EMOJI("emoji", "إيموجي", "Emoji", QuickToolCategory.MODES_ACTIONS),
-    SETTINGS("settings", "الإعدادات", "Settings", QuickToolCategory.MODES_ACTIONS)
+    VOICE_INPUT("voice_input", "إدخال صوتي", "Voice Input", QuickToolCategory.MODES_ACTIONS)
 }
 
 enum class BotIconOption(

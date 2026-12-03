@@ -820,14 +820,7 @@ private fun KeyboardToolbar(
     // are removed into the second row only when that option is enabled.
     val originalToolbarActions = visibleActions.filterNot { it.isQuickInputTool }
     val selectedQuickTools = visibleActions.filter { it.isQuickInputTool }
-    val mainToolbarHasClipboard = visibleActions.contains(ToolbarAction.CLIPBOARD)
-    val mainToolbarHasEmoji = visibleActions.contains(ToolbarAction.EMOJI)
-    val mainToolbarHasSettings = visibleActions.contains(ToolbarAction.SETTINGS)
-    val secondaryQuickTools = selectedQuickTools.filterNot { action ->
-        (action == ToolbarAction.TOOL_CLIPBOARD && mainToolbarHasClipboard) ||
-            (action == ToolbarAction.TOOL_EMOJI && mainToolbarHasEmoji) ||
-            (action == ToolbarAction.TOOL_SETTINGS && mainToolbarHasSettings)
-    }
+    val secondaryQuickTools = selectedQuickTools
     // The grid button is permanent. The dedicated-row option moves selected tools
     // below the main toolbar; otherwise they appear alongside the main icons.
     val inlineQuickToolsEnabled = toolbarConfig.showQuickTools
@@ -3798,9 +3791,6 @@ private fun quickToolIcon(tool: QuickInputTool): ImageVector = when (tool) {
     QuickInputTool.INCOGNITO -> Icons.Rounded.Shield
     QuickInputTool.AUTO_CORRECT -> Icons.Rounded.Spellcheck
     QuickInputTool.VOICE_INPUT -> Icons.Rounded.Mic
-    QuickInputTool.CLIPBOARD -> Icons.AutoMirrored.Rounded.Assignment
-    QuickInputTool.EMOJI -> Icons.Rounded.EmojiEmotions
-    QuickInputTool.SETTINGS -> Icons.Rounded.Settings
 }
 
 @Composable
