@@ -548,10 +548,13 @@ enum class KeyButtonShape(
     val labelAr: String,
     val labelEn: String
 ) {
-    ROUNDED("rounded", "مدور (قياسي)", "Rounded (Standard)"),
+    SOFT_CIRCLE("circle", "دائري ناعم", "Soft Circle"),
     SHARP_SQUARE("sharp", "مربع حاد", "Sharp Square"),
+    ROUNDED("rounded", "مدوّر (قياسي)", "Rounded (Standard)"),
+    PILL("pill", "كبسولي", "Pill"),
     NO_BACKGROUND("borderless", "بدون خلفية", "No Background"),
-    SOFT_CIRCLE("circle", "دائري ناعم", "Soft Circle");
+    DOUBLE_CHAMFER("double_chamfer", "مشطوف مزدوج", "Double Chamfer"),
+    DIAMOND_SLANTED("diamond_slanted", "ماسي / مائل", "Diamond / Slanted");
 
     companion object {
         fun fromId(id: String?): KeyButtonShape =

@@ -96,6 +96,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -183,6 +184,34 @@ import com.example.util.WordDiffUtil
 import com.example.util.DiffKind
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private val DoubleChamferKeyShape = GenericShape { size, _ ->
+    val width = size.width
+    val height = size.height
+    val cut = minOf(width, height) * 0.12f
+    moveTo(cut, 0f)
+    lineTo(width - cut, 0f)
+    lineTo(width - cut * 0.35f, height * 0.12f)
+    lineTo(width, height * 0.22f)
+    lineTo(width, height * 0.78f)
+    lineTo(width - cut * 0.35f, height * 0.88f)
+    lineTo(width - cut, height)
+    lineTo(cut, height)
+    lineTo(cut * 0.35f, height * 0.88f)
+    lineTo(0f, height * 0.78f)
+    lineTo(0f, height * 0.22f)
+    lineTo(cut * 0.35f, height * 0.12f)
+    close()
+}
+
+private val SlantedKeyShape = GenericShape { size, _ ->
+    val slant = minOf(size.width, size.height) * 0.28f
+    moveTo(slant, 0f)
+    lineTo(size.width, 0f)
+    lineTo(size.width - slant, size.height)
+    lineTo(0f, size.height)
+    close()
+}
 
 enum class KeyboardPanel {
     KEYS,
@@ -1395,6 +1424,9 @@ private fun KeyboardKeyButton(
         KeyButtonShape.ROUNDED -> RoundedCornerShape(palette.cornerRadiusDp.dp)
         KeyButtonShape.NO_BACKGROUND -> RoundedCornerShape(8.dp)
         KeyButtonShape.SOFT_CIRCLE -> RoundedCornerShape(50)
+        KeyButtonShape.PILL -> RoundedCornerShape(50)
+        KeyButtonShape.DOUBLE_CHAMFER -> DoubleChamferKeyShape
+        KeyButtonShape.DIAMOND_SLANTED -> SlantedKeyShape
     }
 
     val displayLabel = when {

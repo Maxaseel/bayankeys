@@ -53,9 +53,14 @@ fun KeyButtonShapeGrid(
     modifier: Modifier = Modifier
 ) {
     val rows = listOf(
-        listOf(KeyButtonShape.ROUNDED, KeyButtonShape.SHARP_SQUARE),
-        listOf(KeyButtonShape.SOFT_CIRCLE, KeyButtonShape.NO_BACKGROUND)
-    )
+        KeyButtonShape.SOFT_CIRCLE,
+        KeyButtonShape.SHARP_SQUARE,
+        KeyButtonShape.ROUNDED,
+        KeyButtonShape.PILL,
+        KeyButtonShape.NO_BACKGROUND,
+        KeyButtonShape.DOUBLE_CHAMFER,
+        KeyButtonShape.DIAMOND_SLANTED
+    ).chunked(2)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
@@ -83,7 +88,10 @@ fun KeyButtonShapeGrid(
                             color = if (selected) Color(0xFF3B82F6) else textColor.copy(alpha = 0.14f)
                         ),
                         modifier = Modifier
-                            .weight(1f)
+                            .let { buttonModifier ->
+                                if (pair.size == 1) buttonModifier.fillMaxWidth()
+                                else buttonModifier.weight(1f)
+                            }
                             .testTag("key_shape_${shapeOption.id}")
                     ) {
                         Box(
