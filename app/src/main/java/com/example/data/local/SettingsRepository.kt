@@ -23,6 +23,7 @@ import com.example.data.model.KeyboardThemePreset
 import com.example.data.model.KeyboardThemePresets
 import com.example.data.model.NumberRowStyle
 import com.example.data.model.OneHandedMode
+import com.example.data.model.QuickInputTool
 import com.example.data.model.TargetTranslateLanguage
 import com.example.data.model.ThemeMode
 import com.example.data.model.ToolbarAction
@@ -31,10 +32,13 @@ import com.example.data.model.TranslationProviderType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Context.bayanDataStore: DataStore<Preferences> by preferencesDataStore(name = "bayan_settings")
 
 class SettingsRepository(private val context: Context) {
+    private val toolbarUpdateMutex = Mutex()
 
     private object Keys {
         val APP_UI_LANG = stringPreferencesKey("app_ui_lang")
@@ -100,6 +104,8 @@ class SettingsRepository(private val context: Context) {
         // Toolbar Icon Visibility & Order
         val TB_ORDER = stringPreferencesKey("tb_order")
         val TB_HIDDEN = stringPreferencesKey("tb_hidden")
+        val TB_QUICK_TOOLS = stringPreferencesKey("tb_quick_tools")
+        val TB_QUICK_TOOLS_SECOND_ROW = booleanPreferencesKey("tb_quick_tools_second_row")
         val TB_SHOW_PROOFREAD = booleanPreferencesKey("tb_show_proofread")
         val TB_SHOW_BOTS = booleanPreferencesKey("tb_show_bots")
         val TB_SHOW_CLIPBOARD = booleanPreferencesKey("tb_show_clipboard")
@@ -237,7 +243,12 @@ class SettingsRepository(private val context: Context) {
         }
         ToolbarVisibilityConfig(
             order = parsedOrder,
-            hiddenActions = hiddenSet
+            hiddenActions = hiddenSet,
+            quickTools = prefs[Keys.TB_QUICK_TOOLS].orEmpty()
+                .split(",")
+                .mapNotNull { id -> QuickInputTool.entries.firstOrNull { it.id == id.trim() } }
+                .distinct(),
+            showQuickToolsSecondRow = prefs[Keys.TB_QUICK_TOOLS_SECOND_ROW] ?: false
         )
     }
 
@@ -421,20 +432,24 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun updateToolbarVisibility(transform: (ToolbarVisibilityConfig) -> ToolbarVisibilityConfig) {
-        val current = toolbarVisibilityFlow.first()
-        val next = transform(current)
-        context.bayanDataStore.edit { prefs ->
-            prefs[Keys.TB_ORDER] = next.order.joinToString(",") { it.id }
-            prefs[Keys.TB_HIDDEN] = next.hiddenActions.joinToString(",") { it.id }
-            prefs[Keys.TB_SHOW_PROOFREAD] = next.showProofread
-            prefs[Keys.TB_SHOW_BOTS] = next.showBots
-            prefs[Keys.TB_SHOW_CLIPBOARD] = next.showClipboard
-            prefs[Keys.TB_SHOW_QUICK_TOOLS] = next.showQuickTools
-            prefs[Keys.TB_SHOW_VOICE] = next.showVoice
-            prefs[Keys.TB_SHOW_PASSWORDS] = next.showPasswords
-            prefs[Keys.TB_SHOW_TRANSLATE] = next.showTranslate
-            prefs[Keys.TB_SHOW_EMOJI] = next.showEmoji
-            prefs[Keys.TB_SHOW_SETTINGS] = next.showSettings
+        toolbarUpdateMutex.withLock {
+            val current = toolbarVisibilityFlow.first()
+            val next = transform(current)
+            context.bayanDataStore.edit { prefs ->
+                prefs[Keys.TB_ORDER] = next.order.joinToString(",") { it.id }
+                prefs[Keys.TB_HIDDEN] = next.hiddenActions.joinToString(",") { it.id }
+                prefs[Keys.TB_QUICK_TOOLS] = next.quickTools.joinToString(",") { it.id }
+                prefs[Keys.TB_QUICK_TOOLS_SECOND_ROW] = next.showQuickToolsSecondRow
+                prefs[Keys.TB_SHOW_PROOFREAD] = next.showProofread
+                prefs[Keys.TB_SHOW_BOTS] = next.showBots
+                prefs[Keys.TB_SHOW_CLIPBOARD] = next.showClipboard
+                prefs[Keys.TB_SHOW_QUICK_TOOLS] = next.showQuickTools
+                prefs[Keys.TB_SHOW_VOICE] = next.showVoice
+                prefs[Keys.TB_SHOW_PASSWORDS] = next.showPasswords
+                prefs[Keys.TB_SHOW_TRANSLATE] = next.showTranslate
+                prefs[Keys.TB_SHOW_EMOJI] = next.showEmoji
+                prefs[Keys.TB_SHOW_SETTINGS] = next.showSettings
+            }
         }
     }
 }

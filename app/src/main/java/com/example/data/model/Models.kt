@@ -611,7 +611,7 @@ enum class ToolbarAction(
     PROOFREAD("proofread", "تصحيح الذكاء الاصطناعي", "AI Proofread"),
     BOTS("bots", "مساعد روبوت", "AI Bots"),
     CLIPBOARD("clipboard", "الحافظة", "Clipboard"),
-    QUICK_TOOLS("quick_tools", "أدوات الإدخال", "Input Tools"),
+    QUICK_TOOLS("quick_tools", "شبكة أدوات الإدخال", "Input Tools Grid"),
     VOICE("voice", "الكتابة بالصوت", "Voice Typing"),
     PASSWORDS("passwords", "مدير كلمات المرور", "Passwords"),
     TRANSLATE("translate", "الترجمة", "Translate"),
@@ -629,7 +629,9 @@ enum class ToolbarAction(
 
 data class ToolbarVisibilityConfig(
     val order: List<ToolbarAction> = ToolbarAction.defaultOrder(),
-    val hiddenActions: Set<ToolbarAction> = emptySet()
+    val hiddenActions: Set<ToolbarAction> = emptySet(),
+    val quickTools: List<QuickInputTool> = emptyList(),
+    val showQuickToolsSecondRow: Boolean = false
 ) {
     fun isVisible(action: ToolbarAction): Boolean = !hiddenActions.contains(action)
 
@@ -657,6 +659,11 @@ data class ToolbarVisibilityConfig(
         val removed = mutable.removeAt(currentIdx)
         mutable.add(targetIdx, removed)
         return copy(order = mutable)
+    }
+
+    fun withQuickTool(tool: QuickInputTool, enabled: Boolean): ToolbarVisibilityConfig {
+        val next = if (enabled) (quickTools + tool).distinct() else quickTools - tool
+        return copy(quickTools = next)
     }
 }
 

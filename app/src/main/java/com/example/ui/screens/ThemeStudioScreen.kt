@@ -695,9 +695,6 @@ fun ThemeStudioScreen(
                                             val idx = toolbarConfig.order.indexOf(action)
                                             val visible = toolbarConfig.isVisible(action)
                                             Surface(
-                                                onClick = {
-                                                    onUpdateToolbarConfig { it.withVisibility(action, !visible) }
-                                                },
                                                 shape = RoundedCornerShape(14.dp),
                                                 color = if (visible) {
                                                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)

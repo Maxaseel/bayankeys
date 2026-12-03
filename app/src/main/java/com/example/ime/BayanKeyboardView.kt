@@ -358,6 +358,10 @@ fun BayanKeyboardView(
                         performHaptic()
                         onPanelChange(panel)
                     },
+                    onQuickToolClick = { tool ->
+                        performHaptic()
+                        onQuickToolClick(tool)
+                    },
                     onOpenSettings = onOpenSettings
                 )
 
@@ -774,6 +778,7 @@ private fun KeyboardToolbar(
     onToggleTranslateTarget: () -> Unit,
     onUndoAiClick: () -> Unit,
     onPanelChange: (KeyboardPanel) -> Unit,
+    onQuickToolClick: (QuickInputTool) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val visibleActions = remember(toolbarConfig) {
@@ -782,14 +787,18 @@ private fun KeyboardToolbar(
     val pinnedBots = remember(customBots) {
         customBots.filter { it.isPinnedToToolbar }
     }
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(palette.toolbarBackground)
-            .padding(horizontal = 6.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
         // User-reorderable toolbar actions (horizontal scroll if needed)
         Row(
             modifier = Modifier
@@ -838,7 +847,7 @@ private fun KeyboardToolbar(
                     }
 
                     ToolbarAction.BOTS -> {
-                        val btnSize = if (isPreviewMode) 28.dp else 34.dp
+                        val btnSize = if (isPreviewMode) 32.dp else 40.dp
                         val active = state.panel == KeyboardPanel.BOTS
                         Box(
                             modifier = Modifier
@@ -856,7 +865,7 @@ private fun KeyboardToolbar(
                                 imageVector = Icons.Rounded.SmartToy,
                                 contentDescription = "AI Bots Assistant",
                                 tint = if (active) Color.White else Color(0xFF4F8FF7),
-                                modifier = Modifier.size(if (isPreviewMode) 15.dp else 18.dp)
+                                modifier = Modifier.size(if (isPreviewMode) 18.dp else 22.dp)
                             )
                         }
                         // Each pinned user bot renders with its own dedicated icon & color right beside Bots
@@ -875,7 +884,7 @@ private fun KeyboardToolbar(
                                     imageVector = botIconVector(bot.iconOption),
                                     contentDescription = bot.name,
                                     tint = botColor,
-                                    modifier = Modifier.size(if (isPreviewMode) 15.dp else 18.dp)
+                                    modifier = Modifier.size(if (isPreviewMode) 18.dp else 22.dp)
                                 )
                             }
                         }
@@ -915,7 +924,7 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.VOICE -> {
                         val micActive = state.isVoiceListening
-                        val btnSize = if (isPreviewMode) 28.dp else 34.dp
+                        val btnSize = if (isPreviewMode) 32.dp else 40.dp
                         Box(
                             modifier = Modifier
                                 .size(btnSize)
@@ -928,7 +937,7 @@ private fun KeyboardToolbar(
                                 imageVector = Icons.Rounded.Mic,
                                 contentDescription = "Voice Typing",
                                 tint = if (micActive) Color.White else palette.text.copy(alpha = 0.85f),
-                                modifier = Modifier.size(if (isPreviewMode) 15.dp else 18.dp)
+                                modifier = Modifier.size(if (isPreviewMode) 18.dp else 22.dp)
                             )
                         }
                     }
@@ -1005,6 +1014,16 @@ private fun KeyboardToolbar(
                     }
                 }
             }
+            if (!toolbarConfig.showQuickToolsSecondRow) toolbarConfig.quickTools.forEach { tool ->
+                ToolbarQuickToolButton(
+                    tool = tool,
+                    state = state,
+                    sizeConfig = sizeConfig,
+                    palette = palette,
+                    isPreviewMode = isPreviewMode,
+                    onClick = { onQuickToolClick(tool) }
+                )
+            }
         }
 
         // Incognito active badge if forced
@@ -1070,6 +1089,28 @@ private fun KeyboardToolbar(
                 )
             }
         )
+        }
+        if (toolbarConfig.showQuickToolsSecondRow && toolbarConfig.quickTools.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                toolbarConfig.quickTools.forEach { tool ->
+                    ToolbarQuickToolButton(
+                        tool = tool,
+                        state = state,
+                        sizeConfig = sizeConfig,
+                        palette = palette,
+                        isPreviewMode = isPreviewMode,
+                        onClick = { onQuickToolClick(tool) }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1082,7 +1123,7 @@ private fun ToolbarIconButton(
     isPreviewMode: Boolean,
     onClick: () -> Unit
 ) {
-    val size = if (isPreviewMode) 28.dp else 34.dp
+    val size = if (isPreviewMode) 32.dp else 40.dp
     Box(
         modifier = Modifier
             .size(size)
@@ -1095,7 +1136,45 @@ private fun ToolbarIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (active) palette.accent else palette.text.copy(alpha = 0.85f),
-            modifier = Modifier.size(if (isPreviewMode) 15.dp else 18.dp)
+            modifier = Modifier.size(if (isPreviewMode) 18.dp else 22.dp)
+        )
+    }
+}
+
+@Composable
+private fun ToolbarQuickToolButton(
+    tool: QuickInputTool,
+    state: KeyboardUiState,
+    sizeConfig: KeyboardSizeConfig,
+    palette: ResolvedKeyboardPalette,
+    isPreviewMode: Boolean,
+    onClick: () -> Unit
+) {
+    val selected = when (tool) {
+        QuickInputTool.NUMPAD -> state.layer == KeyboardLayer.NUMPAD
+        QuickInputTool.ONE_HANDED -> sizeConfig.oneHandedMode != OneHandedMode.OFF
+        QuickInputTool.SPLIT_KEYBOARD -> sizeConfig.splitKeyboard
+        QuickInputTool.INCOGNITO -> sizeConfig.incognitoMode
+        QuickInputTool.AUTO_CORRECT -> sizeConfig.autoCorrectEnabled
+        QuickInputTool.VOICE_INPUT -> state.isVoiceListening
+        QuickInputTool.CLIPBOARD -> state.panel == KeyboardPanel.CLIPBOARD
+        QuickInputTool.EMOJI -> state.panel == KeyboardPanel.EMOJI
+        QuickInputTool.SETTINGS -> false
+        else -> false
+    }
+    Box(
+        modifier = Modifier
+            .size(if (isPreviewMode) 32.dp else 40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) palette.accent.copy(alpha = 0.28f) else palette.specialKey)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = quickToolIcon(tool),
+            contentDescription = tool.labelAr,
+            tint = if (selected) palette.accent else palette.text,
+            modifier = Modifier.size(if (isPreviewMode) 20.dp else 24.dp)
         )
     }
 }
@@ -2796,6 +2875,56 @@ private fun KeyboardToolbarCustomizePanel(
                     }
                 }
 
+                item(key = "quick_tools_grid_button_config") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.key)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "إظهار زر شبكة أدوات الإدخال في الشريط الرئيسي",
+                            color = palette.text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = LocalBayanFontFamily.current,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = config.isVisible(ToolbarAction.QUICK_TOOLS),
+                            onCheckedChange = { checked ->
+                                onUpdateToolbar { it.withVisibility(ToolbarAction.QUICK_TOOLS, checked) }
+                            }
+                        )
+                    }
+                }
+                item(key = "quick_tools_second_row_config") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.key)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "عرض الأدوات المختارة في صف ثانٍ أسفل الشريط",
+                            color = palette.text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = LocalBayanFontFamily.current,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = config.showQuickToolsSecondRow,
+                            onCheckedChange = { checked ->
+                                onUpdateToolbar { it.copy(showQuickToolsSecondRow = checked) }
+                            }
+                        )
+                    }
+                }
                 // Grid (2 columns) for Toolbar Actions instead of stacked list!
                 items(toolbarRows.size, key = { "tb_grid_row_$it" }) { rowIdx ->
                     val pair = toolbarRows[rowIdx]
@@ -2819,9 +2948,6 @@ private fun KeyboardToolbarCustomizePanel(
                                         color = if (visible) palette.accent.copy(alpha = 0.65f) else palette.text.copy(alpha = 0.1f),
                                         shape = RoundedCornerShape(12.dp)
                                     )
-                                    .clickable {
-                                        onUpdateToolbar { it.withVisibility(action, !visible) }
-                                    }
                                     .padding(horizontal = 8.dp, vertical = 7.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
@@ -2844,6 +2970,9 @@ private fun KeyboardToolbarCustomizePanel(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(if (visible) palette.accent else palette.text.copy(alpha = 0.18f))
+                                            .clickable {
+                                                onUpdateToolbar { it.withVisibility(action, !visible) }
+                                            }
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
@@ -2909,6 +3038,55 @@ private fun KeyboardToolbarCustomizePanel(
                         if (pair.size == 1) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
+                    }
+                }
+                item(key = "quick_tools_toolbar_heading") {
+                    Text(
+                        text = "إضافة أزرار من شبكة أدوات الإدخال إلى الشريط",
+                        color = palette.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = LocalBayanFontFamily.current,
+                        modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 1.dp)
+                    )
+                }
+                items(quickToolRows.size, key = { "quick_tools_toolbar_row_$it" }) { rowIdx ->
+                    val rowTools = quickToolRows[rowIdx]
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        rowTools.forEach { tool ->
+                            val selected = tool in config.quickTools
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) palette.accent.copy(alpha = 0.22f) else palette.key)
+                                    .border(1.dp, if (selected) palette.accent else palette.text.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                                    .clickable { onUpdateToolbar { it.withQuickTool(tool, !selected) } }
+                                    .padding(vertical = 7.dp, horizontal = 3.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = quickToolIcon(tool),
+                                    contentDescription = tool.labelAr,
+                                    tint = if (selected) palette.accent else palette.text,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = tool.labelAr,
+                                    color = palette.text,
+                                    fontSize = 9.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontFamily = LocalBayanFontFamily.current,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        repeat(3 - rowTools.size) { Spacer(modifier = Modifier.weight(1f)) }
                     }
                 }
             } else {

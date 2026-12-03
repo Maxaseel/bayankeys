@@ -386,7 +386,8 @@ class BayanInputMethodService :
 
     private fun handleTextInput(text: String) {
         val ic = currentInputConnection ?: return
-        recordEditorUndoSnapshot()
+        // The snapshot reads editor text synchronously; capture once per composing word, not per key.
+        if (composingWord.isEmpty()) recordEditorUndoSnapshot()
         // Once the user proceeds to type/input without tapping the recent copied chip, hide it from suggestions
         dismissRecentClipSuggestion()
 
@@ -428,7 +429,7 @@ class BayanInputMethodService :
 
     private fun handleBackspace() {
         val ic = currentInputConnection ?: return
-        recordEditorUndoSnapshot()
+        if (composingWord.isEmpty()) recordEditorUndoSnapshot()
         dismissRecentClipSuggestion()
         if (composingWord.isNotEmpty()) {
             composingWord.deleteCharAt(composingWord.length - 1)
@@ -578,6 +579,8 @@ class BayanInputMethodService :
     private fun refreshSuggestions() {
         suggestionJob?.cancel()
         suggestionJob = serviceScope.launch {
+            // Coalesce rapid key events so database/fuzzy-match work cannot compete with typing.
+            delay(45)
             val currentWord = composingWord.toString()
             val list = repository.getSuggestions(
                 composingWord = currentWord,
