@@ -69,6 +69,7 @@ import com.example.data.model.KeyboardThemePresets
 import com.example.data.model.NumberRowStyle
 import com.example.data.model.PasswordEntryItem
 import com.example.data.model.ThemeMode
+import com.example.data.model.ToolbarAction
 import com.example.data.model.ToolbarVisibilityConfig
 import com.example.ime.BayanKeyboardView
 import com.example.ime.KeyboardPanel
@@ -691,6 +692,39 @@ fun ThemeStudioScreen(
                                     isAr,
                                     "حرّك أي أيقونة يميناً أو يساراً (بما فيها أيقونة التصحيح) أو أظهرها وأخفِها.",
                                     "Move any icon left or right (including AI Fix) and toggle visibility."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            SettingToggleRow(
+                                label = pick(
+                                    isAr,
+                                    "إظهار زر شبكة أدوات الإدخال والتحرير",
+                                    "Show Input & Editing Tools Grid Button"
+                                ),
+                                checked = toolbarConfig.showQuickTools,
+                                onCheckedChange = { checked ->
+                                    onUpdateToolbarConfig {
+                                        it.withVisibility(ToolbarAction.QUICK_TOOLS, checked)
+                                    }
+                                }
+                            )
+                            SettingToggleRow(
+                                label = pick(
+                                    isAr,
+                                    "إظهار الأدوات المحددة في صف ثانٍ",
+                                    "Show Selected Tools in a Second Row"
+                                ),
+                                checked = sizeConfig.quickToolsSecondRow,
+                                onCheckedChange = { checked ->
+                                    onUpdateSizeConfig { it.copy(quickToolsSecondRow = checked) }
+                                }
+                            )
+                            Text(
+                                text = pick(
+                                    isAr,
+                                    "عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه. عند إيقافه تظهر بجوار أيقونات الشريط فقط إذا كان زر الشبكة مفعّلاً.",
+                                    "When enabled, selected tools move to the second row. Otherwise, they appear beside toolbar icons only when the grid button is enabled."
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
