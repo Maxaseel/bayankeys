@@ -3044,6 +3044,46 @@ private fun KeyboardToolbarCustomizePanel(
                     }
                 }
 
+                item(key = "quick_tools_grid_visibility_config") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.key)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "إظهار زر شبكة أدوات الإدخال والتحرير",
+                                    color = palette.text,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = LocalBayanFontFamily.current
+                                )
+                                Text(
+                                    text = "إظهار أو إخفاء زر الشبكة في الشريط الرئيسي",
+                                    color = palette.text.copy(alpha = 0.65f),
+                                    fontSize = 10.sp,
+                                    fontFamily = LocalBayanFontFamily.current
+                                )
+                            }
+                            Switch(
+                                checked = config.showQuickTools,
+                                onCheckedChange = { checked ->
+                                    onUpdateToolbar {
+                                        it.withVisibility(ToolbarAction.QUICK_TOOLS, checked)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
                 item(key = "quick_tools_second_row_config") {
                     Column(
                         modifier = Modifier
