@@ -1149,6 +1149,11 @@ class BayanInputMethodService :
             ic.getTextAfterCursor(100_000, 0)?.toString().orEmpty())
     }
     private fun recordEditorUndoSnapshot() {
+        // InputConnection text extraction can be expensive in terminal editors
+        // (notably Termux). While composing a word, the editor text is already
+        // managed through setComposingText; keep the pre-word snapshot instead
+        // of synchronously fetching the entire editor on every keystroke.
+        if (composingWord.isNotEmpty()) return
         editUndoSnapshot = readEditorText()
         editRedoSnapshot = null
     }

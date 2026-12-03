@@ -825,7 +825,11 @@ private fun KeyboardToolbar(
             (action == ToolbarAction.TOOL_EMOJI && mainToolbarHasEmoji) ||
             (action == ToolbarAction.TOOL_SETTINGS && mainToolbarHasSettings)
     }
-    val primaryActions = (if (sizeConfig.quickToolsSecondRow) originalToolbarActions else visibleActions)
+    // With a dedicated row enabled, selected tools move there. Otherwise they
+    // sit beside the main icons only while the input-tools grid button is visible.
+    val inlineQuickToolsEnabled = toolbarConfig.isVisible(ToolbarAction.QUICK_TOOLS)
+    val inlineActions = if (inlineQuickToolsEnabled) visibleActions else originalToolbarActions
+    val primaryActions = (if (sizeConfig.quickToolsSecondRow) originalToolbarActions else inlineActions)
         .let { if (isArabicUi) it.asReversed() else it }
     val secondaryActions = (if (sizeConfig.quickToolsSecondRow) secondaryQuickTools else emptyList())
         .let { if (isArabicUi) it.asReversed() else it }
@@ -877,7 +881,7 @@ private fun KeyboardToolbar(
                                     Icon(
                                         imageVector = Icons.Rounded.AutoFixHigh,
                                         contentDescription = "AI Proofread",
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale)
                                     )
                                 }
                                 Text(
@@ -1114,7 +1118,7 @@ private fun KeyboardToolbar(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Undo,
                         contentDescription = "Undo AI edit",
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
                     )
                     Text(
                         text = if (state.activeLanguage == KeyboardLanguage.ARABIC) "تراجع" else "Undo",
