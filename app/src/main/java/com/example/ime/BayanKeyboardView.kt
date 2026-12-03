@@ -1014,7 +1014,10 @@ private fun KeyboardToolbar(
                     }
                 }
             }
-            if (!toolbarConfig.showQuickToolsSecondRow) toolbarConfig.quickTools.forEach { tool ->
+            if (
+                !toolbarConfig.showQuickToolsSecondRow &&
+                toolbarConfig.isVisible(ToolbarAction.QUICK_TOOLS)
+            ) toolbarConfig.quickTools.forEach { tool ->
                 ToolbarQuickToolButton(
                     tool = tool,
                     state = state,
