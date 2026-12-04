@@ -165,6 +165,7 @@ class AiTranslationService {
                             throw IllegalStateException(extractErrorMessage(errorText, response.code))
                         }
                         var total = 0L
+                        var reasoningBlockOpen = false
                         while (!source.exhausted()) {
                             val line = source.readUtf8Line() ?: break
                             if (!line.startsWith("data:")) continue
@@ -178,9 +179,22 @@ class AiTranslationService {
                             val text = delta?.optString("content")?.takeUnless { it == "null" }.orEmpty()
                             val reasoning = (delta?.optString("reasoning_content")?.takeUnless { it == "null" }
                                 ?: delta?.optString("reasoning")?.takeUnless { it == "null" }).orEmpty()
-                            if (reasoning.isNotEmpty()) trySend(reasoning)
-                            if (text.isNotEmpty()) trySend(text)
+                            if (reasoning.isNotEmpty()) {
+                                if (!reasoningBlockOpen) {
+                                    trySend("<think>")
+                                    reasoningBlockOpen = true
+                                }
+                                trySend(reasoning)
+                            }
+                            if (text.isNotEmpty()) {
+                                if (reasoningBlockOpen) {
+                                    trySend("</think>")
+                                    reasoningBlockOpen = false
+                                }
+                                trySend(text)
+                            }
                         }
+                        if (reasoningBlockOpen) trySend("</think>")
                     }
                 }
             } finally {
