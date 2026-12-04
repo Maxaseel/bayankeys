@@ -95,7 +95,7 @@ object ThinkingParser {
     /** Keeps a Markdown table header at the start of its own line, including after </think>. */
     private fun normalizeAnswerSpacing(value: String): String {
         val cleaned = value.replace("\r\n", "\n").replace('\r', '\n').trim()
-        val tableHeaderAtLineStart = Regex("""(?m)(?<!^)(?<!\n)(?=\|[^\n]*\n\s*\|?\s*:?-{3,})""")
-        return tableHeaderAtLineStart.replace(cleaned, "\n")
+        val tableHeaderAfterText = Regex("""(?m)^([^|\n]*\S)[ \t]*(?=\|[^\n]*\n[ \t]*\|?[ \t]*:?-{3,})""")
+        return tableHeaderAfterText.replace(cleaned) { match -> match.groupValues[1] + "\n" }
     }
 }

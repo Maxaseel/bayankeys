@@ -68,7 +68,7 @@ class ThinkingParserTest {
     fun `separates table directly following think close tag and keeps final answer clean`() {
         val parsed = ThinkingParser.parse("<think>private reasoning</think>Intro | A | B |\n|---|---|---|\n|1|2|3|")
         assertEquals("private reasoning", parsed.thinking)
-        assertEquals("Intro \n| A | B |\n|---|---|---|\n|1|2|3|", parsed.answer)
+        assertEquals("Intro\n| A | B |\n|---|---|---|\n|1|2|3|", parsed.answer)
     }
 
     @Test
