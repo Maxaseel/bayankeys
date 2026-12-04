@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,6 +66,8 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -129,6 +132,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.ui.AppStrings.pick
 import com.example.ui.components.ModelProviderAvatar
 import com.example.ui.ChatAttachment
@@ -514,7 +519,7 @@ fun ChatScreen(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         tonalElevation = 4.dp,
-                        modifier = androidx.compose.ui.Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                        modifier = androidx.compose.ui.Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp)
                     ) {
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = pick(isAr, "الانتقال إلى أحدث رسالة", "Scroll to latest message"), tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = androidx.compose.ui.Modifier.padding(7.dp).size(25.dp))
                     }
@@ -529,6 +534,7 @@ fun ChatScreen(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(28.dp),
                 modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)
+                    .imePadding()
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
             ) {
                 Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) {
@@ -922,16 +928,46 @@ private fun ChatMessageBubble(
             val thought = parsedText.thinking
             val body = parsedText.answer
             if (!thought.isNullOrBlank()) {
-                Surface(onClick = { thoughtExpanded = !thoughtExpanded }, color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(14.dp)) {
-                    Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(11.dp)) {
+                val thinkingPreview = thought.replace(Regex("\\s+"), " ").trim().let {
+                    if (it.length > 115) it.take(115).trimEnd() + "…" else it
+                }
+                Surface(
+                    onClick = { thoughtExpanded = !thoughtExpanded },
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Psychology, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(17.dp))
-                            Text(pick(isAr, "التفكير", "Reasoning"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                            Text(if (thoughtExpanded) "−" else "+", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(
+                                if (thoughtExpanded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowRight,
+                                contentDescription = pick(isAr, "توسيع التفكير", "Expand reasoning"),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = androidx.compose.ui.Modifier.size(22.dp)
+                            )
+                            Icon(Icons.Rounded.Psychology, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
+                            Text(
+                                pick(isAr, "جارٍ التفكير:", "Thinking:"),
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (!thoughtExpanded) {
+                                Text(
+                                    thinkingPreview,
+                                    modifier = androidx.compose.ui.Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                         AnimatedVisibility(visible = thoughtExpanded) {
                             Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                                Text(thought, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                SelectionContainer {
+                                    Text(thought, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 20.sp)
+                                }
                                 TextButton(onClick = { copyText(thought) }, modifier = androidx.compose.ui.Modifier.align(Alignment.End)) {
                                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = androidx.compose.ui.Modifier.size(15.dp))
                                     Text(pick(isAr, "نسخ التفكير", "Copy reasoning"), modifier = androidx.compose.ui.Modifier.padding(start = 4.dp))
@@ -969,25 +1005,88 @@ private fun MarkdownContent(markdown: String, isAr: Boolean, onCopy: (String) ->
         SelectionContainer { MarkdownLines(markdown, isAr) }
         return
     }
+    var expandedCode by remember { mutableStateOf<Pair<String, String>?>(null) }
     var cursor = 0
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEach { block ->
             if (block.range.first > cursor) SelectionContainer { MarkdownLines(markdown.substring(cursor, block.range.first).trim(), isAr) }
             val language = block.groupValues[1].ifBlank { "code" }
             val code = block.groupValues[2].trimEnd()
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(14.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = RoundedCornerShape(16.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+            ) {
                 Column {
-                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(language, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(androidx.compose.ui.Modifier.weight(1f))
-                        IconButton(onClick = { onCopy(code) }, modifier = androidx.compose.ui.Modifier.size(28.dp)) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الكود", "Copy code"), modifier = androidx.compose.ui.Modifier.size(15.dp)) }
+                    Row(
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onCopy(code) }, modifier = androidx.compose.ui.Modifier.size(32.dp)) {
+                                Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الكود", "Copy code"), modifier = androidx.compose.ui.Modifier.size(17.dp))
+                            }
+                            IconButton(onClick = { expandedCode = language to code }, modifier = androidx.compose.ui.Modifier.size(32.dp)) {
+                                Icon(Icons.Rounded.Fullscreen, pick(isAr, "تكبير الكود", "Expand code"), modifier = androidx.compose.ui.Modifier.size(18.dp))
+                            }
+                        }
+                        Text(language, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    SelectionContainer { Text(highlightCode(code), modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp) }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        SelectionContainer {
+                            Text(
+                                highlightCode(code),
+                                modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(14.dp),
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Start,
+                                lineHeight = 19.sp
+                            )
+                        }
+                    }
                 }
             }
             cursor = block.range.last + 1
         }
         if (cursor < markdown.length) SelectionContainer { MarkdownLines(markdown.substring(cursor).trim(), isAr) }
+    }
+    expandedCode?.let { (language, code) ->
+        Dialog(
+            onDismissRequest = { expandedCode = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = RoundedCornerShape(18.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(12.dp)
+            ) {
+                Column {
+                    Row(
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(language, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = androidx.compose.ui.Modifier.weight(1f))
+                        IconButton(onClick = { onCopy(code) }) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الكود", "Copy code")) }
+                        IconButton(onClick = { expandedCode = null }) { Icon(Icons.Rounded.Close, pick(isAr, "إغلاق", "Close")) }
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        SelectionContainer {
+                            Text(
+                                highlightCode(code),
+                                modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(14.dp),
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Start,
+                                lineHeight = 19.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

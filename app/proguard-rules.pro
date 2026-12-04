@@ -15,6 +15,11 @@
 -keep class com.tom_roush.pdfbox.pdmodel.PDDocument { public *; }
 -keep class com.tom_roush.pdfbox.text.PDFTextStripper { public *; }
 
+# PDFBox can reference the optional JPEG2000 codec when that codec is not packaged.
+# PDF extraction of ordinary PDFs does not require it, so silence only this optional
+# reference instead of keeping or adding the large codec dependency.
+-dontwarn com.gemalto.jp2.**
+
 # Preserve useful line information in release crash reports without retaining
 # source file names or disabling code shrinking.
 -keepattributes SourceFile,LineNumberTable
