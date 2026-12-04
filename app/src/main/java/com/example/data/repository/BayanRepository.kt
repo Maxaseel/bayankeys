@@ -28,7 +28,8 @@ data class SuggestionCandidate(
     val text: String,
     val isSpellCorrection: Boolean = false,
     val targetLanguageSwitch: KeyboardLanguage? = null,
-    val replacesComposing: Boolean = true
+    val replacesComposing: Boolean = true,
+    val isLearned: Boolean = false
 )
 
 class BayanRepository(
@@ -244,10 +245,11 @@ class BayanRepository(
         rawWord: String,
         previousWord: String?,
         activeLanguage: KeyboardLanguage,
-        enabledLanguages: List<KeyboardLanguage>
+        enabledLanguages: List<KeyboardLanguage>,
+        previousPreviousWord: String? = null
     ) = withContext(Dispatchers.IO) {
-        val cleaned = rawWord.trim().trim { it in ".,!?;:\"'()[]{}،؛؟" }
-        if (cleaned.length < 2 || cleaned.all { it.isDigit() }) return@withContext
+        val cleaned = cleanLearningToken(rawWord)
+        if (cleaned.isEmpty() || (cleaned.length < 2 && !cleaned.all(Char::isDigit))) return@withContext
         val detectedLang = detectLanguageOfWord(cleaned, activeLanguage, enabledLanguages)
         val normalized = if (detectedLang == KeyboardLanguage.ARABIC) cleaned else cleaned.lowercase()
         val existing = dao.getWord(normalized, detectedLang.code)
@@ -261,19 +263,52 @@ class BayanRepository(
                 isUserAdded = existing?.isUserAdded ?: false
             )
         )
-        val prevCleaned = previousWord?.trim()?.trim { it in ".,!?;:\"'()[]{}،؛؟" }
-        if (!prevCleaned.isNullOrBlank() && prevCleaned.length >= 2) {
-            val prevNorm = if (detectedLang == KeyboardLanguage.ARABIC) prevCleaned else prevCleaned.lowercase()
-            val prevBigram = dao.getBigram(prevNorm, normalized, detectedLang.code)
-            dao.insertBigram(
-                WordBigramEntity(
-                    prevWord = prevNorm,
-                    nextWord = normalized,
-                    languageCode = detectedLang.code,
-                    frequency = (prevBigram?.frequency ?: 0) + 1,
-                    lastUsedAt = now
-                )
+        val prevCleaned = previousWord?.let(::cleanLearningToken)
+        if (!prevCleaned.isNullOrBlank() && (prevCleaned.length >= 2 || prevCleaned.all(Char::isDigit))) {
+            val prevNorm = normalizeForMatch(prevCleaned, detectedLang)
+            upsertSequenceLink(prevNorm, normalized, detectedLang.code, now)
+            val prevPrevCleaned = previousPreviousWord?.let(::cleanLearningToken)
+            if (!prevPrevCleaned.isNullOrBlank() && (prevPrevCleaned.length >= 2 || prevPrevCleaned.all(Char::isDigit))) {
+                val context = sequenceContextKey(normalizeForMatch(prevPrevCleaned, detectedLang), prevNorm)
+                upsertSequenceLink(context, normalized, detectedLang.code, now)
+            }
+        }
+    }
+
+    private suspend fun upsertSequenceLink(context: String, nextWord: String, languageCode: String, now: Long) {
+        val existing = dao.getBigram(context, nextWord, languageCode)
+        dao.insertBigram(
+            WordBigramEntity(
+                prevWord = context,
+                nextWord = nextWord,
+                languageCode = languageCode,
+                frequency = (existing?.frequency ?: 0) + 1,
+                lastUsedAt = now
             )
+        )
+    }
+
+    private fun sequenceContextKey(previousPrevious: String, previous: String): String =
+        "$previousPrevious\u001f$previous"
+
+    private fun cleanLearningToken(raw: String): String =
+        raw.trim().trim { !it.isLetterOrDigit() }
+
+    private fun normalizeForMatch(raw: String, language: KeyboardLanguage): String {
+        if (language != KeyboardLanguage.ARABIC && raw.none { it in '\u0600'..'\u06FF' }) return raw.lowercase()
+        return buildString {
+            raw.lowercase().forEach { ch ->
+                when (ch) {
+                    in '\u064B'..'\u065F', '\u0670', '\u0640' -> Unit // Arabic marks and tatweel
+                    'أ', 'إ', 'آ', 'ٱ' -> append('ا')
+                    'ى' -> append('ي')
+                    'ة' -> append('ه')
+                    'ؤ' -> append('و')
+                    'ئ' -> append('ي')
+                    'ء' -> Unit
+                    else -> append(ch)
+                }
+            }
         }
     }
 
@@ -293,6 +328,14 @@ class BayanRepository(
 
     suspend fun deleteLearnedWord(word: String, languageCode: String) = withContext(Dispatchers.IO) {
         dao.deleteLearnedWord(word, languageCode)
+        val language = KeyboardLanguage.fromCode(languageCode)
+        val normalized = normalizeForMatch(word, language)
+        dao.getAllBigrams(languageCode).forEach { link ->
+            val contextWords = link.prevWord.split('\u001f')
+            val referencesWord = contextWords.any { normalizeForMatch(it, language) == normalized } ||
+                normalizeForMatch(link.nextWord, language) == normalized
+            if (referencesWord) dao.deleteBigram(link.prevWord, link.nextWord, languageCode)
+        }
     }
 
     suspend fun resetLearnedDictionary() = withContext(Dispatchers.IO) {
@@ -409,116 +452,91 @@ class BayanRepository(
         previousWord: String?,
         activeLanguage: KeyboardLanguage,
         enabledLanguages: List<KeyboardLanguage>,
-        autoSwitchEnabled: Boolean
+        autoSwitchEnabled: Boolean,
+        previousPreviousWord: String? = null
     ): List<SuggestionCandidate> = withContext(Dispatchers.IO) {
         val query = composingWord.trim()
+        val prevNorm = previousWord?.let { normalizeForMatch(it, activeLanguage) }
+        val prevPrevNorm = previousPreviousWord?.let { normalizeForMatch(it, activeLanguage) }
         if (query.isEmpty()) {
-            // Do not show generic dictionary words before there is typing context.
-            // Once a word has been committed, use only that user's learned next-word sequence.
-            if (previousWord.isNullOrBlank()) return@withContext emptyList()
-            val prevNorm = if (activeLanguage == KeyboardLanguage.ARABIC) previousWord.trim()
-            else previousWord.trim().lowercase()
-            return@withContext dao.getNextWordPredictions(prevNorm, activeLanguage.code, 4)
-                .map { SuggestionCandidate(text = it.nextWord, replacesComposing = false) }
-        }
-
-        val results = mutableListOf<SuggestionCandidate>()
-        val searchQuery = if (activeLanguage == KeyboardLanguage.ARABIC) query else query.lowercase()
-
-        // Rank words learned after the preceding word ahead of generic prefix matches.
-        if (!previousWord.isNullOrBlank()) {
-            val prevNorm = if (activeLanguage == KeyboardLanguage.ARABIC) previousWord.trim()
-            else previousWord.trim().lowercase()
-            dao.getNextWordPredictions(prevNorm, activeLanguage.code, 8)
-                .asSequence()
-                .map { it.nextWord }
-                .filter { it.startsWith(searchQuery, ignoreCase = activeLanguage != KeyboardLanguage.ARABIC) }
-                .distinct()
-                .forEach { results.add(SuggestionCandidate(text = it, replacesComposing = true)) }
-        }
-
-        // 1. Exact prefix matches in active language
-        val prefixMatches = dao.searchWordsByPrefix(searchQuery, activeLanguage.code, 6)
-        prefixMatches.forEach { entity ->
-            if (results.none { it.text.equals(entity.word, ignoreCase = true) }) {
-                results.add(SuggestionCandidate(text = entity.word, replacesComposing = true))
+            if (prevNorm.isNullOrBlank()) return@withContext emptyList()
+            val trigram = if (!prevPrevNorm.isNullOrBlank()) {
+                dao.getNextWordPredictions(sequenceContextKey(prevPrevNorm, prevNorm), activeLanguage.code, 8)
+            } else emptyList()
+            val predictions = (trigram.ifEmpty {
+                dao.getNextWordPredictions(prevNorm, activeLanguage.code, 8)
+            }).distinctBy { normalizeForMatch(it.nextWord, activeLanguage) }
+            return@withContext predictions.take(4).map {
+                SuggestionCandidate(text = it.nextWord, replacesComposing = false, isLearned = true)
             }
         }
 
-        // 2. Cross-layout conversion hint (e.g., user typed on AR keys while meaning EN, or vice versa)
-        if (autoSwitchEnabled && query.length >= 3 && prefixMatches.isEmpty()) {
+        val normalizedQuery = normalizeForMatch(query, activeLanguage)
+        val results = mutableListOf<SuggestionCandidate>()
+        val links = buildList {
+            if (!prevNorm.isNullOrBlank() && !prevPrevNorm.isNullOrBlank()) {
+                addAll(dao.getNextWordPredictions(sequenceContextKey(prevPrevNorm, prevNorm), activeLanguage.code, 8))
+            }
+            if (!prevNorm.isNullOrBlank()) addAll(dao.getNextWordPredictions(prevNorm, activeLanguage.code, 8))
+        }
+        links.asSequence()
+            .filter { normalizeForMatch(it.nextWord, activeLanguage).startsWith(normalizedQuery) }
+            .distinctBy { normalizeForMatch(it.nextWord, activeLanguage) }
+            .forEach { results.add(SuggestionCandidate(text = it.nextWord, replacesComposing = true, isLearned = true)) }
+
+        val learnedWords = if (activeLanguage == KeyboardLanguage.ARABIC) {
+            dao.getTopWordsForLanguage(activeLanguage.code, 400)
+                .filter { normalizeForMatch(it.word, activeLanguage).startsWith(normalizedQuery) }
+                .sortedWith(compareByDescending<LearnedWordEntity> { it.isUserAdded }.thenByDescending { it.frequency }.thenByDescending { it.lastUsedAt })
+                .take(8)
+        } else {
+            dao.searchWordsByPrefix(query.lowercase(), activeLanguage.code, 8)
+        }
+        learnedWords.forEach { entity ->
+            if (results.none { normalizeForMatch(it.text, activeLanguage) == normalizeForMatch(entity.word, activeLanguage) }) {
+                results.add(SuggestionCandidate(text = entity.word, replacesComposing = true, isLearned = true))
+            }
+        }
+
+        if (autoSwitchEnabled && query.length >= 3 && learnedWords.isEmpty()) {
             if (activeLanguage == KeyboardLanguage.ARABIC && enabledLanguages.contains(KeyboardLanguage.ENGLISH)) {
-                val mappedToEn = mapArabicKeysToEnglish(query)
-                val enMatches = dao.searchWordsByPrefix(mappedToEn.lowercase(), KeyboardLanguage.ENGLISH.code, 2)
-                enMatches.firstOrNull()?.let { match ->
-                    results.add(
-                        0,
-                        SuggestionCandidate(
-                            text = match.word,
-                            isSpellCorrection = true,
-                            targetLanguageSwitch = KeyboardLanguage.ENGLISH,
-                            replacesComposing = true
-                        )
-                    )
+                val mapped = mapArabicKeysToEnglish(query).lowercase()
+                dao.searchWordsByPrefix(mapped, KeyboardLanguage.ENGLISH.code, 2).firstOrNull()?.let { match ->
+                    results.add(0, SuggestionCandidate(match.word, isSpellCorrection = true, targetLanguageSwitch = KeyboardLanguage.ENGLISH))
                 }
             } else if (activeLanguage != KeyboardLanguage.ARABIC && enabledLanguages.contains(KeyboardLanguage.ARABIC)) {
-                val mappedToAr = mapEnglishKeysToArabic(query)
-                val arMatches = dao.searchWordsByPrefix(mappedToAr, KeyboardLanguage.ARABIC.code, 2)
-                arMatches.firstOrNull()?.let { match ->
-                    results.add(
-                        0,
-                        SuggestionCandidate(
-                            text = match.word,
-                            isSpellCorrection = true,
-                            targetLanguageSwitch = KeyboardLanguage.ARABIC,
-                            replacesComposing = true
-                        )
-                    )
-                }
+                val mapped = mapEnglishKeysToArabic(query)
+                dao.getTopWordsForLanguage(KeyboardLanguage.ARABIC.code, 400)
+                    .firstOrNull { normalizeForMatch(it.word, KeyboardLanguage.ARABIC).startsWith(normalizeForMatch(mapped, KeyboardLanguage.ARABIC)) }
+                    ?.let { match -> results.add(0, SuggestionCandidate(match.word, isSpellCorrection = true, targetLanguageSwitch = KeyboardLanguage.ARABIC, isLearned = true)) }
             }
         }
 
-        // 3. Local fuzzy spelling correction (Levenshtein distance <= 2)
         if (results.size < 3 && query.length >= 3) {
-            val candidates = dao.getTopWordsForLanguage(activeLanguage.code, 200)
-            val fuzzy = candidates
+            val fuzzy = dao.getTopWordsForLanguage(activeLanguage.code, 250)
                 .asSequence()
-                .filter { abs(it.word.length - searchQuery.length) <= 2 }
-                .map { it to levenshtein(searchQuery, if (activeLanguage == KeyboardLanguage.ARABIC) it.word else it.word.lowercase()) }
+                .map { it to normalizeForMatch(it.word, activeLanguage) }
+                .filter { (_, norm) -> abs(norm.length - normalizedQuery.length) <= 2 }
+                .map { (entity, norm) -> entity to levenshtein(normalizedQuery, norm) }
                 .filter { (_, dist) -> dist in 1..2 }
-                .sortedWith(compareBy<Pair<LearnedWordEntity, Int>> { it.second }.thenByDescending { it.first.frequency })
+                .sortedWith(compareBy<Pair<LearnedWordEntity, Int>> { it.second }.thenByDescending { it.first.frequency }.thenByDescending { it.first.lastUsedAt })
                 .take(3 - results.size)
                 .toList()
             fuzzy.forEach { (entity, _) ->
-                if (results.none { it.text.equals(entity.word, ignoreCase = true) }) {
-                    results.add(
-                        SuggestionCandidate(
-                            text = entity.word,
-                            isSpellCorrection = true,
-                            replacesComposing = true
-                        )
-                    )
+                if (results.none { normalizeForMatch(it.text, activeLanguage) == normalizeForMatch(entity.word, activeLanguage) }) {
+                    results.add(SuggestionCandidate(entity.word, isSpellCorrection = true, isLearned = true))
                 }
             }
         }
 
-        // 4. Cross-language direct prefix matches (when typing an English word while on another Latin layout, etc.)
-        if (results.size < 3) {
-            val cross = dao.searchWordsAnyLanguage(searchQuery, 4)
-            cross.forEach { entity ->
-                val targetLang = KeyboardLanguage.fromCode(entity.languageCode)
-                if (enabledLanguages.contains(targetLang) && results.none { it.text.equals(entity.word, ignoreCase = true) }) {
-                    results.add(
-                        SuggestionCandidate(
-                            text = entity.word,
-                            targetLanguageSwitch = if (targetLang != activeLanguage && autoSwitchEnabled) targetLang else null,
-                            replacesComposing = true
-                        )
-                    )
+        if (results.size < 4 && activeLanguage != KeyboardLanguage.ARABIC) {
+            dao.searchWordsAnyLanguage(query.lowercase(), 4).forEach { entity ->
+                val target = KeyboardLanguage.fromCode(entity.languageCode)
+                if (enabledLanguages.contains(target) && results.none { normalizeForMatch(it.text, target) == normalizeForMatch(entity.word, target) }) {
+                    results.add(SuggestionCandidate(entity.word, targetLanguageSwitch = if (target != activeLanguage && autoSwitchEnabled) target else null, isLearned = true))
                 }
             }
         }
-
         results.take(4)
     }
 

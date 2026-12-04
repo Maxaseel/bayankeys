@@ -201,6 +201,7 @@ class BayanInputMethodService :
                     onSwitchLanguage = ::cycleLanguage,
                     onEnter = ::handleEnter,
                     onSuggestionClick = ::applySuggestion,
+                    onDeleteLearnedSuggestion = ::deleteLearnedSuggestion,
                     onProofreadClick = ::handleAiProofread,
                     onRunCustomBot = ::handleRunCustomBot,
                     onRunBuiltinBotAction = ::handleRunBuiltinBotAction,
@@ -344,6 +345,8 @@ class BayanInputMethodService :
         ) {
             currentInputConnection?.finishComposingText()
             composingWord.clear()
+            refreshSuggestions()
+        } else if (composingWord.isEmpty() && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) {
             refreshSuggestions()
         }
     }
@@ -555,6 +558,7 @@ class BayanInputMethodService :
 
     private fun applySuggestion(candidate: SuggestionCandidate) {
         val ic = currentInputConnection ?: return
+        val contextBeforeInsertion = wordsBeforeCursor(excludeComposing = true).orEmpty()
         dismissRecentClipSuggestion()
         ic.beginBatchEdit()
         if (candidate.replacesComposing && composingWord.isNotEmpty()) {
@@ -571,8 +575,9 @@ class BayanInputMethodService :
         if (candidate.targetLanguageSwitch != null && sizeConfig.autoSwitchLanguage) {
             setActiveLanguage(candidate.targetLanguageSwitch)
         }
-        learnAndRememberWord(candidate.text, targetLang)
         composingWord.clear()
+        learnAndRememberWord(candidate.text, targetLang, contextBeforeInsertion)
+
         refreshSuggestions()
     }
 
@@ -581,19 +586,27 @@ class BayanInputMethodService :
         learnAndRememberWord(word, keyboardState.value.activeLanguage)
     }
 
-    private fun learnAndRememberWord(rawWord: String, activeLanguage: KeyboardLanguage) {
+    private fun learnAndRememberWord(
+        rawWord: String,
+        activeLanguage: KeyboardLanguage,
+        precedingWordsOverride: List<String>? = null
+    ) {
         val word = rawWord.trim().trim { it in ".,!?;:\"'()[]{}،؛؟" }
-        if (word.length < 2 || word.all { it.isDigit() } ||
+        if (word.isEmpty() || (word.length < 2 && !word.all(Char::isDigit)) ||
             !sizeConfig.learningEnabled || sizeConfig.incognitoMode
         ) return
 
-        // Keep prediction context available immediately, then refresh once persistence completes.
-        val precedingWord = previousWord
+        // Derive the sequence from the editor cursor, not just from the keyboard's prior session.
+        val editorWords = if (precedingWordsOverride != null) precedingWordsOverride else wordsBeforeCursor(excludeComposing = true)
+        val precedingWords = editorWords.orEmpty()
+        val precedingWord = precedingWords.lastOrNull() ?: if (editorWords == null) previousWord else null
+        val secondPrecedingWord = precedingWords.getOrNull(precedingWords.lastIndex - 1)
         previousWord = word
         serviceScope.launch {
             repository.learnCommittedWord(
                 rawWord = word,
                 previousWord = precedingWord,
+                previousPreviousWord = secondPrecedingWord,
                 activeLanguage = activeLanguage,
                 enabledLanguages = enabledLanguages
             )
@@ -611,13 +624,37 @@ class BayanInputMethodService :
         refreshSuggestions()
     }
 
+    private fun wordsBeforeCursor(excludeComposing: Boolean): List<String>? {
+        val beforeCursor = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString() ?: return null
+        val prefix = if (excludeComposing && composingWord.isNotEmpty() && beforeCursor.endsWith(composingWord.toString())) {
+            beforeCursor.dropLast(composingWord.length)
+        } else beforeCursor
+        return Regex("[\\p{L}\\p{M}\\p{N}]+").findAll(prefix).map { it.value }.toList()
+    }
+
+    private fun deleteLearnedSuggestion(candidate: SuggestionCandidate) {
+        val language = candidate.targetLanguageSwitch ?: keyboardState.value.activeLanguage
+        keyboardState.value = keyboardState.value.copy(
+            suggestions = keyboardState.value.suggestions.filterNot { it.text == candidate.text && it.isLearned }
+        )
+        serviceScope.launch {
+            repository.deleteLearnedWord(candidate.text, language.code)
+            refreshSuggestions()
+        }
+    }
+
     private fun refreshSuggestions() {
         suggestionJob?.cancel()
         suggestionJob = serviceScope.launch {
             val currentWord = composingWord.toString()
+            val editorWords = wordsBeforeCursor(excludeComposing = currentWord.isNotEmpty())
+            val contextWords = editorWords.orEmpty()
+            val cursorPreviousWord = contextWords.lastOrNull() ?: if (editorWords == null) previousWord else null
+            val cursorPreviousPreviousWord = contextWords.getOrNull(contextWords.lastIndex - 1)
             val list = repository.getSuggestions(
                 composingWord = currentWord,
-                previousWord = previousWord,
+                previousWord = cursorPreviousWord,
+                previousPreviousWord = cursorPreviousPreviousWord,
                 activeLanguage = keyboardState.value.activeLanguage,
                 enabledLanguages = enabledLanguages,
                 autoSwitchEnabled = sizeConfig.autoSwitchLanguage

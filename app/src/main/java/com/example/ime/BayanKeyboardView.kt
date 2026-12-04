@@ -280,6 +280,7 @@ fun BayanKeyboardView(
     onSwitchLanguage: (Int) -> Unit,
     onEnter: () -> Unit,
     onSuggestionClick: (SuggestionCandidate) -> Unit,
+    onDeleteLearnedSuggestion: (SuggestionCandidate) -> Unit = {},
     onProofreadClick: () -> Unit,
     onRunCustomBot: (CustomBotItem) -> Unit = {},
     onRunBuiltinBotAction: (BuiltinBotAction) -> Unit = {},
@@ -424,6 +425,7 @@ fun BayanKeyboardView(
                         performHaptic()
                         onSuggestionClick(it)
                     },
+                    onDeleteLearnedSuggestion = onDeleteLearnedSuggestion,
                     onLatestClipTap = { text ->
                         performHaptic()
                         onClipboardPaste(text)
@@ -1264,10 +1266,12 @@ private fun SuggestionStrip(
     palette: ResolvedKeyboardPalette,
     isPreviewMode: Boolean,
     onSuggestionClick: (SuggestionCandidate) -> Unit,
+    onDeleteLearnedSuggestion: (SuggestionCandidate) -> Unit,
     onLatestClipTap: (String) -> Unit,
     onLatestClipLongPress: (String) -> Unit
 ) {
     val height = if (isPreviewMode) 26.dp else 34.dp
+    var deleteCandidate by remember { mutableStateOf<String?>(null) }
     if (suggestions.isEmpty() && recentClipText.isNullOrBlank()) {
         Box(
             modifier = Modifier
@@ -1334,38 +1338,63 @@ private fun SuggestionStrip(
             }
 
             suggestions.forEach { item ->
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(height)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (item.isSpellCorrection || item.targetLanguageSwitch != null)
-                                palette.accent.copy(alpha = 0.16f)
-                            else palette.specialKey.copy(alpha = 0.75f)
-                        )
-                        .clickable { onSuggestionClick(item) }
-                        .padding(horizontal = 4.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                Box(
+                    modifier = Modifier.weight(1f).height(height)
                 ) {
-                    if (item.targetLanguageSwitch != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (item.isSpellCorrection || item.targetLanguageSwitch != null)
+                                    palette.accent.copy(alpha = 0.16f)
+                                else palette.specialKey.copy(alpha = 0.75f)
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    if (deleteCandidate == item.text) deleteCandidate = null
+                                    else onSuggestionClick(item)
+                                },
+                                onLongClick = { if (item.isLearned) deleteCandidate = item.text }
+                            )
+                            .padding(horizontal = 4.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (item.targetLanguageSwitch != null) {
+                            Text(
+                                text = item.targetLanguageSwitch.shortBadge,
+                                color = palette.accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         Text(
-                            text = item.targetLanguageSwitch.shortBadge,
-                            color = palette.accent,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
+                            text = item.text,
+                            color = palette.text,
+                            fontSize = if (isPreviewMode) 11.sp else 13.sp,
+                            fontWeight = if (item.isSpellCorrection) FontWeight.Bold else FontWeight.Medium,
+                            fontFamily = LocalBayanFontFamily.current,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = item.text,
-                        color = palette.text,
-                        fontSize = if (isPreviewMode) 11.sp else 13.sp,
-                        fontWeight = if (item.isSpellCorrection) FontWeight.Bold else FontWeight.Medium,
-                        fontFamily = LocalBayanFontFamily.current,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (deleteCandidate == item.text && item.isLearned && !isPreviewMode) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFE5484D))
+                                .clickable {
+                                    deleteCandidate = null
+                                    onDeleteLearnedSuggestion(item)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "حذف الكلمة المتعلمة", tint = Color.White, modifier = Modifier.size(11.dp))
+                        }
+                    }
                 }
             }
         }
