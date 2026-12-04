@@ -114,6 +114,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AppStrings.pick
+import com.example.ui.components.ModelProviderAvatar
 import com.example.ui.ChatAttachment
 import com.example.ui.ThinkingParser
 import com.example.ui.ChatMessage
@@ -625,7 +626,11 @@ private fun ModelItemCard(
     ) {
         Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // In RTL this leading provider/model marker appears on the right edge.
-            ModelBrandMark(model, provider, customName)
+            ModelProviderAvatar(
+                modelId = model,
+                modelName = model,
+                providerName = "${provider.id} ${customName.orEmpty()} ${provider.displayNameEn}"
+            )
             Column(modifier = androidx.compose.ui.Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(model, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, softWrap = true)
                 ModelCapabilitiesRow(capabilities, model, isAr)
@@ -637,56 +642,6 @@ private fun ModelItemCard(
                 tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = androidx.compose.ui.Modifier.size(27.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun ModelBrandMark(model: String, provider: AiProviderType, customName: String?) {
-    val identity = "$model ${customName.orEmpty()} ${provider.id} ${provider.displayNameEn}"
-        .lowercase(Locale.ROOT)
-    val brand = when {
-        "deepseek" in identity -> "deepseek"
-        "mistral" in identity -> "mistral"
-        "qwen" in identity -> "qwen"
-        "gemma" in identity -> "gemma"
-        "llama" in identity -> "llama"
-        "koboldcpp" in identity || "kobold" in identity -> "koboldcpp"
-        "claude" in identity || "anthropic" in identity -> "claude"
-        "gemini" in identity -> "gemini"
-        "gpt" in identity || "openai" in identity -> "openai"
-        else -> null
-    }
-    val mark = when (brand) {
-        "deepseek" -> "DS"
-        "mistral" -> "Mi"
-        "qwen" -> "Qw"
-        "gemma" -> "Ge"
-        "gemini" -> "G"
-        "llama" -> "LL"
-        "koboldcpp" -> "K"
-        "claude" -> "Cl"
-        "openai" -> "OA"
-        else -> null
-    }
-    val color = when (brand) {
-        "deepseek" -> Color(0xFF4388D6)
-        "mistral" -> Color(0xFFEA6B45)
-        "qwen" -> Color(0xFF6B5CE7)
-        "gemma", "gemini" -> Color(0xFF4B8B67)
-        "llama" -> Color(0xFF3977B8)
-        "koboldcpp" -> Color(0xFFD07833)
-        "claude" -> Color(0xFFBD7547)
-        "openai" -> Color(0xFF24856B)
-        else -> MaterialTheme.colorScheme.tertiary
-    }
-    Surface(shape = RoundedCornerShape(15.dp), color = color.copy(alpha = 0.18f), modifier = androidx.compose.ui.Modifier.size(48.dp)) {
-        Box(contentAlignment = Alignment.Center) {
-            if (mark != null) {
-                Text(mark, color = color, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            } else {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI model", tint = color, modifier = androidx.compose.ui.Modifier.size(25.dp))
-            }
         }
     }
 }
@@ -721,7 +676,13 @@ private fun ProviderLogo(provider: AiProviderType, customName: String?, imageLoa
     }
     Surface(shape = RoundedCornerShape(17.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = androidx.compose.ui.Modifier.size(size)) {
         Box(contentAlignment = Alignment.Center) {
-            Text((customName ?: provider.displayNameEn).take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+            ModelProviderAvatar(
+                modelId = provider.defaultModel,
+                modelName = provider.defaultModel,
+                providerName = "${provider.id} ${customName.orEmpty()} ${provider.displayNameEn}",
+                modifier = androidx.compose.ui.Modifier.size(size * 0.66f),
+                size = size * 0.66f
+            )
             AsyncImage(
                 model = request,
                 imageLoader = imageLoader,
