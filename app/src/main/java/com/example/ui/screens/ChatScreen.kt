@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -42,6 +45,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -187,7 +191,7 @@ fun ChatScreen(
                         }
                     }
                 }
-                items(messages, key = { it.id }) { message -> ChatMessageBubble(message) }
+                items(messages, key = { it.id }) { message -> ChatMessageBubble(message, isAr) }
                 if (isBusy) item { LinearProgressIndicator(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 8.dp)) }
                 if (!errorMessage.isNullOrBlank()) item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = androidx.compose.ui.Modifier.padding(8.dp)) {
@@ -229,12 +233,37 @@ private fun HistoryAction(title: String, icon: androidx.compose.ui.graphics.vect
 }
 
 @Composable
-private fun ChatMessageBubble(message: ChatMessage) {
+private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean) {
+    val context = LocalContext.current
+    val copyLabel = if (message.isUser) {
+        if (isAr) "نسخ رسالتك المرسلة" else "Copy your sent message"
+    } else {
+        if (isAr) "نسخ الرد كاملًا" else "Copy full reply"
+    }
     Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = if (message.isUser) Arrangement.Start else Arrangement.End) {
         Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 360.dp), color = if (message.isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp)) {
             Column(modifier = androidx.compose.ui.Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (message.text.isNotBlank()) Text(message.text)
+                if (message.text.isNotBlank()) SelectionContainer { Text(message.text) }
                 message.attachments.forEach { AttachmentRow(it) }
+                if (message.text.isNotBlank()) {
+                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(copyLabel, message.text))
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (message.isUser) pick(isAr, "تم نسخ رسالتك المرسلة", "Sent message copied")
+                                    else pick(isAr, "تم نسخ الرد كاملًا", "Full reply copied"),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            modifier = androidx.compose.ui.Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = copyLabel, modifier = androidx.compose.ui.Modifier.size(17.dp))
+                        }
+                    }
+                }
             }
         }
     }
