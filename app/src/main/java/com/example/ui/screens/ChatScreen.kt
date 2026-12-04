@@ -609,29 +609,50 @@ private fun ModelItemCard(
 
 @Composable
 private fun ModelBrandMark(model: String, provider: AiProviderType, customName: String?) {
-    val name = model.substringAfterLast('/').substringBefore(':').lowercase(Locale.ROOT)
-    val mark = when {
-        "qwen" in name -> "Q"
-        "gemma" in name -> "G"
-        "llama" in name -> "L"
-        "kobold" in name -> "K"
-        "claude" in name -> "C"
-        "gpt" in name -> "O"
-        "gemini" in name -> "G"
-        else -> (customName ?: provider.displayNameEn).take(1).uppercase()
+    val identity = "$model ${customName.orEmpty()} ${provider.id} ${provider.displayNameEn}"
+        .lowercase(Locale.ROOT)
+    val brand = when {
+        "deepseek" in identity -> "deepseek"
+        "mistral" in identity -> "mistral"
+        "qwen" in identity -> "qwen"
+        "gemma" in identity -> "gemma"
+        "llama" in identity -> "llama"
+        "koboldcpp" in identity || "kobold" in identity -> "koboldcpp"
+        "claude" in identity || "anthropic" in identity -> "claude"
+        "gemini" in identity -> "gemini"
+        "gpt" in identity || "openai" in identity -> "openai"
+        else -> null
     }
-    val color = when (mark) {
-        "Q" -> Color(0xFF6B5CE7)
-        "G" -> Color(0xFF4B8B67)
-        "L" -> Color(0xFF3977B8)
-        "K" -> Color(0xFFD07833)
-        "C" -> Color(0xFFBD7547)
-        "O" -> Color(0xFF24856B)
+    val mark = when (brand) {
+        "deepseek" -> "DS"
+        "mistral" -> "Mi"
+        "qwen" -> "Qw"
+        "gemma" -> "Ge"
+        "gemini" -> "G"
+        "llama" -> "LL"
+        "koboldcpp" -> "K"
+        "claude" -> "Cl"
+        "openai" -> "OA"
+        else -> null
+    }
+    val color = when (brand) {
+        "deepseek" -> Color(0xFF4388D6)
+        "mistral" -> Color(0xFFEA6B45)
+        "qwen" -> Color(0xFF6B5CE7)
+        "gemma", "gemini" -> Color(0xFF4B8B67)
+        "llama" -> Color(0xFF3977B8)
+        "koboldcpp" -> Color(0xFFD07833)
+        "claude" -> Color(0xFFBD7547)
+        "openai" -> Color(0xFF24856B)
         else -> MaterialTheme.colorScheme.tertiary
     }
     Surface(shape = RoundedCornerShape(15.dp), color = color.copy(alpha = 0.18f), modifier = androidx.compose.ui.Modifier.size(48.dp)) {
         Box(contentAlignment = Alignment.Center) {
-            Text(mark, color = color, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (mark != null) {
+                Text(mark, color = color, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            } else {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = "AI model", tint = color, modifier = androidx.compose.ui.Modifier.size(25.dp))
+            }
         }
     }
 }
@@ -680,16 +701,10 @@ private fun ProviderLogo(provider: AiProviderType, customName: String?, imageLoa
 
 @Composable
 private fun ModelCapabilityBadges(capabilities: AiModelCapabilities, isAr: Boolean) {
-    if (!capabilities.metadataAvailable) {
-        CapabilityTag(Icons.Rounded.HelpOutline, pick(isAr, "القدرات غير معروفة", "Unknown capabilities"), 0xFF64748B)
-        return
-    }
+    if (!capabilities.metadataAvailable) return
     val hasKnownCapability = capabilities.supportsText || capabilities.reasoning != null || capabilities.supportsImages ||
         capabilities.supportsAudio || capabilities.supportsVideo || capabilities.supportsFiles || capabilities.toolCalling != null
-    if (!hasKnownCapability) {
-        CapabilityTag(Icons.Rounded.HelpOutline, pick(isAr, "القدرات غير مكتملة", "Capabilities incomplete"), 0xFF64748B)
-        return
-    }
+    if (!hasKnownCapability) return
     Row(modifier = androidx.compose.ui.Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (capabilities.supportsText) CapabilityTag(Icons.Rounded.ChatBubbleOutline, pick(isAr, "محادثة", "Chat"), 0xFF2563EB)
         if (capabilities.reasoning == true) CapabilityTag(Icons.Rounded.Psychology, pick(isAr, "تفكير", "Reasoning"), 0xFF7356C8)
@@ -719,10 +734,11 @@ private fun CapabilityTag(icon: androidx.compose.ui.graphics.vector.ImageVector,
 @Composable
 private fun ModelPriceBadge(pricing: AiModelPricing, isAr: Boolean, showPrice: Boolean = true) {
     val status = pricing.status
+    if (status == AiModelPricing.Status.UNKNOWN) return
     val (label, tint, icon) = when (status) {
         AiModelPricing.Status.FREE -> Triple(pick(isAr, "مجاني*", "Free*"), androidx.compose.ui.graphics.Color(0xFF168B62), Icons.Rounded.CheckCircle)
         AiModelPricing.Status.PAID -> Triple(pick(isAr, "مدفوع", "Paid"), androidx.compose.ui.graphics.Color(0xFFD58A12), Icons.Rounded.Paid)
-        AiModelPricing.Status.UNKNOWN -> Triple(pick(isAr, "غير معروف", "Unknown"), MaterialTheme.colorScheme.onSurfaceVariant, Icons.Rounded.HelpOutline)
+        AiModelPricing.Status.UNKNOWN -> return
     }
     Surface(color = tint.copy(alpha = 0.12f), shape = RoundedCornerShape(99.dp)) {
         Row(
