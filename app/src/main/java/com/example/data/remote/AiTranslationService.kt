@@ -1,5 +1,7 @@
 package com.example.data.remote
 
+import android.content.Context
+import android.util.Base64
 import com.example.data.model.AiModelCapabilities
 import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
@@ -22,15 +24,17 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-class AiTranslationService {
+class AiTranslationService(private val appContext: Context? = null) {
 
     private companion object {
         const val MAX_RESPONSE_BYTES = 1_048_576L
+        const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
         const val EXAM1_URL = "https://us-central1-conquer-apps-2ad61.cloudfunctions.net/prod/api.live"
         const val GROKCLOUD_URL = "https://multimodelhandler-746036526161.us-central1.run.app"
     }
@@ -145,9 +149,34 @@ class AiTranslationService {
                 put("model", config.aiModel.trim().ifBlank { config.aiProvider.defaultModel })
                 put("temperature", 0.2)
                 put("stream", true)
+                val userContent = JSONArray()
+                if (prompt.isNotBlank()) userContent.put(JSONObject().put("type", "text").put("text", prompt))
+                attachments.filter { it.isImage }.forEach { image ->
+                    val resolver = appContext?.contentResolver
+                        ?: throw IllegalStateException("لا يمكن قراءة الصورة المرفقة في هذا السياق")
+                    val bytes = resolver.openInputStream(image.uri)?.use { input ->
+                        val output = ByteArrayOutputStream(minOf(image.sizeBytes, MAX_IMAGE_BYTES.toLong()).toInt())
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > MAX_IMAGE_BYTES) {
+                                throw IOException("حجم الصورة يتجاوز الحد المسموح (10MB): ${image.name}")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    } ?: throw IOException("تعذر فتح الصورة: ${image.name}")
+                    val mime = image.mimeType.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+                    val dataUri = "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}"
+                    userContent.put(JSONObject().put("type", "image_url")
+                        .put("image_url", JSONObject().put("url", dataUri)))
+                }
                 put("messages", JSONArray()
                     .put(JSONObject().put("role", "system").put("content", chatSystemPrompt()))
-                    .put(JSONObject().put("role", "user").put("content", prompt)))
+                    .put(JSONObject().put("role", "user").put("content", userContent)))
             }
             val requestBuilder = Request.Builder().url(resolveOpenAiChatUrl(endpoint))
                 .post(body.toString().toRequestBody(jsonMediaType))
@@ -214,8 +243,12 @@ class AiTranslationService {
 
     private fun buildChatPrompt(message: String, attachments: List<ChatAttachment>): String {
         val attachmentContext = attachments.joinToString("\n\n") { attachment ->
-            "[مرفق: ${attachment.name}، النوع: ${attachment.mimeType}، الحجم: ${attachment.sizeBytes} بايت]" +
-                attachment.extractedText?.let { "\nمحتوى الملف:\n${it.take(12000)}" }.orEmpty()
+            if (attachment.isImage) {
+                "[صورة مرفقة: ${attachment.name}]"
+            } else {
+                "[مرفق: ${attachment.name}، النوع: ${attachment.mimeType}، الحجم: ${attachment.sizeBytes} بايت]" +
+                    attachment.extractedText?.let { "\nمحتوى الملف:\n${it.take(12000)}" }.orEmpty()
+            }
         }
         return buildString {
             if (message.isNotBlank()) append(message.trim())

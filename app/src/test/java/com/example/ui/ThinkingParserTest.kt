@@ -31,6 +31,20 @@ class ThinkingParserTest {
     }
 
     @Test
+    fun `splits reasoning at a blank line`() {
+        val parsed = ThinkingParser.parse("Thinking Process:\nInspect the image.\n\nHere is the answer.")
+        assertEquals("Inspect the image.", parsed.thinking)
+        assertEquals("Here is the answer.", parsed.answer)
+    }
+
+    @Test
+    fun `splits concatenated asterisk separator and removes trailing parenthesis`() {
+        val parsed = ThinkingParser.parse("Thought: I have checked the image)*أهلاً بك")
+        assertEquals("I have checked the image", parsed.thinking)
+        assertEquals("أهلاً بك", parsed.answer)
+    }
+
+    @Test
     fun `supports Thought label through end of streamed segment`() {
         val parsed = ThinkingParser.parse("Thought: Let me compare both options.")
         assertEquals("Let me compare both options.", parsed.thinking)

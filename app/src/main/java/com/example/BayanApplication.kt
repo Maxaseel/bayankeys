@@ -19,7 +19,7 @@ class BayanApplication : Application() {
     val bayanRepository: BayanRepository by lazy {
         BayanRepository(database.bayanDao(), settingsRepository)
     }
-    val aiTranslationService: AiTranslationService by lazy { AiTranslationService() }
+    val aiTranslationService: AiTranslationService by lazy { AiTranslationService(applicationContext) }
 
     override fun onCreate() {
         super.onCreate()

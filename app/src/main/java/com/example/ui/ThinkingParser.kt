@@ -39,11 +39,33 @@ object ThinkingParser {
 
         val header = textHeader.find(text)
         if (header != null) {
-            val finalStart = finalHeader.find(text, header.range.last + 1)
-            val thoughtEnd = finalStart?.range?.first ?: text.length
-            val thought = text.substring(header.range.last + 1, thoughtEnd).trim()
-            val answer = finalStart?.let { text.substring(it.range.last + 1).trim() }.orEmpty()
-            return ParsedAssistantText(thought, answer, finalStart == null)
+            val contentStart = header.range.last + 1
+            val finalStart = finalHeader.find(text, contentStart)
+            val blankBoundary = Regex("\\r?\\n[ \t]*\\r?\\n+").find(text, contentStart)
+            val starBoundary = text.indexOf('*', contentStart).takeIf { it >= 0 }
+            val boundaries = listOfNotNull(
+                finalStart?.range?.first?.let { it to "final" },
+                blankBoundary?.range?.first?.let { it to "blank" },
+                starBoundary?.let { it to "star" }
+            )
+            val boundary = boundaries.minByOrNull { it.first }
+            if (boundary == null) {
+                return ParsedAssistantText(
+                    thinking = text.substring(contentStart).trim(),
+                    answer = "",
+                    isThinking = true
+                )
+            }
+            val end = boundary.first
+            var thought = text.substring(contentStart, end).trim().trimEnd(')', ']', '}', '*').trimEnd()
+            val answer = when (boundary.second) {
+                "final" -> text.substring(finalStart!!.range.last + 1).trim()
+                "blank" -> text.substring(blankBoundary!!.range.last + 1).trim()
+                else -> text.substring(end + 1).trim()
+            }
+            // Remove any separator punctuation left by providers that concatenate `)*Answer`.
+            thought = thought.trimEnd(')', ']', '}', '*').trimEnd()
+            return ParsedAssistantText(thought, answer, false)
         }
 
         val leadingTrimmed = text.trimStart()
