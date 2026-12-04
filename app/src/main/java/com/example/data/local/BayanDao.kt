@@ -123,11 +123,20 @@ interface BayanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBigram(entity: WordBigramEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBigrams(entities: List<WordBigramEntity>)
+
     @Query("SELECT * FROM word_bigrams WHERE languageCode = :languageCode")
     suspend fun getAllBigrams(languageCode: String): List<WordBigramEntity>
 
+    @Query("SELECT * FROM word_bigrams")
+    suspend fun getAllBigrams(): List<WordBigramEntity>
+
     @Query("DELETE FROM word_bigrams WHERE prevWord = :prevWord AND nextWord = :nextWord AND languageCode = :languageCode")
     suspend fun deleteBigram(prevWord: String, nextWord: String, languageCode: String)
+
+    @Query("DELETE FROM word_bigrams")
+    suspend fun clearAllBigrams()
 
     // --- Saved Custom AI Providers ---
     @Query("SELECT * FROM custom_providers ORDER BY updatedAt DESC")

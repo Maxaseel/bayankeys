@@ -153,6 +153,17 @@ class BayanRepository(
                 })
             }
         }
+        val bigramsJson = JSONArray().apply {
+            dao.getAllBigrams().forEach { link ->
+                put(JSONObject().apply {
+                    put("prevWord", link.prevWord)
+                    put("nextWord", link.nextWord)
+                    put("languageCode", link.languageCode)
+                    put("frequency", link.frequency)
+                    put("lastUsedAt", link.lastUsedAt)
+                })
+            }
+        }
         val pinnedClipboardJson = JSONArray().apply {
             dao.getPinnedClipboardItems().forEachIndexed { index, clip ->
                 put(JSONObject().apply {
@@ -177,9 +188,10 @@ class BayanRepository(
             }
         }
         JSONObject().apply {
-            put("backupVersion", 3)
+            put("backupVersion", 4)
             put("createdAt", System.currentTimeMillis())
             put("learnedWords", wordsJson)
+            put("wordBigrams", bigramsJson)
             put("pinnedClipboard", pinnedClipboardJson)
             put("passwords", passwordsJson)
             // Keep the generic settings payload for backward compatibility and expose
@@ -201,6 +213,18 @@ class BayanRepository(
                     val language = item.optString("languageCode").trim()
                     if (word.isNotBlank() && language.isNotBlank()) {
                         add(LearnedWordEntity(word, language, item.optInt("frequency", 1), item.optLong("lastUsedAt", System.currentTimeMillis()), item.optBoolean("isUserAdded", false)))
+                    }
+                }
+            }
+            val bigramsJson = root.optJSONArray("wordBigrams") ?: JSONArray()
+            val restoredBigrams = buildList {
+                for (index in 0 until bigramsJson.length()) {
+                    val item = bigramsJson.optJSONObject(index) ?: continue
+                    val prevWord = item.optString("prevWord").trim()
+                    val nextWord = item.optString("nextWord").trim()
+                    val language = item.optString("languageCode").trim()
+                    if (prevWord.isNotBlank() && nextWord.isNotBlank() && language.isNotBlank()) {
+                        add(WordBigramEntity(prevWord, nextWord, language, item.optInt("frequency", 1), item.optLong("lastUsedAt", System.currentTimeMillis())))
                     }
                 }
             }
@@ -232,6 +256,8 @@ class BayanRepository(
             }
             dao.clearAllLearnedWords()
             if (restored.isNotEmpty()) dao.insertWordsIgnore(restored)
+            dao.clearAllBigrams()
+            if (restoredBigrams.isNotEmpty()) dao.insertBigrams(restoredBigrams)
             dao.clearPinnedClipboard()
             pinned.forEach { dao.insertClipboardItem(it) }
             dao.clearAllPasswordEntries()
@@ -291,6 +317,41 @@ class BayanRepository(
     private fun sequenceContextKey(previousPrevious: String, previous: String): String =
         "$previousPrevious\u001f$previous"
 
+    private data class SequencePrediction(
+        val nextWord: String,
+        val frequency: Int,
+        val lastUsedAt: Long,
+    )
+
+    private suspend fun getSequencePredictions(
+        previousWord: String,
+        previousPreviousWord: String?,
+        language: KeyboardLanguage,
+    ): List<SequencePrediction> {
+        val rows = buildList {
+            if (!previousPreviousWord.isNullOrBlank()) {
+                addAll(dao.getNextWordPredictions(
+                    sequenceContextKey(previousPreviousWord, previousWord),
+                    language.code,
+                    16,
+                ))
+            }
+            addAll(dao.getNextWordPredictions(previousWord, language.code, 16))
+        }
+        return rows
+            .groupBy { normalizeForMatch(it.nextWord, language) }
+            .values
+            .map { matches ->
+                val representative = matches.maxWithOrNull(compareBy<WordBigramEntity> { it.frequency }.thenBy { it.lastUsedAt })!!
+                SequencePrediction(
+                    nextWord = representative.nextWord,
+                    frequency = matches.sumOf { it.frequency },
+                    lastUsedAt = matches.maxOf { it.lastUsedAt },
+                )
+            }
+            .sortedWith(compareByDescending<SequencePrediction> { it.frequency }.thenByDescending { it.lastUsedAt })
+    }
+
     private fun cleanLearningToken(raw: String): String =
         raw.trim().trim { !it.isLetterOrDigit() }
 
@@ -306,6 +367,8 @@ class BayanRepository(
                     'ؤ' -> append('و')
                     'ئ' -> append('ي')
                     'ء' -> Unit
+                    in '\u0660'..'\u0669' -> append(('0'.code + (ch.code - '\u0660'.code)).toChar())
+                    in '\u06F0'..'\u06F9' -> append(('0'.code + (ch.code - '\u06F0'.code)).toChar())
                     else -> append(ch)
                 }
             }
@@ -340,6 +403,7 @@ class BayanRepository(
 
     suspend fun resetLearnedDictionary() = withContext(Dispatchers.IO) {
         dao.clearAllLearnedWords()
+        dao.clearAllBigrams()
     }
 
     // --- Saved Custom AI Providers ---
@@ -460,12 +524,7 @@ class BayanRepository(
         val prevPrevNorm = previousPreviousWord?.let { normalizeForMatch(it, activeLanguage) }
         if (query.isEmpty()) {
             if (prevNorm.isNullOrBlank()) return@withContext emptyList()
-            val trigram = if (!prevPrevNorm.isNullOrBlank()) {
-                dao.getNextWordPredictions(sequenceContextKey(prevPrevNorm, prevNorm), activeLanguage.code, 8)
-            } else emptyList()
-            val predictions = (trigram.ifEmpty {
-                dao.getNextWordPredictions(prevNorm, activeLanguage.code, 8)
-            }).distinctBy { normalizeForMatch(it.nextWord, activeLanguage) }
+            val predictions = getSequencePredictions(prevNorm, prevPrevNorm, activeLanguage)
             return@withContext predictions.take(4).map {
                 SuggestionCandidate(text = it.nextWord, replacesComposing = false, isLearned = true)
             }
@@ -473,11 +532,10 @@ class BayanRepository(
 
         val normalizedQuery = normalizeForMatch(query, activeLanguage)
         val results = mutableListOf<SuggestionCandidate>()
-        val links = buildList {
-            if (!prevNorm.isNullOrBlank() && !prevPrevNorm.isNullOrBlank()) {
-                addAll(dao.getNextWordPredictions(sequenceContextKey(prevPrevNorm, prevNorm), activeLanguage.code, 8))
-            }
-            if (!prevNorm.isNullOrBlank()) addAll(dao.getNextWordPredictions(prevNorm, activeLanguage.code, 8))
+        val links = if (!prevNorm.isNullOrBlank()) {
+            getSequencePredictions(prevNorm, prevPrevNorm, activeLanguage)
+        } else {
+            emptyList()
         }
         links.asSequence()
             .filter { normalizeForMatch(it.nextWord, activeLanguage).startsWith(normalizedQuery) }

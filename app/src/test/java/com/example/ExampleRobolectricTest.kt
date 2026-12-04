@@ -91,6 +91,64 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `learns Arabic numeric context and predicts the next word`() = runBlocking {
+        repository.learnCommittedWord(
+            rawWord = "7",
+            previousWord = null,
+            activeLanguage = KeyboardLanguage.ARABIC,
+            enabledLanguages = listOf(KeyboardLanguage.ARABIC, KeyboardLanguage.ENGLISH)
+        )
+        repository.learnCommittedWord(
+            rawWord = "ألف",
+            previousWord = "7",
+            activeLanguage = KeyboardLanguage.ARABIC,
+            enabledLanguages = listOf(KeyboardLanguage.ARABIC, KeyboardLanguage.ENGLISH)
+        )
+
+        val suggestions = repository.getSuggestions(
+            composingWord = "",
+            previousWord = "7",
+            activeLanguage = KeyboardLanguage.ARABIC,
+            enabledLanguages = listOf(KeyboardLanguage.ARABIC, KeyboardLanguage.ENGLISH),
+            autoSwitchEnabled = true
+        )
+        assertEquals("ألف", suggestions.first().text)
+    }
+
+    @Test
+    fun `matches Arabic yaa maqsura and taa marbuta variants`() = runBlocking {
+        repository.learnCommittedWord(
+            rawWord = "يحيى",
+            previousWord = null,
+            activeLanguage = KeyboardLanguage.ARABIC,
+            enabledLanguages = listOf(KeyboardLanguage.ARABIC)
+        )
+        repository.learnCommittedWord(
+            rawWord = "لوحة",
+            previousWord = null,
+            activeLanguage = KeyboardLanguage.ARABIC,
+            enabledLanguages = listOf(KeyboardLanguage.ARABIC)
+        )
+
+        val yehSuggestions = repository.getSuggestions(
+            composingWord = "يحي",
+            previousWord = null,
+            activeLanguage = KeyboardLanguage.ARABIC,
+            enabledLanguages = listOf(KeyboardLanguage.ARABIC),
+            autoSwitchEnabled = false
+        )
+        val haaSuggestions = repository.getSuggestions(
+            composingWord = "لوحه",
+            previousWord = null,
+            activeLanguage = KeyboardLanguage.ARABIC,
+            enabledLanguages = listOf(KeyboardLanguage.ARABIC),
+            autoSwitchEnabled = false
+        )
+        assertTrue(yehSuggestions.any { it.text == "يحيى" })
+        assertTrue(haaSuggestions.any { it.text == "لوحة" })
+    }
+
+    @Test
     fun `pinned clipboard items appear before unpinned items`() = runBlocking {
         repository.addManualClip("Regular clip", pinned = false)
         repository.addManualClip("Important pinned", pinned = true)
