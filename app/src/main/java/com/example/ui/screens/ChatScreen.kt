@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -65,6 +68,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +79,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -308,6 +314,7 @@ private fun ChatModelPickerDialog(
     var query by remember(config.aiProvider) { mutableStateOf("") }
     var apiKey by remember(config.aiProvider) { mutableStateOf(config.aiApiKey) }
     var customBaseUrl by remember(config.aiProvider) { mutableStateOf(config.aiCustomBaseUrl) }
+    var favoriteModels by remember(config.aiProvider) { mutableStateOf(setOf<String>()) }
     val context = LocalContext.current
     val logoImageLoader = remember(context) {
         ImageLoader.Builder(context).components { add(SvgDecoder.Factory()) }.build()
@@ -315,6 +322,7 @@ private fun ChatModelPickerDialog(
     val fetchedModels = (modelsState as? FetchedModelsState.Success)?.models.orEmpty()
     val models = (config.aiProvider.suggestedModels + fetchedModels + config.aiModel)
         .filter { it.contains(query.trim(), ignoreCase = true) }.distinct()
+        .sortedByDescending { it in favoriteModels }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(pick(isAr, "اختيار مزوّد ونموذج الدردشة", "Choose chat provider and model")) },
@@ -385,21 +393,38 @@ private fun ChatModelPickerDialog(
                         shape = RoundedCornerShape(10.dp),
                         modifier = androidx.compose.ui.Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ProviderLogo(config.aiProvider, config.activeCustomProviderName, logoImageLoader)
-                            Column(modifier = androidx.compose.ui.Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(model, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                ModelCapabilityBadges(capabilities[model] ?: AiModelCapabilities(), isAr)
-                                val price = pricing[model] ?: AiModelPricing()
-                                if (price.status == AiModelPricing.Status.PAID && price.displayPrice().isNotBlank()) {
-                                    Text(price.displayPrice(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Row(
+                                modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                val isFavorite = model in favoriteModels
+                                IconButton(
+                                    onClick = {
+                                        favoriteModels = if (isFavorite) favoriteModels - model else favoriteModels + model
+                                    },
+                                    modifier = androidx.compose.ui.Modifier.size(38.dp)
+                                ) {
+                                    Icon(
+                                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = pick(isAr, "إزالة من المفضلة", "Toggle favorite"),
+                                        tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
+                                Column(modifier = androidx.compose.ui.Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(model, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    ModelCapabilityBadges(capabilities[model] ?: AiModelCapabilities(), isAr)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        ModelPriceBadge(pricing[model] ?: AiModelPricing(), isAr, showPrice = false)
+                                        val price = pricing[model] ?: AiModelPricing()
+                                        if (price.status == AiModelPricing.Status.PAID && price.displayPrice().isNotBlank()) {
+                                            Text(price.displayPrice(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                                ProviderLogo(config.aiProvider, config.activeCustomProviderName, logoImageLoader, 68.dp)
                             }
-                            ModelPriceBadge(pricing[model] ?: AiModelPricing(), isAr, showPrice = false)
                         }
                     }
                 }
@@ -415,7 +440,7 @@ private fun ChatModelPickerDialog(
 }
 
 @Composable
-private fun ProviderLogo(provider: AiProviderType, customName: String?, imageLoader: ImageLoader) {
+private fun ProviderLogo(provider: AiProviderType, customName: String?, imageLoader: ImageLoader, size: androidx.compose.ui.unit.Dp) {
     val context = LocalContext.current
     val logoId = when (provider) {
         AiProviderType.GEMINI -> "google"
@@ -424,14 +449,15 @@ private fun ProviderLogo(provider: AiProviderType, customName: String?, imageLoa
     val request = remember(logoId) {
         ImageRequest.Builder(context).data("https://models.dev/logos/$logoId.svg").crossfade(true).build()
     }
-    Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surface, modifier = androidx.compose.ui.Modifier.size(30.dp)) {
+    Surface(shape = RoundedCornerShape(17.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = androidx.compose.ui.Modifier.size(size)) {
         Box(contentAlignment = Alignment.Center) {
-            Text((customName ?: provider.displayNameEn).take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text((customName ?: provider.displayNameEn).take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
             AsyncImage(
                 model = request,
                 imageLoader = imageLoader,
                 contentDescription = "$logoId provider logo",
-                modifier = androidx.compose.ui.Modifier.padding(4.dp).fillMaxSize()
+                contentScale = ContentScale.Fit,
+                modifier = androidx.compose.ui.Modifier.padding(12.dp).fillMaxSize()
             )
         }
     }
@@ -440,13 +466,19 @@ private fun ProviderLogo(provider: AiProviderType, customName: String?, imageLoa
 @Composable
 private fun ModelCapabilityBadges(capabilities: AiModelCapabilities, isAr: Boolean) {
     if (!capabilities.metadataAvailable) {
-        Text(pick(isAr, "القدرات غير معروفة", "Capabilities unknown"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, fontSize = 9.sp)
+        CapabilityTag(Icons.Rounded.HelpOutline, pick(isAr, "القدرات غير معروفة", "Unknown capabilities"), 0xFF64748B)
+        return
+    }
+    val hasKnownCapability = capabilities.supportsText || capabilities.reasoning != null || capabilities.supportsImages ||
+        capabilities.supportsAudio || capabilities.supportsVideo || capabilities.supportsFiles || capabilities.toolCalling != null
+    if (!hasKnownCapability) {
+        CapabilityTag(Icons.Rounded.HelpOutline, pick(isAr, "القدرات غير مكتملة", "Capabilities incomplete"), 0xFF64748B)
         return
     }
     Row(modifier = androidx.compose.ui.Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (capabilities.supportsText) CapabilityTag(Icons.Rounded.TextFields, pick(isAr, "نص", "Text"), 0xFF168B62)
+        if (capabilities.supportsText) CapabilityTag(Icons.Rounded.ChatBubbleOutline, pick(isAr, "محادثة", "Chat"), 0xFF2563EB)
         if (capabilities.reasoning == true) CapabilityTag(Icons.Rounded.Psychology, pick(isAr, "تفكير", "Reasoning"), 0xFF7356C8)
-        if (capabilities.supportsImages) CapabilityTag(Icons.Rounded.Image, pick(isAr, "صور", "Image"), 0xFF3979D5)
+        if (capabilities.supportsImages) CapabilityTag(Icons.Rounded.Image, pick(isAr, "صور", "Vision"), 0xFF11834A)
         if (capabilities.supportsAudio) CapabilityTag(Icons.Rounded.GraphicEq, pick(isAr, "صوت", "Audio"), 0xFFCC7B21)
         if (capabilities.supportsVideo) CapabilityTag(Icons.Rounded.Movie, pick(isAr, "فيديو", "Video"), 0xFFD84E77)
         if (capabilities.supportsFiles) CapabilityTag(Icons.Rounded.AttachFile, pick(isAr, "ملفات", "Files"), 0xFF448A8A)
@@ -457,9 +489,15 @@ private fun ModelCapabilityBadges(capabilities: AiModelCapabilities, isAr: Boole
 @Composable
 private fun CapabilityTag(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, argb: Long) {
     val color = androidx.compose.ui.graphics.Color(argb)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Icon(icon, contentDescription = label, tint = color, modifier = androidx.compose.ui.Modifier.size(12.dp))
-        Text(label, color = color, style = MaterialTheme.typography.labelSmall, fontSize = 8.sp, maxLines = 1)
+    Surface(color = color.copy(alpha = 0.18f), shape = RoundedCornerShape(50)) {
+        Row(
+            modifier = androidx.compose.ui.Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = color, modifier = androidx.compose.ui.Modifier.size(15.dp))
+            Text(label, color = color, style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, maxLines = 1)
+        }
     }
 }
 
