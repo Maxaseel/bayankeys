@@ -415,15 +415,13 @@ fun ChatScreen(
                         }
                     }
                 }
-                AnimatedVisibility(
-                    visible = !wasNearBottom && listState.layoutInfo.totalItemsCount > 0,
-                    modifier = androidx.compose.ui.Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
-                ) {
+                if (!wasNearBottom && listState.layoutInfo.totalItemsCount > 0) {
                     Surface(
                         onClick = { scrollToLatestMessage() },
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        tonalElevation = 4.dp
+                        tonalElevation = 4.dp,
+                        modifier = androidx.compose.ui.Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
                     ) {
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = pick(isAr, "الانتقال إلى أحدث رسالة", "Scroll to latest message"), tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = androidx.compose.ui.Modifier.padding(7.dp).size(25.dp))
                     }
