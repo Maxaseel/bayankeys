@@ -384,6 +384,13 @@ object KeyboardLayouts {
         )
     }
 
+    private fun ensureShiftKey(rows: List<List<KeySpec>>): List<List<KeySpec>> {
+        if (rows.isEmpty() || rows.any { row -> row.any { it.kind == KeyKind.SHIFT } }) return rows
+        val lastRow = rows.last().toMutableList()
+        lastRow.add(0, KeySpec("⇧", "", "⇧", "", weight = 1.35f, kind = KeyKind.SHIFT))
+        return rows.dropLast(1) + listOf(lastRow)
+    }
+
     private fun numpadRows(language: KeyboardLanguage, numberRowStyle: NumberRowStyle): List<List<KeySpec>> {
         val arabic = numberRowStyle == NumberRowStyle.ARABIC_EASTERN
         fun d(western: String, eastern: String): KeySpec =
@@ -427,7 +434,10 @@ object KeyboardLayouts {
             KeyboardLayer.SYMBOLS_2 -> symbols2Rows
             KeyboardLayer.NUMPAD -> emptyList()
             KeyboardLayer.LETTERS -> {
-                val base = assetLetterRows[language]?.let(::ensureBackspaceKey) ?: when (language) {
+                val base = assetLetterRows[language]?.let { rows ->
+                    if (language == KeyboardLanguage.ARABIC) ensureBackspaceKey(rows)
+                    else ensureShiftKey(ensureBackspaceKey(rows))
+                } ?: when (language) {
                     KeyboardLanguage.ARABIC -> arabicRowsNormal
                     KeyboardLanguage.ENGLISH -> englishRows
                     KeyboardLanguage.FRENCH -> frenchRows

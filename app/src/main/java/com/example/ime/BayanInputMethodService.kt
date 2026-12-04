@@ -58,6 +58,8 @@ import com.example.data.model.QuickInputTool
 import com.example.data.model.TargetTranslateLanguage
 import com.example.data.model.ToolbarVisibilityConfig
 import com.example.data.repository.SuggestionCandidate
+import com.example.util.AiTextTarget
+import com.example.util.AiTextTargetResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -634,18 +636,36 @@ class BayanInputMethodService :
         }
     }
 
+    private fun captureAiTextTarget(
+        ic: InputConnection,
+        selectedTextAtTrigger: String?
+    ): Pair<AiTextTarget, ExtractedText?> {
+        val extractedSnapshot = ic.getExtractedText(ExtractedTextRequest(), 0)
+        val extractedText = extractedSnapshot?.text?.toString()
+        val fullText = extractedText ?: (
+            ic.getTextBeforeCursor(100_000, 0)?.toString().orEmpty() +
+                ic.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
+            )
+        val target = AiTextTargetResolver.resolve(
+            fullText = fullText,
+            selectedText = selectedTextAtTrigger,
+            selectionStart = extractedSnapshot?.selectionStart,
+            selectionEnd = extractedSnapshot?.selectionEnd,
+            textStartOffset = extractedSnapshot?.startOffset?.coerceAtLeast(0) ?: 0
+        )
+        return target to extractedSnapshot
+    }
+
     private fun handleAiProofread() {
         val ic = currentInputConnection ?: return
+        val selectedTextAtTrigger = ic.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }
         ic.finishComposingText()
         composingWord.clear()
 
-        val extractedSnapshot = ic.getExtractedText(ExtractedTextRequest(), 0)
-        val extracted = extractedSnapshot?.text?.toString()
-        val fullBefore = ic.getTextBeforeCursor(100_000, 0)?.toString().orEmpty()
-        val fullAfter = ic.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
-        val allFieldText = extracted ?: (fullBefore + fullAfter)
-
-        val targetText = allFieldText
+        val (aiTarget, extractedSnapshot) = captureAiTextTarget(ic, selectedTextAtTrigger)
+        val allFieldText = aiTarget.fullText
+        val targetText = aiTarget.textToProcess
+        val replaceWholeField = aiTarget.replaceWholeField
 
         if (targetText.isBlank()) {
             showTransientStatus(
@@ -656,16 +676,25 @@ class BayanInputMethodService :
             return
         }
 
-        val replaceWholeField = true
-        rememberAiUndoState(allFieldText, null, extractedSnapshot)
+        rememberAiUndoState(
+            allFieldText,
+            targetText.takeUnless { replaceWholeField },
+            extractedSnapshot,
+            aiTarget.selectionStartInText,
+            aiTarget.selectionEndInText
+        )
         retryCurrentAiOperation = { aiService.proofreadAndCorrect(targetText, aiConfig) }
 
         keyboardState.value = keyboardState.value.copy(
             isAiBusy = true,
             canUndoAi = false,
-            statusMessage = if (keyboardState.value.activeLanguage == KeyboardLanguage.ARABIC)
-                "جاري تصحيح النص الكامل بالذكاء الاصطناعي..."
-            else "Proofreading the full text with ${aiConfig.aiProvider.displayNameEn}...",
+            statusMessage = if (keyboardState.value.activeLanguage == KeyboardLanguage.ARABIC) {
+                if (replaceWholeField) "جاري تصحيح النص الكامل بالذكاء الاصطناعي..."
+                else "جاري تصحيح النص المحدد بالذكاء الاصطناعي..."
+            } else {
+                val scope = if (replaceWholeField) "full text" else "selected text"
+                "Proofreading the $scope with ${aiConfig.aiProvider.displayNameEn}..."
+            },
             isErrorStatus = false
         )
 
@@ -680,7 +709,11 @@ class BayanInputMethodService :
                         proofreadReview = ProofreadDiffReview(
                             originalText = targetText,
                             correctedText = corrected,
-                            replaceWholeField = replaceWholeField
+                            replaceWholeField = replaceWholeField,
+                            selectionStartInEditor = aiTarget.selectionStartInEditor,
+                            selectionEndInEditor = aiTarget.selectionEndInEditor,
+                            selectionStartInText = aiTarget.selectionStartInText,
+                            selectionEndInText = aiTarget.selectionEndInText
                         ),
                         panel = KeyboardPanel.PROOFREAD_DIFF
                     )
@@ -697,7 +730,17 @@ class BayanInputMethodService :
         val review = keyboardState.value.proofreadReview ?: return
         if (review.isApplied || review.canRedo) return
         stopGradualPaste()
-        replaceTextInEditor(review.correctedText, review.replaceWholeField)
+        val applied = replaceTextInEditor(
+            review.correctedText,
+            review.replaceWholeField,
+            review.selectionStartInEditor,
+            review.selectionEndInEditor,
+            review.originalText
+        )
+        if (!applied) {
+            showTransientStatus("تغير النص المحدد؛ أعد التصحيح أو الترجمة قبل التطبيق", isError = true)
+            return
+        }
         redoBackupFullText = buildAiResultSnapshot(review.correctedText) ?: getCurrentEditorText()
         keyboardState.value = keyboardState.value.copy(
             proofreadReview = review.copy(isApplied = true, canRedo = false),
@@ -725,7 +768,10 @@ class BayanInputMethodService :
             rawText = review.correctedText,
             cfg = activeCfg,
             replaceExistingTarget = true,
-            replaceWholeField = review.replaceWholeField
+            replaceWholeField = review.replaceWholeField,
+            selectionStartInEditor = review.selectionStartInEditor,
+            selectionEndInEditor = review.selectionEndInEditor,
+            expectedTargetText = review.originalText
         )
     }
 
@@ -1058,16 +1104,14 @@ class BayanInputMethodService :
 
     private fun handleAiTranslate() {
         val ic = currentInputConnection ?: return
+        val selectedTextAtTrigger = ic.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }
         ic.finishComposingText()
         composingWord.clear()
 
-        val extractedSnapshot = ic.getExtractedText(ExtractedTextRequest(), 0)
-        val extracted = extractedSnapshot?.text?.toString()
-        val fullBefore = ic.getTextBeforeCursor(100_000, 0)?.toString().orEmpty()
-        val fullAfter = ic.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
-        val allFieldText = extracted ?: (fullBefore + fullAfter)
-
-        val targetText = allFieldText
+        val (aiTarget, extractedSnapshot) = captureAiTextTarget(ic, selectedTextAtTrigger)
+        val allFieldText = aiTarget.fullText
+        val targetText = aiTarget.textToProcess
+        val replaceWholeField = aiTarget.replaceWholeField
 
         if (targetText.isBlank()) {
             showTransientStatus(
@@ -1078,15 +1122,24 @@ class BayanInputMethodService :
             return
         }
 
-        val replaceWholeField = true
-        rememberAiUndoState(allFieldText, null, extractedSnapshot)
+        rememberAiUndoState(
+            allFieldText,
+            targetText.takeUnless { replaceWholeField },
+            extractedSnapshot,
+            aiTarget.selectionStartInText,
+            aiTarget.selectionEndInText
+        )
         val targetLang = keyboardState.value.targetTranslateLang
         retryCurrentAiOperation = { aiService.translateText(targetText, targetLang, aiConfig) }
 
         keyboardState.value = keyboardState.value.copy(
             isAiBusy = true,
             canUndoAi = false,
-            statusMessage = "جاري الترجمة إلى ${targetLang.labelAr}...",
+            statusMessage = if (replaceWholeField) {
+                "جاري ترجمة النص إلى ${targetLang.labelAr}..."
+            } else {
+                "جاري ترجمة النص المحدد إلى ${targetLang.labelAr}..."
+            },
             isErrorStatus = false
         )
 
@@ -1103,7 +1156,11 @@ class BayanInputMethodService :
                             correctedText = translated,
                             replaceWholeField = replaceWholeField,
                             title = "نتيجة الترجمة • ${targetLang.labelAr}",
-                            targetLanguage = targetLang
+                            targetLanguage = targetLang,
+                            selectionStartInEditor = aiTarget.selectionStartInEditor,
+                            selectionEndInEditor = aiTarget.selectionEndInEditor,
+                            selectionStartInText = aiTarget.selectionStartInText,
+                            selectionEndInText = aiTarget.selectionEndInText
                         ),
                         panel = KeyboardPanel.PROOFREAD_DIFF
                     )
@@ -1167,7 +1224,9 @@ class BayanInputMethodService :
     private fun rememberAiUndoState(
         fullText: String,
         selectedText: String?,
-        extracted: ExtractedText?
+        extracted: ExtractedText?,
+        selectionStartInText: Int? = null,
+        selectionEndInText: Int? = null
     ) {
         undoBackupFullText = fullText
         redoBackupFullText = null
@@ -1178,8 +1237,8 @@ class BayanInputMethodService :
             return
         }
         val fallbackStart = fullText.indexOf(selectedText.orEmpty()).takeIf { it >= 0 } ?: 0
-        val start = extracted?.selectionStart?.takeIf { it >= 0 } ?: fallbackStart
-        val end = extracted?.selectionEnd?.takeIf { it >= 0 } ?: (start + selectedText.orEmpty().length)
+        val start = selectionStartInText ?: fallbackStart
+        val end = selectionEndInText ?: (start + selectedText.orEmpty().length)
         aiSourceSelectionStart = minOf(start, end).coerceIn(0, fullText.length)
         aiSourceSelectionEnd = maxOf(start, end).coerceIn(aiSourceSelectionStart, fullText.length)
     }
@@ -1192,9 +1251,29 @@ class BayanInputMethodService :
         return original.replaceRange(start, end, resultText)
     }
 
-    private fun replaceTextInEditor(newText: String, replaceWholeField: Boolean) {
-        val ic = currentInputConnection ?: return
+    private fun replaceTextInEditor(
+        newText: String,
+        replaceWholeField: Boolean,
+        selectionStartInEditor: Int? = null,
+        selectionEndInEditor: Int? = null,
+        expectedTargetText: String? = null
+    ): Boolean {
+        val ic = currentInputConnection ?: return false
         ic.beginBatchEdit()
+        if (!replaceWholeField) {
+            val start = selectionStartInEditor
+            val end = selectionEndInEditor
+            if (start == null || end == null || start < 0 || end < start) {
+                ic.endBatchEdit()
+                return false
+            }
+            ic.setSelection(start, end)
+            val selected = ic.getSelectedText(0)?.toString()
+            if (selected == null || (expectedTargetText != null && selected != expectedTargetText)) {
+                ic.endBatchEdit()
+                return false
+            }
+        }
         if (replaceWholeField) {
             val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
             val textLength = extracted?.text?.length
@@ -1209,15 +1288,22 @@ class BayanInputMethodService :
                 // Ask the editor to select all when no reliable absolute text window is available.
                 if (!ic.performContextMenuAction(android.R.id.selectAll)) {
                     ic.endBatchEdit()
-                    return
+                    return false
                 }
             }
         }
         ic.commitText(newText, 1)
         ic.endBatchEdit()
+        return true
     }
 
-    private fun clearTargetTextForReplacement(ic: InputConnection, replaceWholeField: Boolean) {
+    private fun clearTargetTextForReplacement(
+        ic: InputConnection,
+        replaceWholeField: Boolean,
+        selectionStartInEditor: Int? = null,
+        selectionEndInEditor: Int? = null,
+        expectedTargetText: String? = null
+    ): Boolean {
         ic.beginBatchEdit()
         if (replaceWholeField) {
             val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
@@ -1228,12 +1314,22 @@ class BayanInputMethodService :
                 ic.commitText("", 1)
             }
         } else {
-            val selected = ic.getSelectedText(0)
-            if (!selected.isNullOrEmpty()) {
-                ic.commitText("", 1)
+            val start = selectionStartInEditor
+            val end = selectionEndInEditor
+            if (start == null || end == null || start < 0 || end < start) {
+                ic.endBatchEdit()
+                return false
             }
+            ic.setSelection(start, end)
+            val selected = ic.getSelectedText(0)?.toString()
+            if (selected == null || (expectedTargetText != null && selected != expectedTargetText)) {
+                ic.endBatchEdit()
+                return false
+            }
+            ic.commitText("", 1)
         }
         ic.endBatchEdit()
+        return true
     }
 
     private fun handleGradualPaste(rawText: String) {
@@ -1265,7 +1361,10 @@ class BayanInputMethodService :
         rawText: String,
         cfg: GradualPasteConfig,
         replaceExistingTarget: Boolean,
-        replaceWholeField: Boolean
+        replaceWholeField: Boolean,
+        selectionStartInEditor: Int? = null,
+        selectionEndInEditor: Int? = null,
+        expectedTargetText: String? = null
     ) {
         if (rawText.isEmpty() && !replaceExistingTarget) return
         dismissRecentClipSuggestion()
@@ -1299,14 +1398,18 @@ class BayanInputMethodService :
                 if (rawText.isEmpty() && replaceExistingTarget) {
                     val activeIc = currentInputConnection
                     if (activeIc != null) {
-                        clearTargetTextForReplacement(activeIc, replaceWholeField)
+                        clearTargetTextForReplacement(
+                            activeIc, replaceWholeField, selectionStartInEditor, selectionEndInEditor, expectedTargetText
+                        )
                     }
                     completedNormally = true
                 } else {
                     completedNormally = GradualPasteEngine.stream(rawText, cfg) { chunk ->
                         val activeIc = currentInputConnection ?: return@stream false
                         if (!targetCleared) {
-                            clearTargetTextForReplacement(activeIc, replaceWholeField)
+                            if (!clearTargetTextForReplacement(
+                                    activeIc, replaceWholeField, selectionStartInEditor, selectionEndInEditor, expectedTargetText
+                                )) return@stream false
                             targetCleared = true
                         }
                         activeIc.commitText(chunk, 1)

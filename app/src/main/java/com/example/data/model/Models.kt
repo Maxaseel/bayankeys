@@ -864,7 +864,11 @@ data class ProofreadDiffReview(
     val title: String = "نتيجة التصحيح",
     val isApplied: Boolean = false,
     val canRedo: Boolean = false,
-    val targetLanguage: TargetTranslateLanguage? = null
+    val targetLanguage: TargetTranslateLanguage? = null,
+    val selectionStartInEditor: Int? = null,
+    val selectionEndInEditor: Int? = null,
+    val selectionStartInText: Int? = null,
+    val selectionEndInText: Int? = null
 )
 
 enum class PasswordServiceBrand(
