@@ -96,6 +96,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
@@ -181,11 +182,19 @@ fun ChatScreen(
         pendingAttachments = (pendingAttachments + added).distinctBy { it.uri }
     }
 
-    LaunchedEffect(messages.size, isBusy, messages.lastOrNull()?.text) {
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        val total = listState.layoutInfo.totalItemsCount
-        wasNearBottom = total == 0 || lastVisible >= total - 2
-        if (messages.isNotEmpty() && wasNearBottom) listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val total = layout.totalItemsCount
+            total == 0 || lastVisible >= total - 2
+        }.collect { nearBottom -> wasNearBottom = nearBottom }
+    }
+    LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
+        if (messages.isNotEmpty() && wasNearBottom) {
+            val lastIndex = listState.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
+        }
     }
 
     ModalNavigationDrawer(
@@ -697,8 +706,9 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean, onRegenerate:
                 }
                 Text("Bayan · AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            val thought = Regex("(?s)<think>(.*?)</think>").find(message.text)?.groupValues?.getOrNull(1)?.trim()
-            val body = Regex("(?s)<think>.*?</think>").replace(message.text, "").trim()
+            // Render reasoning while tokens arrive, even before the model closes <think>.
+            val thought = Regex("(?s)<think>(.*?)(?:</think>|$)").find(message.text)?.groupValues?.getOrNull(1)?.trim()
+            val body = Regex("(?s)<think>.*?(?:</think>|$)").replace(message.text, "").trim()
             if (!thought.isNullOrBlank()) {
                 Surface(onClick = { thoughtExpanded = !thoughtExpanded }, color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(11.dp)) {

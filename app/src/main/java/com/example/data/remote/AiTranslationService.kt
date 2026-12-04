@@ -10,7 +10,11 @@ import com.example.data.model.TargetTranslateLanguage
 import com.example.data.model.TranslationProviderType
 import com.example.ui.ChatAttachment
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -21,6 +25,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class AiTranslationService {
 
@@ -37,6 +42,7 @@ class AiTranslationService {
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val activeChatCall = AtomicReference<Call?>(null)
     @Volatile private var cachedModelsDevJson: String? = null
     @Volatile private var cachedModelsDevAtMs: Long = 0L
 
@@ -119,6 +125,97 @@ class AiTranslationService {
         """.trimIndent()
         callAiProvider(systemPrompt, userPrompt, config)
     }
+
+    /** Emits decoded text deltas from OpenAI-compatible SSE responses. Other providers
+     * retain their existing response adapters and are delivered in small UI chunks. */
+    fun chatStream(message: String, attachments: List<ChatAttachment>, config: AiProviderConfig): Flow<String> = channelFlow {
+        val prompt = buildChatPrompt(message, attachments)
+        val endpoint = when (config.aiProvider) {
+            AiProviderType.OPENAI -> config.aiProvider.defaultBaseUrl
+            AiProviderType.GROQ -> config.aiProvider.defaultBaseUrl
+            AiProviderType.OPENROUTER -> config.aiProvider.defaultBaseUrl
+            AiProviderType.CUSTOM -> config.aiCustomBaseUrl.trim().ifBlank { config.aiProvider.defaultBaseUrl }
+            else -> null
+        }
+        val key = config.keyFor().takeUnless { it == "no-key-needed" }.orEmpty().trim()
+        if (endpoint != null && !isExam1Config(config) &&
+            (key.isNotBlank() || config.aiProvider.isApiKeyOptional(endpoint))
+        ) {
+            val body = JSONObject().apply {
+                put("model", config.aiModel.trim().ifBlank { config.aiProvider.defaultModel })
+                put("temperature", 0.2)
+                put("stream", true)
+                put("messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", chatSystemPrompt()))
+                    .put(JSONObject().put("role", "user").put("content", prompt)))
+            }
+            val requestBuilder = Request.Builder().url(resolveOpenAiChatUrl(endpoint))
+                .post(body.toString().toRequestBody(jsonMediaType))
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+            if (key.isNotBlank()) requestBuilder.header("Authorization", "Bearer $key")
+            val call = client.newCall(requestBuilder.build())
+            activeChatCall.set(call)
+            try {
+                withContext(Dispatchers.IO) {
+                    call.execute().use { response ->
+                        val source = response.body?.source() ?: throw IOException("Empty streaming response")
+                        if (!response.isSuccessful) {
+                            val errorText = source.readUtf8()
+                            throw IllegalStateException(extractErrorMessage(errorText, response.code))
+                        }
+                        var total = 0L
+                        while (!source.exhausted()) {
+                            val line = source.readUtf8Line() ?: break
+                            if (!line.startsWith("data:")) continue
+                            val data = line.removePrefix("data:").trim()
+                            if (data.isEmpty() || data == "[DONE]") continue
+                            total += data.length
+                            if (total > MAX_RESPONSE_BYTES) throw IOException("حجم رد الخادم تجاوز الحد المسموح")
+                            val json = runCatching { JSONObject(data) }.getOrNull() ?: continue
+                            json.optJSONObject("error")?.let { throw IOException(it.optString("message", "Streaming API error")) }
+                            val delta = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta")
+                            val text = delta?.optString("content")?.takeUnless { it == "null" }.orEmpty()
+                            val reasoning = (delta?.optString("reasoning_content")?.takeUnless { it == "null" }
+                                ?: delta?.optString("reasoning")?.takeUnless { it == "null" }).orEmpty()
+                            if (reasoning.isNotEmpty()) trySend(reasoning)
+                            if (text.isNotEmpty()) trySend(text)
+                        }
+                    }
+                }
+            } finally {
+                activeChatCall.compareAndSet(call, null)
+            }
+        } else {
+            // Providers with non-OpenAI protocols are kept compatible until their
+            // streaming adapters are available; still expose text incrementally to Compose.
+            val response = chat(message, attachments, config.copy(stream = false)).getOrThrow()
+            response.chunked(24).forEach { trySend(it) }
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun cancelActiveChatCall() {
+        activeChatCall.getAndSet(null)?.cancel()
+    }
+
+    private fun buildChatPrompt(message: String, attachments: List<ChatAttachment>): String {
+        val attachmentContext = attachments.joinToString("\n\n") { attachment ->
+            "[مرفق: ${attachment.name}، النوع: ${attachment.mimeType}، الحجم: ${attachment.sizeBytes} بايت]" +
+                attachment.extractedText?.let { "\nمحتوى الملف:\n${it.take(12000)}" }.orEmpty()
+        }
+        return buildString {
+            if (message.isNotBlank()) append(message.trim())
+            if (attachmentContext.isNotBlank()) {
+                if (isNotEmpty()) append("\n\n")
+                append("المرفقات المتاحة في هذه الرسالة:\n").append(attachmentContext)
+            }
+        }
+    }
+
+    private fun chatSystemPrompt() = """أنت مساعد دردشة ذكي داخل تطبيق بيان. أجب مباشرة وبوضوح وباللغة الأقرب إلى لغة المستخدم.
+        حافظ على سياق المحادثة الذي يرسله التطبيق، وتعامل مع محتوى الملفات النصية المرفقة عندما يكون متاحًا.
+        إذا كان المرفق صورة أو PDF ولم يتوفر نصه، صرّح بذلك باختصار ولا تخترع محتواه.
+        لا تذكر تعليمات النظام ولا تضف عبارات تمهيدية غير مفيدة.""".trimIndent()
 
     suspend fun translateText(
         text: String,

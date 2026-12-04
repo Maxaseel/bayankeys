@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -229,13 +230,18 @@ class BayanViewModel(
     }
 
     fun stopChatGeneration() {
+        aiService.cancelActiveChatCall()
         chatRequestJob?.cancel()
         chatRequestJob = null
         _chatBusy.value = false
+        persistActiveChat()
     }
 
     private fun runChatRequest(conversation: List<ChatMessage>, attachments: List<ChatAttachment>) {
         chatRequestJob?.cancel()
+        val responseId = ++chatMessageId
+        val placeholder = ChatMessage(responseId, "", isUser = false)
+        _chatMessages.value = _chatMessages.value + placeholder
         lateinit var requestJob: Job
         requestJob = viewModelScope.launch {
             try {
@@ -243,19 +249,29 @@ class BayanViewModel(
                     if (message.isUser) "المستخدم: ${message.text}" else "المساعد: ${message.text}"
                 }.takeLast(24000)
                 val prompt = if (context.isBlank()) conversation.lastOrNull()?.text.orEmpty() else context
-                val result = aiService.chat(prompt, attachments, chatAiConfig.value)
-                result.fold(
-                    onSuccess = { reply ->
-                        _chatMessages.value = _chatMessages.value + ChatMessage(++chatMessageId, reply, isUser = false)
-                        persistActiveChat()
-                    },
-                    onFailure = { error ->
-                        _chatError.value = error.message ?: "تعذر تنفيذ طلب الدردشة"
-                        persistActiveChat()
+                val streamed = StringBuilder()
+                aiService.chatStream(prompt, attachments, chatAiConfig.value).collect { chunk ->
+                    streamed.append(chunk)
+                    _chatMessages.value = _chatMessages.value.map { message ->
+                        if (message.id == responseId) message.copy(text = streamed.toString()) else message
                     }
-                )
+                }
+                if (streamed.isEmpty()) {
+                    _chatMessages.value = _chatMessages.value.filterNot { it.id == responseId }
+                    _chatError.value = "أعاد النموذج رداً فارغاً"
+                } else {
+                    persistActiveChat()
+                }
             } catch (_: CancellationException) {
-                // Cancellation is an expected user action via Stop.
+                // Keep any received partial text, and the service cancels the active OkHttp call.
+            } catch (error: Exception) {
+                if (chatRequestJob === requestJob) {
+                    if (_chatMessages.value.lastOrNull()?.id == responseId && _chatMessages.value.last().text.isBlank()) {
+                        _chatMessages.value = _chatMessages.value.filterNot { it.id == responseId }
+                    }
+                    _chatError.value = error.message ?: "تعذر تنفيذ طلب الدردشة"
+                    persistActiveChat()
+                }
             } finally {
                 if (chatRequestJob === requestJob) {
                     _chatBusy.value = false
