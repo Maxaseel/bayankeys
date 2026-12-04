@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -101,6 +103,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -124,6 +127,7 @@ import java.util.Locale
 import com.example.ui.ChatAttachmentTextExtractor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -168,6 +172,21 @@ fun ChatScreen(
     var showDrawerOptions by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var wasNearBottom by remember { mutableStateOf(true) }
+    suspend fun animateToLatestMessage() {
+        val lastIndex = listState.layoutInfo.totalItemsCount - 1
+        if (lastIndex < 0) return
+        listState.animateScrollToItem(lastIndex)
+        val layout = listState.layoutInfo
+        val lastItem = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
+        val remaining = lastItem?.let { (it.offset + it.size - layout.viewportEndOffset).coerceAtLeast(0) } ?: 0
+        if (remaining > 0) listState.animateScrollBy(remaining.toFloat())
+    }
+    val scrollToLatestMessage: () -> Unit = {
+        scope.launch {
+            delay(220)
+            animateToLatestMessage()
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         scope.launch {
             val added = withContext(Dispatchers.IO) {
@@ -203,15 +222,14 @@ fun ChatScreen(
     LaunchedEffect(listState) {
         snapshotFlow {
             val layout = listState.layoutInfo
-            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
             val total = layout.totalItemsCount
-            total == 0 || lastVisible >= total - 2
+            val lastItem = layout.visibleItemsInfo.lastOrNull { it.index == total - 1 }
+            total == 0 || (lastItem != null && lastItem.offset + lastItem.size <= layout.viewportEndOffset + 96)
         }.collect { nearBottom -> wasNearBottom = nearBottom }
     }
     LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
         if (messages.isNotEmpty() && wasNearBottom) {
-            val lastIndex = listState.layoutInfo.totalItemsCount - 1
-            if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
+            animateToLatestMessage()
         }
     }
 
@@ -345,54 +363,69 @@ fun ChatScreen(
                     onDismiss = { showModelDialog = false }
                 )
             }
-            LazyColumn(
-                state = listState,
-                modifier = androidx.compose.ui.Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp)
-            ) {
-                if (messages.isEmpty()) {
-                    item {
-                        Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = androidx.compose.ui.Modifier.size(64.dp)) {
-                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(30.dp)) }
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(pick(isAr, "مرحباً، كيف أساعدك؟", "Hello, how can I help?"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                                Text(pick(isAr, "اسأل، اكتب، أو أرفق ملفاً لنبدأ معاً.", "Ask, create, or attach a file to get started."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                            }
-                            val suggestions = if (isAr) listOf("لخّص لي فكرة معقدة", "اكتب رسالة احترافية", "اقترح أفكاراً جديدة", "اشرح هذا الكود") else listOf("Explain a complex idea", "Write a polished email", "Help me brainstorm", "Explain this code")
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
-                                suggestions.chunked(2).forEach { row ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
-                                        row.forEach { suggestion ->
-                                            Surface(onClick = { onSend(suggestion, emptyList()) }, color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = androidx.compose.ui.Modifier.weight(1f)) {
-                                                Text(suggestion, modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 13.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            Box(modifier = androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp)
+                ) {
+                    if (messages.isEmpty()) {
+                        item {
+                            Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = androidx.compose.ui.Modifier.size(64.dp)) {
+                                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(30.dp)) }
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(pick(isAr, "مرحباً، كيف أساعدك؟", "Hello, how can I help?"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                                    Text(pick(isAr, "اسأل، اكتب، أو أرفق ملفاً لنبدأ معاً.", "Ask, create, or attach a file to get started."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                                }
+                                val suggestions = if (isAr) listOf("لخّص لي فكرة معقدة", "اكتب رسالة احترافية", "اقترح أفكاراً جديدة", "اشرح هذا الكود") else listOf("Explain a complex idea", "Write a polished email", "Help me brainstorm", "Explain this code")
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+                                    suggestions.chunked(2).forEach { row ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+                                            row.forEach { suggestion ->
+                                                Surface(onClick = { onSend(suggestion, emptyList()) }, color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = androidx.compose.ui.Modifier.weight(1f)) {
+                                                    Text(suggestion, modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 13.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                                }
                                             }
+                                            if (row.size == 1) Spacer(androidx.compose.ui.Modifier.weight(1f))
                                         }
-                                        if (row.size == 1) Spacer(androidx.compose.ui.Modifier.weight(1f))
                                     }
                                 }
                             }
                         }
                     }
-                }
-                items(messages, key = { it.id }) { message -> ChatMessageBubble(
-                    message = message, isAr = isAr, onRegenerate = onRegenerate,
-                    onEdit = { draft = message.text }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id,
-                    onContinue = onContinueResponse, canContinue = !isBusy
-                ) }
-                if (isBusy) item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = androidx.compose.ui.Modifier.padding(vertical = 8.dp)) {
-                        Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
-                        Text(pick(isAr, "يكتب الآن…", "Thinking…"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        LinearProgressIndicator(modifier = androidx.compose.ui.Modifier.weight(1f))
+                    items(messages, key = { it.id }) { message -> ChatMessageBubble(
+                        message = message, isAr = isAr, onRegenerate = onRegenerate,
+                        onEdit = { draft = message.text }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id,
+                        onContinue = onContinueResponse, canContinue = !isBusy
+                    ) }
+                    if (isBusy) item {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = androidx.compose.ui.Modifier.padding(vertical = 8.dp)) {
+                            Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
+                            Text(pick(isAr, "يكتب الآن…", "Thinking…"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                            LinearProgressIndicator(modifier = androidx.compose.ui.Modifier.weight(1f))
+                        }
+                    }
+                    if (!errorMessage.isNullOrBlank()) item {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = androidx.compose.ui.Modifier.padding(8.dp)) {
+                            Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
+                            Text(errorMessage, color = MaterialTheme.colorScheme.error, modifier = androidx.compose.ui.Modifier.padding(start = 6.dp))
+                        }
                     }
                 }
-                if (!errorMessage.isNullOrBlank()) item {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = androidx.compose.ui.Modifier.padding(8.dp)) {
-                        Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
-                        Text(errorMessage, color = MaterialTheme.colorScheme.error, modifier = androidx.compose.ui.Modifier.padding(start = 6.dp))
+                AnimatedVisibility(
+                    visible = !wasNearBottom && listState.layoutInfo.totalItemsCount > 0,
+                    modifier = androidx.compose.ui.Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                ) {
+                    Surface(
+                        onClick = { scrollToLatestMessage() },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        tonalElevation = 4.dp
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = pick(isAr, "الانتقال إلى أحدث رسالة", "Scroll to latest message"), tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = androidx.compose.ui.Modifier.padding(7.dp).size(25.dp))
                     }
                 }
             }
@@ -410,7 +443,10 @@ fun ChatScreen(
                 Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) {
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it },
-                        modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 140.dp),
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 140.dp)
+                            .onFocusChanged { focus ->
+                                if (focus.isFocused) scrollToLatestMessage()
+                            },
                         placeholder = { Text(pick(isAr, "اكتب رسالتك…", "Message Bayan…")) },
                         maxLines = 6, enabled = !isBusy,
                         shape = RoundedCornerShape(18.dp)
@@ -843,7 +879,13 @@ private fun ChatMessageBubble(
                             Text(if (thoughtExpanded) "−" else "+", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         AnimatedVisibility(visible = thoughtExpanded) {
-                            Text(thought, modifier = androidx.compose.ui.Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                                Text(thought, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = { copyText(thought) }, modifier = androidx.compose.ui.Modifier.align(Alignment.End)) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = androidx.compose.ui.Modifier.size(15.dp))
+                                    Text(pick(isAr, "نسخ التفكير", "Copy reasoning"), modifier = androidx.compose.ui.Modifier.padding(start = 4.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -851,7 +893,7 @@ private fun ChatMessageBubble(
             MarkdownContent(body, isAr, copyText)
             message.attachments.forEach { AttachmentRow(it, isAr) }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { copyText(message.text) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الرد", "Copy response"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
+                IconButton(onClick = { copyText(body.trim()) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الرد", "Copy response"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
                 if (message.responseIncomplete && isLastAssistant) {
                     TextButton(onClick = onContinue, enabled = canContinue) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = androidx.compose.ui.Modifier.size(17.dp))
@@ -861,7 +903,7 @@ private fun ChatMessageBubble(
                 if (isLastAssistant) IconButton(onClick = onRegenerate, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Refresh, pick(isAr, "إعادة التوليد", "Regenerate"), modifier = androidx.compose.ui.Modifier.size(19.dp)) }
                 IconButton(onClick = onEdit, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Edit, pick(isAr, "تعديل النص", "Edit text"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
                 IconButton(onClick = {
-                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, message.text) }
+                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, body.trim()) }
                     context.startActivity(android.content.Intent.createChooser(intent, pick(isAr, "مشاركة الرد", "Share response")))
                 }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Share, pick(isAr, "مشاركة", "Share"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
             }
@@ -918,9 +960,17 @@ private fun MarkdownLines(text: String, isAr: Boolean) {
                     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(10.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                         Column(modifier = androidx.compose.ui.Modifier.padding(6.dp)) {
                             rows.forEachIndexed { rowIndex, cells ->
-                                Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+                                Row {
                                     cells.forEach { cell ->
-                                        Text(inlineMarkdown(cell), modifier = androidx.compose.ui.Modifier.weight(1f).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant).padding(horizontal = 7.dp, vertical = 6.dp), style = if (rowIndex == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodySmall, fontWeight = if (rowIndex == 0) FontWeight.Bold else FontWeight.Normal)
+                                        Text(
+                                            inlineMarkdown(cell),
+                                            modifier = androidx.compose.ui.Modifier.width(144.dp)
+                                                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                            style = if (rowIndex == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (rowIndex == 0) FontWeight.Bold else FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
                                 }
                             }

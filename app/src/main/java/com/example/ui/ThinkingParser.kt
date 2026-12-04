@@ -27,13 +27,13 @@ object ThinkingParser {
                 val contentStart = openTag.range.last + 1
                 return ParsedAssistantText(
                     thinking = text.substring(contentStart).trim(),
-                    answer = text.substring(0, openTag.range.first).trim(),
+                    answer = normalizeAnswerSpacing(text.substring(0, openTag.range.first)),
                     isThinking = true
                 )
             }
             val contentStart = openTag.range.last + 1
             val thought = text.substring(contentStart, closeIndex).trim()
-            val after = text.substring(closeIndex + "</think>".length).trim()
+            val after = normalizeAnswerSpacing(text.substring(closeIndex + "</think>".length))
             return ParsedAssistantText(thought, joinAnswer(text.substring(0, openTag.range.first), after), false)
         }
 
@@ -59,9 +59,9 @@ object ThinkingParser {
             val end = boundary.first
             var thought = text.substring(contentStart, end).trim().trimEnd(')', ']', '}', '*').trimEnd()
             val answer = when (boundary.second) {
-                "final" -> text.substring(finalStart!!.range.last + 1).trim()
-                "blank" -> text.substring(blankBoundary!!.range.last + 1).trim()
-                else -> text.substring(end + 1).trim()
+                "final" -> normalizeAnswerSpacing(text.substring(finalStart!!.range.last + 1))
+                "blank" -> normalizeAnswerSpacing(text.substring(blankBoundary!!.range.last + 1))
+                else -> normalizeAnswerSpacing(text.substring(end + 1))
             }
             // Remove any separator punctuation left by providers that concatenate `)*Answer`.
             thought = thought.trimEnd(')', ']', '}', '*').trimEnd()
@@ -75,9 +75,9 @@ object ThinkingParser {
         }
         val tagStart = text.lastIndexOf('<')
         if (tagStart >= 0 && xmlOpenPrefix.startsWith(text.substring(tagStart), ignoreCase = true)) {
-            return ParsedAssistantText(answer = text.substring(0, tagStart).trim(), isThinking = true)
+            return ParsedAssistantText(answer = normalizeAnswerSpacing(text.substring(0, tagStart)), isThinking = true)
         }
-        return ParsedAssistantText(answer = text.trim())
+        return ParsedAssistantText(answer = normalizeAnswerSpacing(text))
     }
 
     private fun isPartialHeader(prefix: String): Boolean {
@@ -90,5 +90,12 @@ object ThinkingParser {
     }
 
     private fun joinAnswer(before: String, after: String): String =
-        listOf(before.trim(), after.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
+        normalizeAnswerSpacing(listOf(before.trim(), after.trim()).filter { it.isNotEmpty() }.joinToString("\n\n"))
+
+    /** Keeps a Markdown table header at the start of its own line, including after </think>. */
+    private fun normalizeAnswerSpacing(value: String): String {
+        val cleaned = value.replace("\r\n", "\n").replace('\r', '\n').trim()
+        val tableHeaderAtLineStart = Regex("""(?m)(?<!^)(?<!\n)(?=\|[^\n]*\n\s*\|?\s*:?-{3,})""")
+        return tableHeaderAtLineStart.replace(cleaned, "\n")
+    }
 }
