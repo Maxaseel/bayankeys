@@ -34,6 +34,8 @@ import com.example.data.model.ThemeMode
 import com.example.data.model.ToolbarVisibilityConfig
 import com.example.data.model.TranslationProviderType
 import com.example.data.remote.AiTranslationService
+import com.example.data.remote.CHAT_STREAM_LENGTH_LIMIT_MARKER
+import com.example.data.remote.CHAT_STREAM_INTERRUPTED_MARKER
 import com.example.data.repository.BayanRepository
 import com.example.data.repository.SuggestionCandidate
 import com.example.ime.BayanInputMethodService
@@ -229,7 +231,28 @@ class BayanViewModel(
         runChatRequest(conversation, conversation.lastOrNull()?.attachments.orEmpty())
     }
 
+    fun continueChatResponse() {
+        if (_chatBusy.value) return
+        val conversation = _chatMessages.value
+        val partial = conversation.lastOrNull() ?: return
+        if (partial.isUser || !partial.responseIncomplete || partial.text.isBlank()) return
+        val lastUser = conversation.take(conversation.lastIndex).lastOrNull { it.isUser } ?: return
+        _chatError.value = null
+        _chatBusy.value = true
+        runChatRequest(conversation, lastUser.attachments, continuationFrom = partial.text, continuationSourceId = partial.id)
+    }
+
     fun stopChatGeneration() {
+        val last = _chatMessages.value.lastOrNull()
+        if (last != null && !last.isUser) {
+            if (last.text.isBlank()) {
+                _chatMessages.value = _chatMessages.value.filterNot { it.id == last.id }
+            } else {
+                _chatMessages.value = _chatMessages.value.map {
+                    if (it.id == last.id) it.copy(responseIncomplete = true) else it
+                }
+            }
+        }
         aiService.cancelActiveChatCall()
         chatRequestJob?.cancel()
         chatRequestJob = null
@@ -237,20 +260,27 @@ class BayanViewModel(
         persistActiveChat()
     }
 
-    private fun runChatRequest(conversation: List<ChatMessage>, attachments: List<ChatAttachment>) {
+    private fun runChatRequest(
+        conversation: List<ChatMessage>,
+        attachments: List<ChatAttachment>,
+        continuationFrom: String? = null,
+        continuationSourceId: Long? = null
+    ) {
         chatRequestJob?.cancel()
         val responseId = ++chatMessageId
         val placeholder = ChatMessage(responseId, "", isUser = false)
         _chatMessages.value = _chatMessages.value + placeholder
         lateinit var requestJob: Job
         requestJob = viewModelScope.launch {
+            var reachedGenerationLimit = false
+            var streamEndedUnexpectedly = false
             try {
                 val currentUserText = conversation.lastOrNull { it.isUser }?.text.orEmpty()
                 val contextMessages = if (attachments.isNotEmpty()) emptyList() else conversation.takeLast(8)
                 val contextParts = ArrayDeque<String>()
                 var contextLength = 0
                 for (message in contextMessages.asReversed()) {
-                    val safeText = if (message.isUser) message.text else com.example.ui.ThinkingParser.parse(message.text).answer
+                    val safeText = if (message.isUser) message.text else ThinkingParser.parse(message.text).answer
                     if (safeText.isBlank()) continue
                     val formatted = if (message.isUser) "المستخدم: $safeText" else "المساعد: $safeText"
                     if (contextLength + formatted.length > 24000) {
@@ -261,30 +291,65 @@ class BayanViewModel(
                     contextLength += formatted.length + 2
                 }
                 val context = contextParts.joinToString("\n\n")
-                // File/image requests receive only the current user instruction; prior turns
-                // from this chat cannot contaminate document or image analysis.
-                val prompt = if (attachments.isNotEmpty()) currentUserText else context.ifBlank { currentUserText }
+                // Requests with attachments exclude unrelated previous turns; their current file text
+                // is appended in AiTranslationService. Continuations include only the prior answer tail.
+                val basePrompt = if (attachments.isNotEmpty()) currentUserText else context.ifBlank { currentUserText }
+                val prompt = if (continuationFrom.isNullOrBlank()) basePrompt else buildString {
+                    append(basePrompt)
+                    append("\n\nتعليمات المتابعة: أكمل ردك السابق من حيث توقف دون تكرار ما سبق، وحافظ على صلته بطلب المستخدم والملف المرفق إن وجد.")
+                    append("\nالجزء الأخير من الرد السابق:\n")
+                    append(continuationFrom.takeLast(8_000))
+                }
                 val streamed = StringBuilder()
                 aiService.chatStream(prompt, attachments, chatAiConfig.value).collect { chunk ->
-                    streamed.append(chunk)
-                    _chatMessages.value = _chatMessages.value.map { message ->
-                        if (message.id == responseId) message.copy(text = streamed.toString()) else message
+                    if (chunk == CHAT_STREAM_LENGTH_LIMIT_MARKER) {
+                        reachedGenerationLimit = true
+                    } else if (chunk == CHAT_STREAM_INTERRUPTED_MARKER) {
+                        streamEndedUnexpectedly = true
+                    } else {
+                        streamed.append(chunk)
+                        _chatMessages.value = _chatMessages.value.map { message ->
+                            if (message.id == responseId) message.copy(text = streamed.toString()) else message
+                        }
                     }
                 }
                 if (streamed.isEmpty()) {
                     _chatMessages.value = _chatMessages.value.filterNot { it.id == responseId }
-                    _chatError.value = "أعاد النموذج رداً فارغاً"
+                    _chatError.value = if (reachedGenerationLimit) "انتهى حد التوليد قبل وصول نص؛ جرّب تقليل التفكير أو تغيير النموذج." else "أعاد النموذج رداً فارغاً"
                 } else {
+                    _chatMessages.value = _chatMessages.value.map { message ->
+                        when (message.id) {
+                            responseId -> message.copy(responseIncomplete = reachedGenerationLimit || streamEndedUnexpectedly)
+                            continuationSourceId -> message.copy(responseIncomplete = false)
+                            else -> message
+                        }
+                    }
+                    _chatError.value = when {
+                        reachedGenerationLimit -> "وصل الرد إلى حد التوليد الأقصى؛ يمكنك متابعة الإجابة."
+                        streamEndedUnexpectedly -> "انتهى البث دون إشارة اكتمال؛ يمكنك متابعة الرد."
+                        else -> null
+                    }
                     persistActiveChat()
                 }
             } catch (_: CancellationException) {
-                // Keep any received partial text, and the service cancels the active OkHttp call.
+                // Explicit stop already marks the received partial reply as resumable.
             } catch (error: Exception) {
                 if (chatRequestJob === requestJob) {
-                    if (_chatMessages.value.lastOrNull()?.id == responseId && _chatMessages.value.last().text.isBlank()) {
+                    val partial = _chatMessages.value.firstOrNull { it.id == responseId }
+                    if (partial == null || partial.text.isBlank()) {
                         _chatMessages.value = _chatMessages.value.filterNot { it.id == responseId }
+                    } else {
+                        _chatMessages.value = _chatMessages.value.map { message ->
+                            when (message.id) {
+                                responseId -> message.copy(responseIncomplete = true)
+                                continuationSourceId -> message.copy(responseIncomplete = false)
+                                else -> message
+                            }
+                        }
                     }
-                    _chatError.value = error.message ?: "تعذر تنفيذ طلب الدردشة"
+                    _chatError.value = if (partial?.text?.isNotBlank() == true) {
+                        "انقطع الاتصال قبل اكتمال الرد؛ يمكنك الضغط على «متابعة الرد». ${error.message.orEmpty()}"
+                    } else error.message ?: "تعذر تنفيذ طلب الدردشة"
                     persistActiveChat()
                 }
             } finally {

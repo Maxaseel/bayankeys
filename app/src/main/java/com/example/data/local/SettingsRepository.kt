@@ -565,6 +565,7 @@ class SettingsRepository(private val context: Context) {
                             put("text", message.text)
                             put("user", message.isUser)
                             put("error", message.isError)
+                            put("responseIncomplete", message.responseIncomplete)
                             put("attachments", JSONArray().apply {
                                 message.attachments.forEach { attachment ->
                                     put(JSONObject().apply {
@@ -605,7 +606,14 @@ class SettingsRepository(private val context: Context) {
                                 ))
                             }
                         }
-                        add(ChatMessage(message.optLong("id"), message.optString("text"), message.optBoolean("user"), attachments, message.optBoolean("error")))
+                        add(ChatMessage(
+                            id = message.optLong("id"),
+                            text = message.optString("text"),
+                            isUser = message.optBoolean("user"),
+                            attachments = attachments,
+                            isError = message.optBoolean("error"),
+                            responseIncomplete = message.optBoolean("responseIncomplete")
+                        ))
                     }
                 }
                 add(ChatSession(item.optLong("id"), item.optString("title", "محادثة"), messages, item.optBoolean("pinned"), item.optLong("updatedAt")))

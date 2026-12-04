@@ -8,7 +8,8 @@ data class ChatMessage(
     val text: String,
     val isUser: Boolean,
     val attachments: List<ChatAttachment> = emptyList(),
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val responseIncomplete: Boolean = false
 )
 
 data class ChatAttachment(

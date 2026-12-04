@@ -121,8 +121,10 @@ import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
 import java.util.Locale
-import java.io.InputStreamReader
+import com.example.ui.ChatAttachmentTextExtractor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
@@ -148,6 +150,7 @@ fun ChatScreen(
     onSend: (String, List<ChatAttachment>) -> Unit,
     onStopGeneration: () -> Unit,
     onRegenerate: () -> Unit,
+    onContinueResponse: () -> Unit,
     onClear: () -> Unit,
     onStartNewChat: (Boolean) -> Unit,
     onOpenSession: (ChatSession) -> Unit,
@@ -166,26 +169,35 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var wasNearBottom by remember { mutableStateOf(true) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        val added = uris.mapNotNull { uri ->
-            runCatching {
-                val resolver = context.contentResolver
-                val mime = resolver.getType(uri) ?: "application/octet-stream"
-                val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
-                } ?: uri.lastPathSegment ?: "attachment"
-                val size = resolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
-                    if (cursor.moveToFirst() && index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else 0L
-                } ?: 0L
-                val extension = name.substringAfterLast('.', "").lowercase(Locale.US)
-                val extracted = if (mime.startsWith("text/") || extension in setOf("txt", "md", "csv", "json", "xml", "kt", "java")) {
-                    resolver.openInputStream(uri)?.use(::readUtf8AttachmentWithLimit)
-                } else null
-                ChatAttachment(uri, name, mime, size, extracted)
-            }.getOrNull()
+        scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        val resolver = context.contentResolver
+                        val mime = resolver.getType(uri) ?: "application/octet-stream"
+                        val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
+                            val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
+                        } ?: uri.lastPathSegment ?: "attachment"
+                        val size = resolver.query(uri, null, null, null, null)?.use { cursor ->
+                            val index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                            if (cursor.moveToFirst() && index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else 0L
+                        } ?: 0L
+                        val extension = name.substringAfterLast('.', "").lowercase(Locale.US)
+                        val isPdf = mime.equals("application/pdf", ignoreCase = true) || extension == "pdf"
+                        val isText = mime.startsWith("text/") || extension in setOf("txt", "md", "csv", "json", "xml", "kt", "java")
+                        val extracted = when {
+                            isPdf -> ChatAttachmentTextExtractor.extractPdf(context, uri, size)
+                            isText -> resolver.openInputStream(uri)?.use(ChatAttachmentTextExtractor::readUtf8)
+                                ?: "[تنبيه: تعذرت قراءة محتوى الملف النصي.]"
+                            else -> null
+                        }
+                        ChatAttachment(uri, name, mime, size, extracted)
+                    }.getOrNull()
+                }
+            }
+            pendingAttachments = (pendingAttachments + added).distinctBy { it.uri }
         }
-        pendingAttachments = (pendingAttachments + added).distinctBy { it.uri }
     }
 
     LaunchedEffect(listState) {
@@ -367,7 +379,8 @@ fun ChatScreen(
                 }
                 items(messages, key = { it.id }) { message -> ChatMessageBubble(
                     message = message, isAr = isAr, onRegenerate = onRegenerate,
-                    onEdit = { draft = message.text }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id
+                    onEdit = { draft = message.text }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id,
+                    onContinue = onContinueResponse, canContinue = !isBusy
                 ) }
                 if (isBusy) item {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = androidx.compose.ui.Modifier.padding(vertical = 8.dp)) {
@@ -770,28 +783,16 @@ private fun HistorySessionItem(
     }
 }
 
-private const val MAX_ATTACHMENT_TEXT_CHARS = 12_000
-
-private fun readUtf8AttachmentWithLimit(input: java.io.InputStream): String {
-    val reader = InputStreamReader(input, Charsets.UTF_8).buffered()
-    val content = StringBuilder(MAX_ATTACHMENT_TEXT_CHARS + 1)
-    val buffer = CharArray(2048)
-    while (content.length <= MAX_ATTACHMENT_TEXT_CHARS) {
-        val length = minOf(buffer.size, MAX_ATTACHMENT_TEXT_CHARS + 1 - content.length)
-        val count = reader.read(buffer, 0, length)
-        if (count < 0) break
-        if (count > 0) content.append(buffer, 0, count)
-    }
-    val truncated = content.length > MAX_ATTACHMENT_TEXT_CHARS
-    if (truncated) content.setLength(MAX_ATTACHMENT_TEXT_CHARS)
-    return buildString {
-        append(content)
-        if (truncated) append("\n\n[تنبيه: تجاوز الملف الحد الأقصى البالغ $MAX_ATTACHMENT_TEXT_CHARS حرفاً؛ أُرفق الجزء الأول فقط.]")
-    }
-}
-
 @Composable
-private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean, onRegenerate: () -> Unit, onEdit: () -> Unit, isLastAssistant: Boolean) {
+private fun ChatMessageBubble(
+    message: ChatMessage,
+    isAr: Boolean,
+    onRegenerate: () -> Unit,
+    onEdit: () -> Unit,
+    isLastAssistant: Boolean,
+    onContinue: () -> Unit,
+    canContinue: Boolean
+) {
     var thoughtExpanded by remember(message.id) { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -835,6 +836,12 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean, onRegenerate:
             message.attachments.forEach { AttachmentRow(it, isAr) }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { copyText(message.text) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الرد", "Copy response"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
+                if (message.responseIncomplete && isLastAssistant) {
+                    TextButton(onClick = onContinue, enabled = canContinue) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = androidx.compose.ui.Modifier.size(17.dp))
+                        Text(pick(isAr, "متابعة الرد", "Continue response"), modifier = androidx.compose.ui.Modifier.padding(start = 5.dp))
+                    }
+                }
                 if (isLastAssistant) IconButton(onClick = onRegenerate, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Refresh, pick(isAr, "إعادة التوليد", "Regenerate"), modifier = androidx.compose.ui.Modifier.size(19.dp)) }
                 IconButton(onClick = onEdit, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Edit, pick(isAr, "تعديل النص", "Edit text"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
                 IconButton(onClick = {
@@ -964,8 +971,8 @@ private fun AttachmentChip(attachment: ChatAttachment, isAr: Boolean, onRemove: 
                 Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = androidx.compose.ui.Modifier.widthIn(max = 130.dp).padding(horizontal = 6.dp))
                 IconButton(onClick = onRemove, modifier = androidx.compose.ui.Modifier.size(25.dp)) { Icon(Icons.Rounded.Close, "Remove", modifier = androidx.compose.ui.Modifier.size(15.dp)) }
             }
-            if (attachment.extractedText?.contains("[تنبيه:") == true) {
-                Text(pick(isAr, "اقتُطع النص عند 12,000 حرف", "Text capped at 12,000 characters"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            attachmentExtractionNotice(attachment, isAr)?.let { notice ->
+                Text(notice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -980,9 +987,27 @@ private fun AttachmentRow(attachment: ChatAttachment, isAr: Boolean) {
     if (bitmap != null) Image(bitmap, contentDescription = attachment.name, modifier = androidx.compose.ui.Modifier.size(130.dp), contentScale = ContentScale.Crop)
     else Column {
         Text("${attachment.name} · ${formatBytes(attachment.sizeBytes)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (attachment.extractedText?.contains("[تنبيه:") == true) {
-            Text(pick(isAr, "اقتُطع النص عند 12,000 حرف", "Text capped at 12,000 characters"), fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+        attachmentExtractionNotice(attachment, isAr)?.let { notice ->
+            Text(notice, fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
         }
+    }
+}
+
+private fun attachmentExtractionNotice(attachment: ChatAttachment, isAr: Boolean): String? {
+    val extracted = attachment.extractedText.orEmpty()
+    if ("[تنبيه:" !in extracted) return null
+    val isPdf = attachment.mimeType.equals("application/pdf", ignoreCase = true) || attachment.name.endsWith(".pdf", ignoreCase = true)
+    return when {
+        isPdf && ("لم يُعثر على نص قابل للاستخراج" in extracted || "تعذر استخراج نص PDF" in extracted) ->
+            pick(isAr, "لم يُستخرج نص PDF؛ قد يكون ممسوحاً ضوئياً", "No selectable PDF text; it may be scanned")
+        isPdf && "حجم PDF يتجاوز" in extracted ->
+            pick(isAr, "تجاوز PDF حد الحجم (20MB)", "PDF exceeds the 20MB size limit")
+        isPdf && "تعذر" in extracted ->
+            pick(isAr, "تعذر استخراج نص PDF", "Could not extract PDF text")
+        isPdf -> pick(isAr, "اقتصر استخراج PDF على حد الصفحات/الأحرف", "PDF extraction reached its page/character cap")
+        "تجاوز الملف الحد الأقصى" in extracted ->
+            pick(isAr, "اقتُطع النص عند 12,000 حرف", "Text capped at 12,000 characters")
+        else -> pick(isAr, "تعذرت قراءة محتوى الملف النصي", "Could not read text file contents")
     }
 }
 
