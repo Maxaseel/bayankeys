@@ -8,6 +8,11 @@ import com.example.data.local.SettingsRepository
 import com.example.data.model.BotIconOption
 import com.example.data.model.BotKnowledgeSource
 import com.example.data.model.BuiltinBotAction
+import com.example.data.model.AiProviderType
+import com.example.data.model.AiModelPricing
+import com.example.data.model.AiModelCapabilities
+import com.example.data.remote.parseModelsDevCapabilities
+import com.example.data.remote.parseModelsDevPricing
 import com.example.data.model.GradualPasteConfig
 import com.example.data.model.GradualPasteMode
 import com.example.data.model.KeyButtonShape
@@ -169,6 +174,63 @@ class ExampleRobolectricTest {
         assertEquals(false, updated.showProofread)
         assertEquals(2, updated.order.indexOf(ToolbarAction.PROOFREAD))
         assertTrue(updated.order.contains(ToolbarAction.PASSWORDS))
+    }
+
+    @Test
+    fun `chat provider and model stay independent from keyboard provider and model`() = runBlocking {
+        val settings = SettingsRepository(context)
+        settings.selectAiProvider(AiProviderType.OPENAI)
+        settings.updateAiCredentials(AiProviderType.OPENAI, "keyboard-key", "gpt-4o-mini")
+
+        settings.selectChatAiProvider(AiProviderType.GEMINI)
+        settings.updateChatAiCredentials(AiProviderType.GEMINI, "chat-gemini-key", "gemini-2.5-pro")
+        settings.selectChatAiProvider(AiProviderType.OPENAI)
+        settings.selectChatAiModel(AiProviderType.OPENAI, "gpt-4.1-mini")
+        settings.selectChatAiProvider(AiProviderType.GEMINI)
+
+        val keyboardConfig = settings.aiConfigFlow.first()
+        val chatConfig = settings.chatAiConfigFlow.first()
+        assertEquals(AiProviderType.OPENAI, keyboardConfig.aiProvider)
+        assertEquals("gpt-4o-mini", keyboardConfig.aiModel)
+        assertEquals(AiProviderType.GEMINI, chatConfig.aiProvider)
+        assertEquals("gemini-2.5-pro", chatConfig.aiModel)
+        assertEquals("chat-gemini-key", chatConfig.aiApiKey)
+        assertNotEquals(keyboardConfig.aiProvider, chatConfig.aiProvider)
+    }
+
+    @Test
+    fun `custom chat endpoint and key remain pinned when keyboard provider changes`() = runBlocking {
+        val settings = SettingsRepository(context)
+        settings.activateCustomProvider(17L, "Custom chat", "https://chat.example/v1", "chat-secret", "custom-chat-v1")
+        settings.selectChatAiProvider(AiProviderType.CUSTOM)
+        settings.selectAiProvider(AiProviderType.OPENAI)
+        settings.updateAiCredentials(AiProviderType.OPENAI, "keyboard-secret", "gpt-4o-mini")
+
+        val chatConfig = settings.chatAiConfigFlow.first()
+        assertEquals(AiProviderType.CUSTOM, chatConfig.aiProvider)
+        assertEquals("Custom chat", chatConfig.activeCustomProviderName)
+        assertEquals("https://chat.example/v1", chatConfig.aiCustomBaseUrl)
+        assertEquals("chat-secret", chatConfig.aiApiKey)
+        assertEquals("custom-chat-v1", chatConfig.aiModel)
+        assertEquals(AiProviderType.OPENAI, settings.aiConfigFlow.first().aiProvider)
+    }
+
+    @Test
+    fun `Models dev pricing and capabilities are matched by provider and exact model id`() {
+        val catalog = """{"openai":{"models":{"gpt-free":{"cost":{"input":0,"output":0},"reasoning":false,"tool_call":true,"modalities":{"input":["text"],"output":["text"]}},"gpt-vision":{"cost":{"input":0.4,"output":1.6},"reasoning":true,"tool_call":true,"modalities":{"input":["text","image/jpeg","application/pdf","audio"],"output":["text"]}}}},"groq":{"models":{"gpt-free":{"cost":{"input":3,"output":4}}}}}"""
+        val prices = parseModelsDevPricing(catalog, AiProviderType.OPENAI, listOf("gpt-free", "gpt-vision", "missing"))
+        assertEquals(AiModelPricing.Status.FREE, prices.getValue("gpt-free").status)
+        assertEquals(AiModelPricing.Status.PAID, prices.getValue("gpt-vision").status)
+        assertEquals(AiModelPricing.Status.UNKNOWN, prices.getValue("missing").status)
+
+        val capabilities = parseModelsDevCapabilities(catalog, AiProviderType.OPENAI, listOf("gpt-free", "gpt-vision", "missing"))
+        assertTrue(capabilities.getValue("gpt-vision").supportsText)
+        assertTrue(capabilities.getValue("gpt-vision").supportsImages)
+        assertTrue(capabilities.getValue("gpt-vision").supportsFiles)
+        assertTrue(capabilities.getValue("gpt-vision").supportsAudio)
+        assertEquals(true, capabilities.getValue("gpt-vision").reasoning)
+        assertEquals(false, capabilities.getValue("gpt-free").reasoning)
+        assertTrue(!capabilities.getValue("missing").metadataAvailable)
     }
 
     @Test

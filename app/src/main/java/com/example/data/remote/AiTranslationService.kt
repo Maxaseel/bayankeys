@@ -1,5 +1,7 @@
 package com.example.data.remote
 
+import com.example.data.model.AiModelCapabilities
+import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
 import com.example.data.model.BuiltinBotAction
@@ -35,6 +37,48 @@ class AiTranslationService {
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    @Volatile private var cachedModelsDevJson: String? = null
+    @Volatile private var cachedModelsDevAtMs: Long = 0L
+
+    suspend fun fetchModelCapabilities(provider: AiProviderType, modelIds: List<String>): Map<String, AiModelCapabilities> =
+        withContext(Dispatchers.IO) {
+            fetchModelPricing(provider, modelIds)
+            val raw = cachedModelsDevJson
+            if (raw == null) modelIds.associateWith { AiModelCapabilities() }
+            else parseModelsDevCapabilities(raw, provider, modelIds)
+        }
+
+    suspend fun fetchModelPricing(provider: AiProviderType, modelIds: List<String>): Map<String, AiModelPricing> =
+        withContext(Dispatchers.IO) {
+            if (provider !in setOf(AiProviderType.GEMINI, AiProviderType.OPENAI, AiProviderType.ANTHROPIC, AiProviderType.GROQ, AiProviderType.OPENROUTER)) {
+                return@withContext modelIds.associateWith { AiModelPricing() }
+            }
+            val now = System.currentTimeMillis()
+            val cached = cachedModelsDevJson?.takeIf { now - cachedModelsDevAtMs < 24 * 60 * 60 * 1000L }
+            val raw = cached ?: runCatching {
+                val request = Request.Builder()
+                    .url("https://models.dev/api.json")
+                    .get()
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "BayanKeys/1.0")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("Models.dev HTTP ${response.code}")
+                    response.body?.string()?.also { body ->
+                        if (body.length > 10_000_000) throw IOException("Models.dev response too large")
+                    } ?: throw IOException("Empty Models.dev response")
+                }
+            }.getOrNull()
+            if (raw == null) {
+                modelIds.associateWith { AiModelPricing() }
+            } else {
+                if (cached == null) {
+                    cachedModelsDevJson = raw
+                    cachedModelsDevAtMs = now
+                }
+                parseModelsDevPricing(raw, provider, modelIds)
+            }
+        }
 
     suspend fun proofreadAndCorrect(
         text: String,

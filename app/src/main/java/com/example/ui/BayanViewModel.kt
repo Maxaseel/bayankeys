@@ -11,6 +11,8 @@ import com.example.data.local.ClipboardEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.LearnedWordEntity
 import com.example.data.local.SettingsRepository
+import com.example.data.model.AiModelCapabilities
+import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
 import com.example.data.model.BotIconOption
@@ -96,6 +98,9 @@ class BayanViewModel(
     val aiConfig: StateFlow<AiProviderConfig> = settings.aiConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderConfig())
 
+    val chatAiConfig: StateFlow<AiProviderConfig> = settings.chatAiConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderConfig())
+
     val enabledLanguages: StateFlow<List<KeyboardLanguage>> = settings.enabledLanguagesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf(KeyboardLanguage.ARABIC, KeyboardLanguage.ENGLISH))
 
@@ -155,6 +160,13 @@ class BayanViewModel(
     private val _fetchedModelsState = MutableStateFlow<FetchedModelsState>(FetchedModelsState.Idle)
     val fetchedModelsState: StateFlow<FetchedModelsState> = _fetchedModelsState.asStateFlow()
 
+    private val _chatFetchedModelsState = MutableStateFlow<FetchedModelsState>(FetchedModelsState.Idle)
+    val chatFetchedModelsState: StateFlow<FetchedModelsState> = _chatFetchedModelsState.asStateFlow()
+    private val _chatModelPricing = MutableStateFlow<Map<String, AiModelPricing>>(emptyMap())
+    val chatModelPricing: StateFlow<Map<String, AiModelPricing>> = _chatModelPricing.asStateFlow()
+    private val _chatModelCapabilities = MutableStateFlow<Map<String, AiModelCapabilities>>(emptyMap())
+    val chatModelCapabilities: StateFlow<Map<String, AiModelCapabilities>> = _chatModelCapabilities.asStateFlow()
+
     private val _chatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
 
@@ -205,7 +217,7 @@ class BayanViewModel(
                 if (message.isUser) "المستخدم: ${message.text}" else "المساعد: ${message.text}"
             }.takeLast(24000)
             val prompt = if (context.isBlank()) text else context
-            val result = aiService.chat(prompt, attachments, aiConfig.value)
+            val result = aiService.chat(prompt, attachments, chatAiConfig.value)
             _chatBusy.value = false
             result.fold(
                 onSuccess = { reply ->
@@ -215,6 +227,44 @@ class BayanViewModel(
                 onFailure = { error ->
                     _chatError.value = error.message ?: "تعذر تنفيذ طلب الدردشة"
                     persistActiveChat()
+                }
+            )
+        }
+    }
+
+    fun selectChatAiProvider(provider: AiProviderType) {
+        _chatFetchedModelsState.value = FetchedModelsState.Idle
+        _chatModelPricing.value = emptyMap()
+        _chatModelCapabilities.value = emptyMap()
+        viewModelScope.launch { settings.selectChatAiProvider(provider) }
+    }
+
+    fun selectChatAiModel(model: String) {
+        viewModelScope.launch { settings.selectChatAiModel(chatAiConfig.value.aiProvider, model) }
+    }
+
+    fun saveChatAiCredentials(apiKey: String, customBaseUrl: String?) {
+        val config = chatAiConfig.value
+        viewModelScope.launch {
+            settings.updateChatAiCredentials(config.aiProvider, apiKey, config.aiModel, customBaseUrl)
+        }
+    }
+
+    fun fetchChatModels() {
+        val config = chatAiConfig.value
+        _chatFetchedModelsState.value = FetchedModelsState.Loading
+        _chatModelPricing.value = emptyMap()
+        _chatModelCapabilities.value = emptyMap()
+        viewModelScope.launch {
+            val result = aiService.fetchAvailableModels(config.aiProvider, config.aiApiKey, config.aiCustomBaseUrl)
+            result.fold(
+                onSuccess = { models ->
+                    _chatFetchedModelsState.value = FetchedModelsState.Success(models)
+                    _chatModelPricing.value = aiService.fetchModelPricing(config.aiProvider, models)
+                    _chatModelCapabilities.value = aiService.fetchModelCapabilities(config.aiProvider, models)
+                },
+                onFailure = { error ->
+                    _chatFetchedModelsState.value = FetchedModelsState.Error(error.message ?: "Failed to fetch models")
                 }
             )
         }

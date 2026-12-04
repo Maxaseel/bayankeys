@@ -99,6 +99,11 @@ class SettingsRepository(private val context: Context) {
 
         // AI & Translation Providers
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
+        val CHAT_AI_PROVIDER = stringPreferencesKey("chat_ai_provider")
+        val CHAT_CUSTOM_ID = longPreferencesKey("chat_custom_provider_id")
+        val CHAT_CUSTOM_NAME = stringPreferencesKey("chat_custom_provider_name")
+        val CHAT_CUSTOM_API_KEY = stringPreferencesKey("chat_custom_api_key")
+        val CHAT_CUSTOM_BASE_URL = stringPreferencesKey("chat_custom_base_url")
         val ACTIVE_CUSTOM_ID = longPreferencesKey("active_custom_provider_id")
         val ACTIVE_CUSTOM_NAME = stringPreferencesKey("active_custom_provider_name")
         val AI_CUSTOM_BASE_URL = stringPreferencesKey("ai_custom_base_url")
@@ -123,6 +128,8 @@ class SettingsRepository(private val context: Context) {
 
         fun aiKeyFor(providerId: String) = stringPreferencesKey("ai_key_$providerId")
         fun aiModelFor(providerId: String) = stringPreferencesKey("ai_model_$providerId")
+        fun chatAiModelFor(providerId: String) = stringPreferencesKey("chat_ai_model_$providerId")
+        fun chatAiKeyFor(providerId: String) = stringPreferencesKey("chat_ai_key_$providerId")
     }
 
     val appUiLanguageFlow: Flow<String> = context.bayanDataStore.data.map { prefs ->
@@ -226,6 +233,40 @@ class SettingsRepository(private val context: Context) {
                 TranslationProviderType.GOOGLE_TRANSLATE.defaultEndpoint
             },
             defaultTargetLanguage = TargetTranslateLanguage.fromCode(prefs[Keys.TARGET_TRANSLATE_LANG])
+        )
+    }
+
+    /** Chat provider/model are isolated from the keyboard provider and its saved selection. */
+    val chatAiConfigFlow: Flow<AiProviderConfig> = context.bayanDataStore.data.map { prefs ->
+        val provider = prefs[Keys.CHAT_AI_PROVIDER]?.let { AiProviderType.fromId(it) }
+            ?: prefs[Keys.AI_PROVIDER]?.let { AiProviderType.fromId(it) }
+            ?: AiProviderType.EXAM1
+        val model = prefs[Keys.chatAiModelFor(provider.id)]?.trim().orEmpty()
+            .ifBlank { prefs[Keys.aiModelFor(provider.id)]?.trim().orEmpty() }
+        val selectedModel = when (provider) {
+            AiProviderType.EXAM1 -> provider.defaultModel
+            AiProviderType.GROKCLOUD -> model.takeIf { it.startsWith("grok-") } ?: provider.defaultModel
+            else -> model.ifBlank { provider.defaultModel }
+        }
+        AiProviderConfig(
+            aiProvider = provider,
+            activeCustomProviderId = if (provider == AiProviderType.CUSTOM) {
+                prefs[Keys.CHAT_CUSTOM_ID]?.takeIf { it > 0L } ?: prefs[Keys.ACTIVE_CUSTOM_ID]?.takeIf { it > 0L }
+            } else null,
+            activeCustomProviderName = if (provider == AiProviderType.CUSTOM) {
+                prefs[Keys.CHAT_CUSTOM_NAME] ?: prefs[Keys.ACTIVE_CUSTOM_NAME]
+            } else null,
+            aiApiKey = if (provider == AiProviderType.CUSTOM) {
+                prefs[Keys.CHAT_CUSTOM_API_KEY] ?: prefs[Keys.chatAiKeyFor(provider.id)] ?: prefs[Keys.aiKeyFor(provider.id)].orEmpty()
+            } else prefs[Keys.chatAiKeyFor(provider.id)] ?: prefs[Keys.aiKeyFor(provider.id)] ?: "",
+            aiModel = selectedModel,
+            aiCustomBaseUrl = if (provider == AiProviderType.CUSTOM) {
+                prefs[Keys.CHAT_CUSTOM_BASE_URL] ?: prefs[Keys.AI_CUSTOM_BASE_URL] ?: provider.defaultBaseUrl
+            } else prefs[Keys.AI_CUSTOM_BASE_URL] ?: AiProviderType.CUSTOM.defaultBaseUrl,
+            translationProvider = TranslationProviderType.USE_AI,
+            translationApiKey = "",
+            translationEndpoint = "",
+            defaultTargetLanguage = TargetTranslateLanguage.ENGLISH
         )
     }
 
@@ -371,6 +412,45 @@ class SettingsRepository(private val context: Context) {
             if (provider != AiProviderType.CUSTOM) {
                 prefs[Keys.ACTIVE_CUSTOM_ID] = -1L
                 prefs[Keys.ACTIVE_CUSTOM_NAME] = ""
+            }
+        }
+    }
+
+    suspend fun selectChatAiProvider(provider: AiProviderType) {
+        context.bayanDataStore.edit { prefs ->
+            prefs[Keys.CHAT_AI_PROVIDER] = provider.id
+            if (provider == AiProviderType.CUSTOM && prefs[Keys.CHAT_CUSTOM_BASE_URL].isNullOrBlank()) {
+                prefs[Keys.CHAT_CUSTOM_ID] = prefs[Keys.ACTIVE_CUSTOM_ID] ?: -1L
+                prefs[Keys.CHAT_CUSTOM_NAME] = prefs[Keys.ACTIVE_CUSTOM_NAME].orEmpty()
+                prefs[Keys.CHAT_CUSTOM_API_KEY] = prefs[Keys.aiKeyFor(provider.id)].orEmpty()
+                prefs[Keys.CHAT_CUSTOM_BASE_URL] = prefs[Keys.AI_CUSTOM_BASE_URL] ?: provider.defaultBaseUrl
+            }
+            if (prefs[Keys.chatAiModelFor(provider.id)].isNullOrBlank()) {
+                val existing = prefs[Keys.aiModelFor(provider.id)].orEmpty().trim()
+                prefs[Keys.chatAiModelFor(provider.id)] = existing.ifBlank { provider.defaultModel }
+            }
+        }
+    }
+
+    suspend fun selectChatAiModel(provider: AiProviderType, model: String) {
+        context.bayanDataStore.edit {
+            it[Keys.chatAiModelFor(provider.id)] = model.trim().ifBlank { provider.defaultModel }
+        }
+    }
+
+    suspend fun updateChatAiCredentials(
+        provider: AiProviderType,
+        apiKey: String,
+        model: String,
+        customBaseUrl: String? = null
+    ) {
+        context.bayanDataStore.edit { prefs ->
+            prefs[Keys.CHAT_AI_PROVIDER] = provider.id
+            prefs[Keys.chatAiKeyFor(provider.id)] = apiKey.trim()
+            prefs[Keys.chatAiModelFor(provider.id)] = model.trim().ifBlank { provider.defaultModel }
+            if (provider == AiProviderType.CUSTOM) {
+                prefs[Keys.CHAT_CUSTOM_API_KEY] = apiKey.trim()
+                customBaseUrl?.takeIf { it.isNotBlank() }?.let { prefs[Keys.CHAT_CUSTOM_BASE_URL] = it.trim() }
             }
         }
     }

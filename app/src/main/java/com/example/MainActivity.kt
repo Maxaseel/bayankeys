@@ -261,6 +261,10 @@ private fun BayanAppShell(
 
     val imeStatus by viewModel.imeStatus.collectAsStateWithLifecycle()
     val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
+    val chatAiConfig by viewModel.chatAiConfig.collectAsStateWithLifecycle()
+    val chatFetchedModelsState by viewModel.chatFetchedModelsState.collectAsStateWithLifecycle()
+    val chatModelPricing by viewModel.chatModelPricing.collectAsStateWithLifecycle()
+    val chatModelCapabilities by viewModel.chatModelCapabilities.collectAsStateWithLifecycle()
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
     val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
@@ -519,6 +523,14 @@ private fun BayanAppShell(
                             isBusy = chatBusy,
                             errorMessage = chatError,
                             temporaryChat = temporaryChat,
+                            chatAiConfig = chatAiConfig,
+                            chatModelsState = chatFetchedModelsState,
+                            chatModelPricing = chatModelPricing,
+                            chatModelCapabilities = chatModelCapabilities,
+                            onSelectChatAiProvider = viewModel::selectChatAiProvider,
+                            onSelectChatAiModel = viewModel::selectChatAiModel,
+                            onSaveChatAiCredentials = viewModel::saveChatAiCredentials,
+                            onFetchChatModels = viewModel::fetchChatModels,
                             onSend = viewModel::sendChatMessage,
                             onClear = viewModel::clearChat,
                             onStartNewChat = viewModel::startNewChat,
