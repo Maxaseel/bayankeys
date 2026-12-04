@@ -6,6 +6,23 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,18 +43,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -50,7 +70,8 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,6 +140,8 @@ fun ChatScreen(
     onSaveChatAiCredentials: (String, String?) -> Unit,
     onFetchChatModels: () -> Unit,
     onSend: (String, List<ChatAttachment>) -> Unit,
+    onStopGeneration: () -> Unit,
+    onRegenerate: () -> Unit,
     onClear: () -> Unit,
     onStartNewChat: (Boolean) -> Unit,
     onOpenSession: (ChatSession) -> Unit,
@@ -133,6 +156,7 @@ fun ChatScreen(
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showModelDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    var wasNearBottom by remember { mutableStateOf(true) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val added = uris.mapNotNull { uri ->
             runCatching {
@@ -156,8 +180,11 @@ fun ChatScreen(
         pendingAttachments = (pendingAttachments + added).distinctBy { it.uri }
     }
 
-    LaunchedEffect(messages.size, isBusy) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, isBusy, messages.lastOrNull()?.text) {
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val total = listState.layoutInfo.totalItemsCount
+        wasNearBottom = total == 0 || lastVisible >= total - 2
+        if (messages.isNotEmpty() && wasNearBottom) listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
     }
 
     ModalNavigationDrawer(
@@ -172,6 +199,10 @@ fun ChatScreen(
                     }
                     HistoryAction(pick(isAr, "دردشة مؤقتة", "Temporary chat"), Icons.Rounded.Shield, MaterialTheme.colorScheme.secondaryContainer) {
                         onStartNewChat(true)
+                        scope.launch { drawerState.close() }
+                    }
+                    HistoryAction(pick(isAr, "مسح المحادثة الحالية", "Clear current chat"), Icons.Rounded.Close, MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        onClear()
                         scope.launch { drawerState.close() }
                     }
                     sessions.forEach { session ->
@@ -197,101 +228,138 @@ fun ChatScreen(
             }
         }
     ) {
-        Column(modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Row(
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                    Icon(Icons.Rounded.Menu, contentDescription = pick(isAr, "فتح سجل المحادثات", "Open chat history"))
+                    Icon(Icons.Rounded.Menu, contentDescription = pick(isAr, "سجل المحادثات", "Chat history"))
                 }
-                Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
-                    Text(pick(isAr, "الدردشة", "Chat"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (temporaryChat) pick(isAr, "دردشة مؤقتة — لا يتم الحفظ", "Temporary chat — not saved")
-                        else pick(isAr, "حفظ تلقائي للمحادثة", "Chat is saved automatically"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (temporaryChat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Surface(
+                    onClick = { showModelDialog = true },
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = androidx.compose.ui.Modifier.weight(1f)
+                ) {
+                    Row(modifier = androidx.compose.ui.Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
+                        Spacer(androidx.compose.ui.Modifier.width(9.dp))
+                        Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
+                            Text(chatAiConfig.aiModel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(chatAiConfig.activeDisplayName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                        Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 IconButton(onClick = { onStartNewChat(false) }, enabled = !isBusy) {
-                    Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "دردشة جديدة", "New chat"))
-                }
-                IconButton(onClick = onClear, enabled = messages.isNotEmpty() && !isBusy) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = pick(isAr, "مسح الدردشة الحالية", "Clear current chat"))
+                    Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "محادثة جديدة", "New chat"))
                 }
             }
-
-            Surface(
-                onClick = { showModelDialog = true },
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(bottom = 7.dp)
-            ) {
-                Row(
-                    modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
-                    Text(chatAiConfig.activeDisplayName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text("·", color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text(chatAiConfig.aiModel, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = androidx.compose.ui.Modifier.weight(1f))
-                    ModelPriceBadge(chatModelPricing[chatAiConfig.aiModel] ?: AiModelPricing(), isAr)
-                }
+            if (temporaryChat) {
+                Text(pick(isAr, "محادثة مؤقتة · لن يتم حفظها", "Temporary chat · not saved"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, modifier = androidx.compose.ui.Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp))
             }
-
             if (showModelDialog) {
                 ChatModelPickerDialog(
-                    isAr = isAr,
-                    config = chatAiConfig,
-                    modelsState = chatModelsState,
-                    pricing = chatModelPricing,
-                    capabilities = chatModelCapabilities,
+                    isAr = isAr, config = chatAiConfig, modelsState = chatModelsState,
+                    pricing = chatModelPricing, capabilities = chatModelCapabilities,
                     onProviderSelected = onSelectChatAiProvider,
                     onModelSelected = { onSelectChatAiModel(it); showModelDialog = false },
-                    onSaveCredentials = onSaveChatAiCredentials,
-                    onFetchModels = onFetchChatModels,
+                    onSaveCredentials = onSaveChatAiCredentials, onFetchModels = onFetchChatModels,
                     onDismiss = { showModelDialog = false }
                 )
             }
-
             LazyColumn(
                 state = listState,
                 modifier = androidx.compose.ui.Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 8.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp)
             ) {
                 if (messages.isEmpty()) {
                     item {
-                        Surface(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = 30.dp), color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(18.dp)) {
-                            Text(pick(isAr, "اكتب سؤالك أو أرفق ملفًا للبدء.", "Write a question or attach a file to begin."), modifier = androidx.compose.ui.Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = 34.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = androidx.compose.ui.Modifier.size(64.dp)) {
+                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(30.dp)) }
+                            }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(pick(isAr, "مرحباً، كيف أساعدك؟", "Hello, how can I help?"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                                Text(pick(isAr, "اسأل، اكتب، أو أرفق ملفاً لنبدأ معاً.", "Ask, create, or attach a file to get started."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                            }
+                            val suggestions = if (isAr) listOf("لخّص لي فكرة معقدة", "اكتب رسالة احترافية", "اقترح أفكاراً جديدة", "اشرح هذا الكود") else listOf("Explain a complex idea", "Write a polished email", "Help me brainstorm", "Explain this code")
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+                                suggestions.chunked(2).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+                                        row.forEach { suggestion ->
+                                            Surface(onClick = { onSend(suggestion, emptyList()) }, color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(18.dp), modifier = androidx.compose.ui.Modifier.weight(1f)) {
+                                                Text(suggestion, modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 13.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                            }
+                                        }
+                                        if (row.size == 1) Spacer(androidx.compose.ui.Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                items(messages, key = { it.id }) { message -> ChatMessageBubble(message, isAr) }
-                if (isBusy) item { LinearProgressIndicator(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 8.dp)) }
+                items(messages, key = { it.id }) { message -> ChatMessageBubble(
+                    message = message, isAr = isAr, onRegenerate = onRegenerate,
+                    onEdit = { draft = message.text }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id
+                ) }
+                if (isBusy) item {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = androidx.compose.ui.Modifier.padding(vertical = 8.dp)) {
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
+                        Text(pick(isAr, "يكتب الآن…", "Thinking…"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator(modifier = androidx.compose.ui.Modifier.weight(1f))
+                    }
+                }
                 if (!errorMessage.isNullOrBlank()) item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = androidx.compose.ui.Modifier.padding(8.dp)) {
-                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                        Icon(Icons.Rounded.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
                         Text(errorMessage, color = MaterialTheme.colorScheme.error, modifier = androidx.compose.ui.Modifier.padding(start = 6.dp))
                     }
                 }
             }
-
             if (pendingAttachments.isNotEmpty()) {
-                Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     pendingAttachments.forEach { attachment -> AttachmentChip(attachment) { pendingAttachments = pendingAttachments - attachment } }
                 }
             }
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !isBusy) { Icon(Icons.Rounded.AttachFile, contentDescription = pick(isAr, "إرفاق ملف", "Attach file")) }
-                OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = androidx.compose.ui.Modifier.weight(1f).heightIn(min = 52.dp, max = 130.dp), placeholder = { Text(pick(isAr, "اكتب رسالتك...", "Message...")) }, maxLines = 5, enabled = !isBusy)
-                IconButton(onClick = {
-                    val text = draft.trim()
-                    if (text.isNotBlank() || pendingAttachments.isNotEmpty()) {
-                        onSend(text, pendingAttachments)
-                        draft = ""
-                        pendingAttachments = emptyList()
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(28.dp),
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
+            ) {
+                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) {
+                    OutlinedTextField(
+                        value = draft, onValueChange = { draft = it },
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 140.dp),
+                        placeholder = { Text(pick(isAr, "اكتب رسالتك…", "Message Bayan…")) },
+                        maxLines = 6, enabled = !isBusy,
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !isBusy) { Icon(Icons.Rounded.AttachFile, pick(isAr, "إرفاق ملف أو صورة", "Attach file or image")) }
+                        Spacer(androidx.compose.ui.Modifier.weight(1f))
+                        if (isBusy) {
+                            IconButton(onClick = onStopGeneration) {
+                                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = CircleShape) { Icon(Icons.Rounded.Stop, pick(isAr, "إيقاف التوليد", "Stop generating"), tint = MaterialTheme.colorScheme.onErrorContainer, modifier = androidx.compose.ui.Modifier.padding(9.dp).size(21.dp)) }
+                            }
+                        } else {
+                            IconButton(onClick = {
+                                val text = draft.trim()
+                                if (text.isNotBlank() || pendingAttachments.isNotEmpty()) {
+                                    onSend(text, pendingAttachments); draft = ""; pendingAttachments = emptyList()
+                                }
+                            }, enabled = draft.isNotBlank() || pendingAttachments.isNotEmpty()) {
+                                Surface(color = if (draft.isNotBlank() || pendingAttachments.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, shape = CircleShape) {
+                                    Icon(Icons.Rounded.Send, pick(isAr, "إرسال", "Send"), tint = if (draft.isNotBlank() || pendingAttachments.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(10.dp).size(20.dp))
+                                }
+                            }
+                        }
                     }
-                }, enabled = !isBusy && (draft.isNotBlank() || pendingAttachments.isNotEmpty())) { Icon(Icons.Rounded.Send, contentDescription = pick(isAr, "إرسال", "Send")) }
+                }
             }
         }
     }
@@ -314,129 +382,199 @@ private fun ChatModelPickerDialog(
     var query by remember(config.aiProvider) { mutableStateOf("") }
     var apiKey by remember(config.aiProvider) { mutableStateOf(config.aiApiKey) }
     var customBaseUrl by remember(config.aiProvider) { mutableStateOf(config.aiCustomBaseUrl) }
-    var favoriteModels by remember(config.aiProvider) { mutableStateOf(setOf<String>()) }
     val context = LocalContext.current
-    val logoImageLoader = remember(context) {
-        ImageLoader.Builder(context).components { add(SvgDecoder.Factory()) }.build()
-    }
+    val logoImageLoader = remember(context) { ImageLoader.Builder(context).components { add(SvgDecoder.Factory()) }.build() }
     val fetchedModels = (modelsState as? FetchedModelsState.Success)?.models.orEmpty()
     val models = (config.aiProvider.suggestedModels + fetchedModels + config.aiModel)
-        .filter { it.contains(query.trim(), ignoreCase = true) }.distinct()
-        .sortedByDescending { it in favoriteModels }
-    AlertDialog(
+        .distinct()
+        .filter { it.contains(query.trim(), ignoreCase = true) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(pick(isAr, "اختيار مزوّد ونموذج الدردشة", "Choose chat provider and model")) },
-        text = {
-            Column(
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(pick(isAr, "المزوّد", "Provider"), style = MaterialTheme.typography.labelLarge)
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(max = 760.dp).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(pick(isAr, "النماذج المتاحة", "Available models"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = androidx.compose.ui.Modifier.weight(1f))
+                IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, pick(isAr, "إغلاق", "Close")) }
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                placeholder = { Text(pick(isAr, "أدخل اسم النموذج للتصفية", "Enter a model name to filter")) },
+                shape = RoundedCornerShape(18.dp)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(pick(isAr, "المزوّد", "Provider"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 androidx.compose.foundation.layout.Box {
-                    TextButton(onClick = { providerMenu = true }) {
-                        Text(if (isAr) config.aiProvider.displayNameAr else config.aiProvider.displayNameEn)
-                    }
+                    TextButton(onClick = { providerMenu = true }) { Text(if (isAr) config.aiProvider.displayNameAr else config.aiProvider.displayNameEn) }
                     DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
                         AiProviderType.entries.forEach { provider ->
-                            DropdownMenuItem(
-                                text = { Text(if (isAr) provider.displayNameAr else provider.displayNameEn) },
-                                onClick = { providerMenu = false; onProviderSelected(provider) }
-                            )
+                            DropdownMenuItem(text = { Text(if (isAr) provider.displayNameAr else provider.displayNameEn) }, onClick = { providerMenu = false; onProviderSelected(provider) })
                         }
                     }
                 }
-                if (config.aiProvider.requiresApiKey) {
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it },
-                        modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        label = { Text(pick(isAr, "مفتاح API الخاص بالدردشة", "Chat API key")) }
-                    )
+                Spacer(androidx.compose.ui.Modifier.weight(1f))
+                Text("${models.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (config.aiProvider.requiresApiKey) {
+                OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text(pick(isAr, "مفتاح API الخاص بالدردشة", "Chat API key")) })
+            }
+            if (config.aiProvider == AiProviderType.CUSTOM) {
+                OutlinedTextField(value = customBaseUrl, onValueChange = { customBaseUrl = it }, modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true, label = { Text(pick(isAr, "عنوان API المخصص", "Custom API URL")) })
+            }
+            Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onSaveCredentials(apiKey, customBaseUrl.takeIf { config.aiProvider == AiProviderType.CUSTOM }) }) {
+                    Text(pick(isAr, "حفظ بيانات المزود", "Save provider settings"))
                 }
-                if (config.aiProvider == AiProviderType.CUSTOM) {
-                    OutlinedTextField(
-                        value = customBaseUrl,
-                        onValueChange = { customBaseUrl = it },
-                        modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text(pick(isAr, "عنوان API المخصص", "Custom API URL")) }
-                    )
+                Spacer(androidx.compose.ui.Modifier.weight(1f))
+                Button(onClick = onFetchModels, enabled = modelsState !is FetchedModelsState.Loading) {
+                    Text(if (modelsState is FetchedModelsState.Loading) pick(isAr, "جارٍ الجلب…", "Loading…") else pick(isAr, "جلب النماذج", "Fetch models"))
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { onSaveCredentials(apiKey, customBaseUrl.takeIf { config.aiProvider == AiProviderType.CUSTOM }) }) {
-                        Text(pick(isAr, "حفظ إعدادات الدردشة", "Save chat settings"))
-                    }
-                }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = { Text(pick(isAr, "ابحث عن نموذج…", "Search models…")) }
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = onFetchModels, enabled = modelsState !is FetchedModelsState.Loading) {
-                        Text(if (modelsState is FetchedModelsState.Loading) pick(isAr, "جارٍ الجلب…", "Loading…") else pick(isAr, "جلب النماذج", "Fetch models"))
-                    }
-                }
-                when (val state = modelsState) {
-                    is FetchedModelsState.Error -> Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    is FetchedModelsState.Info -> Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    else -> Unit
-                }
-                models.forEach { model ->
-                    Surface(
-                        onClick = { onModelSelected(model) },
-                        color = if (model == config.aiModel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = androidx.compose.ui.Modifier.fillMaxWidth()
-                    ) {
-                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                            Row(
-                                modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(9.dp)
-                            ) {
-                                val isFavorite = model in favoriteModels
-                                IconButton(
-                                    onClick = {
-                                        favoriteModels = if (isFavorite) favoriteModels - model else favoriteModels + model
-                                    },
-                                    modifier = androidx.compose.ui.Modifier.size(38.dp)
-                                ) {
-                                    Icon(
-                                        if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = pick(isAr, "إزالة من المفضلة", "Toggle favorite"),
-                                        tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Column(modifier = androidx.compose.ui.Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text(model, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    ModelCapabilityBadges(capabilities[model] ?: AiModelCapabilities(), isAr)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        ModelPriceBadge(pricing[model] ?: AiModelPricing(), isAr, showPrice = false)
-                                        val price = pricing[model] ?: AiModelPricing()
-                                        if (price.status == AiModelPricing.Status.PAID && price.displayPrice().isNotBlank()) {
-                                            Text(price.displayPrice(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                }
-                                ProviderLogo(config.aiProvider, config.activeCustomProviderName, logoImageLoader, 68.dp)
-                            }
-                        }
-                    }
-                }
-                Text(
-                    pick(isAr, "الأسعار مرجعية من Models.dev لكل مليون رمز؛ قد تختلف عن تسعير المزوّد أو خطتك. غير معروف لا يعني مجانيًا.", "Indicative Models.dev prices per 1M tokens; actual provider billing may differ. Unknown does not mean free."),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            when (val state = modelsState) {
+                is FetchedModelsState.Error -> Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                is FetchedModelsState.Info -> Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                else -> Unit
+            }
+            if (models.isEmpty()) {
+                Text(pick(isAr, "لا توجد نماذج مطابقة. جرّب جلب النماذج أو تغيير البحث.", "No matching models. Fetch models or adjust your search."), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(vertical = 18.dp))
+            }
+            models.forEach { model ->
+                val modelCaps = effectiveCapabilities(model, capabilities[model] ?: AiModelCapabilities())
+                ModelItemCard(
+                    model = model,
+                    provider = config.aiProvider,
+                    customName = config.activeCustomProviderName,
+                    logoImageLoader = logoImageLoader,
+                    isSelected = model == config.aiModel,
+                    capabilities = modelCaps,
+                    pricing = pricing[model] ?: AiModelPricing(),
+                    isAr = isAr,
+                    onClick = { onModelSelected(model) }
                 )
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(pick(isAr, "إغلاق", "Close")) } }
+            Text(
+                pick(isAr, "الأسعار مرجعية من Models.dev لكل مليون رمز وقد تختلف عن تسعير المزوّد. الشارات مستنتجة من بيانات الكتالوج أو اسم النموذج عند غيابها.", "Models.dev prices are indicative per 1M tokens and may differ from provider billing. Capability badges use catalog metadata or cautious name-based inference."),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = androidx.compose.ui.Modifier.padding(bottom = 20.dp)
+            )
+        }
+    }
+}
+
+private fun effectiveCapabilities(model: String, api: AiModelCapabilities): AiModelCapabilities {
+    if (api.metadataAvailable) return api
+    val id = model.lowercase(Locale.ROOT)
+    val input = buildList {
+        add("text")
+        if (listOf("vision", "-vl", "/vl", "image", "gemini", "gpt-4o", "4.1").any(id::contains)) add("image")
+        if (listOf("audio", "whisper", "speech").any(id::contains)) add("audio")
+        if ("video" in id) add("video")
+    }
+    val isReasoning = listOf("thinking", "reasoner", "deepseek-r", "-r1", "o1", "o3", "o4").any(id::contains)
+    val supportsTools = listOf("gpt", "gemini", "claude", "qwen", "llama", "mistral").any(id::contains)
+    return AiModelCapabilities(
+        inputModalities = input,
+        outputModalities = if ("audio" in id && ("tts" in id || "speech" in id)) listOf("text", "audio") else listOf("text"),
+        reasoning = isReasoning,
+        toolCalling = supportsTools,
+        metadataAvailable = true
     )
+}
+
+@Composable
+private fun ModelItemCard(
+    model: String,
+    provider: AiProviderType,
+    customName: String?,
+    logoImageLoader: ImageLoader,
+    isSelected: Boolean,
+    capabilities: AiModelCapabilities,
+    pricing: AiModelPricing,
+    isAr: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(20.dp),
+        tonalElevation = if (isSelected) 2.dp else 0.dp,
+        modifier = androidx.compose.ui.Modifier.fillMaxWidth().border(1.dp, if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+    ) {
+        Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // In RTL this leading provider/model marker appears on the right edge.
+            ModelBrandMark(model, provider, customName)
+            Column(modifier = androidx.compose.ui.Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(model, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, softWrap = true)
+                ModelCapabilitiesRow(capabilities, model, isAr)
+                ModelPriceBadge(pricing, isAr, showPrice = false)
+            }
+            Icon(
+                if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.Add,
+                contentDescription = if (isSelected) pick(isAr, "النموذج المحدد", "Selected model") else pick(isAr, "اختيار النموذج", "Select model"),
+                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = androidx.compose.ui.Modifier.size(27.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModelBrandMark(model: String, provider: AiProviderType, customName: String?) {
+    val name = model.substringAfterLast('/').substringBefore(':').lowercase(Locale.ROOT)
+    val mark = when {
+        "qwen" in name -> "Q"
+        "gemma" in name -> "G"
+        "llama" in name -> "L"
+        "kobold" in name -> "K"
+        "claude" in name -> "C"
+        "gpt" in name -> "O"
+        "gemini" in name -> "G"
+        else -> (customName ?: provider.displayNameEn).take(1).uppercase()
+    }
+    val color = when (mark) {
+        "Q" -> Color(0xFF6B5CE7)
+        "G" -> Color(0xFF4B8B67)
+        "L" -> Color(0xFF3977B8)
+        "K" -> Color(0xFFD07833)
+        "C" -> Color(0xFFBD7547)
+        "O" -> Color(0xFF24856B)
+        else -> MaterialTheme.colorScheme.tertiary
+    }
+    Surface(shape = RoundedCornerShape(15.dp), color = color.copy(alpha = 0.18f), modifier = androidx.compose.ui.Modifier.size(48.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(mark, color = color, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun ModelCapabilitiesRow(capabilities: AiModelCapabilities, model: String, isAr: Boolean) {
+    val inputs = capabilities.inputModalities.ifEmpty { listOf("text") }
+    val inputLabel = buildString {
+        append(if (inputs.any { it.equals("text", true) }) "T" else inputs.firstOrNull()?.take(3)?.uppercase() ?: "?")
+        if (inputs.any { it.startsWith("image", true) }) append(" + Image")
+        if (inputs.any { it.startsWith("audio", true) }) append(" + Audio")
+        if (inputs.any { it.startsWith("video", true) }) append(" + Video")
+    }
+    val outputLabel = if (capabilities.outputModalities.any { it.startsWith("audio", true) }) "T → T + Audio" else "$inputLabel → T"
+    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        CapabilityTag(Icons.Rounded.ChatBubbleOutline, pick(isAr, "محادثة", "Chat"), 0xFF3975D5)
+        CapabilityTag(Icons.Rounded.TextFields, outputLabel, 0xFF258653)
+        if (capabilities.toolCalling == true) CapabilityTag(Icons.Rounded.Build, pick(isAr, "أدوات", "Tools"), 0xFFD07B2E)
+        if (capabilities.reasoning == true) CapabilityTag(Icons.Rounded.Psychology, pick(isAr, "تفكير", "Reasoning"), 0xFF4354A6)
+    }
 }
 
 @Composable
@@ -535,48 +673,174 @@ private fun HistoryAction(title: String, icon: androidx.compose.ui.graphics.vect
 }
 
 @Composable
-private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean) {
+private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean, onRegenerate: () -> Unit, onEdit: () -> Unit, isLastAssistant: Boolean) {
+    var thoughtExpanded by remember(message.id) { mutableStateOf(false) }
     val context = LocalContext.current
-    val copyLabel = if (message.isUser) {
-        if (isAr) "نسخ رسالتك المرسلة" else "Copy your sent message"
+    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    val copyText: (String) -> Unit = { value -> clipboard?.setPrimaryClip(ClipData.newPlainText("Bayan", value)) }
+    if (message.isUser) {
+        Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)) {
+                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 15.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (message.text.isNotBlank()) SelectionContainer { Text(message.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                    message.attachments.forEach { AttachmentRow(it) }
+                }
+            }
+        }
     } else {
-        if (isAr) "نسخ الرد كاملًا" else "Copy full reply"
-    }
-    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = if (message.isUser) Arrangement.Start else Arrangement.End) {
-        Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 360.dp), color = if (message.isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(16.dp)) {
-            Column(modifier = androidx.compose.ui.Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (message.text.isNotBlank()) SelectionContainer { Text(message.text) }
-                message.attachments.forEach { AttachmentRow(it) }
-                if (message.text.isNotBlank()) {
-                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText(copyLabel, message.text))
-                                android.widget.Toast.makeText(
-                                    context,
-                                    if (message.isUser) pick(isAr, "تم نسخ رسالتك المرسلة", "Sent message copied")
-                                    else pick(isAr, "تم نسخ الرد كاملًا", "Full reply copied"),
-                                    android.widget.Toast.LENGTH_SHORT
-                                ).show()
-                            },
-                            modifier = androidx.compose.ui.Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = copyLabel, modifier = androidx.compose.ui.Modifier.size(17.dp))
+        Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = androidx.compose.ui.Modifier.size(28.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(16.dp)) }
+                }
+                Text("Bayan · AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val thought = Regex("(?s)<think>(.*?)</think>").find(message.text)?.groupValues?.getOrNull(1)?.trim()
+            val body = Regex("(?s)<think>.*?</think>").replace(message.text, "").trim()
+            if (!thought.isNullOrBlank()) {
+                Surface(onClick = { thoughtExpanded = !thoughtExpanded }, color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(14.dp)) {
+                    Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(11.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Psychology, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(17.dp))
+                            Text(pick(isAr, "التفكير", "Reasoning"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                            Text(if (thoughtExpanded) "−" else "+", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        AnimatedVisibility(visible = thoughtExpanded) {
+                            Text(thought, modifier = androidx.compose.ui.Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
+            }
+            MarkdownContent(body, isAr, copyText)
+            message.attachments.forEach { AttachmentRow(it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { copyText(message.text) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الرد", "Copy response"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
+                if (isLastAssistant) IconButton(onClick = onRegenerate, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Refresh, pick(isAr, "إعادة التوليد", "Regenerate"), modifier = androidx.compose.ui.Modifier.size(19.dp)) }
+                IconButton(onClick = onEdit, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Edit, pick(isAr, "تعديل النص", "Edit text"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
+                IconButton(onClick = {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, message.text) }
+                    context.startActivity(android.content.Intent.createChooser(intent, pick(isAr, "مشاركة الرد", "Share response")))
+                }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Share, pick(isAr, "مشاركة", "Share"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
             }
         }
     }
 }
 
 @Composable
+private fun MarkdownContent(markdown: String, isAr: Boolean, onCopy: (String) -> Unit) {
+    val parts = remember(markdown) { Regex("```([\w+-]*)\s*\n([\s\S]*?)```").findAll(markdown).toList() }
+    if (parts.isEmpty()) {
+        SelectionContainer { MarkdownLines(markdown, isAr) }
+        return
+    }
+    var cursor = 0
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        parts.forEach { block ->
+            if (block.range.first > cursor) SelectionContainer { MarkdownLines(markdown.substring(cursor, block.range.first).trim(), isAr) }
+            val language = block.groupValues[1].ifBlank { "code" }
+            val code = block.groupValues[2].trimEnd()
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(14.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+                Column {
+                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(language, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(androidx.compose.ui.Modifier.weight(1f))
+                        IconButton(onClick = { onCopy(code) }, modifier = androidx.compose.ui.Modifier.size(28.dp)) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الكود", "Copy code"), modifier = androidx.compose.ui.Modifier.size(15.dp)) }
+                    }
+                    SelectionContainer { Text(highlightCode(code), modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, lineHeight = 19.sp) }
+                }
+            }
+            cursor = block.range.last + 1
+        }
+        if (cursor < markdown.length) SelectionContainer { MarkdownLines(markdown.substring(cursor).trim(), isAr) }
+    }
+}
+
+@Composable
+private fun MarkdownLines(text: String, isAr: Boolean) {
+    val lines = text.lines()
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        var index = 0
+        while (index < lines.size) {
+            val line = lines[index].trimEnd()
+            when {
+                line.isBlank() -> { Spacer(androidx.compose.ui.Modifier.height(2.dp)); index++ }
+                line.startsWith("|") -> {
+                    val tableLines = mutableListOf<String>()
+                    while (index < lines.size && lines[index].trimStart().startsWith("|")) {
+                        tableLines += lines[index].trim()
+                        index++
+                    }
+                    val rows = tableLines.filterNot { it.replace("|", "").replace(":", "").replace("-", "").isBlank() }
+                        .map { row -> row.trim('|').split('|').map(String::trim) }
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(10.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        Column(modifier = androidx.compose.ui.Modifier.padding(6.dp)) {
+                            rows.forEachIndexed { rowIndex, cells ->
+                                Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+                                    cells.forEach { cell ->
+                                        Text(inlineMarkdown(cell), modifier = androidx.compose.ui.Modifier.weight(1f).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant).padding(horizontal = 7.dp, vertical = 6.dp), style = if (rowIndex == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodySmall, fontWeight = if (rowIndex == 0) FontWeight.Bold else FontWeight.Normal)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                line.startsWith("### ") -> { Text(line.removePrefix("### "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); index++ }
+                line.startsWith("## ") -> { Text(line.removePrefix("## "), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); index++ }
+                line.startsWith("# ") -> { Text(line.removePrefix("# "), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); index++ }
+                line.startsWith("- ") || line.startsWith("* ") || Regex("^\\d+\\. ").containsMatchIn(line) -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(if (line.startsWith("-") || line.startsWith("*")) "•" else line.substringBefore(" "), color = MaterialTheme.colorScheme.primary); Text(inlineMarkdown(line.substringAfter(" ")), modifier = androidx.compose.ui.Modifier.weight(1f)) }
+                    index++
+                }
+                line.startsWith("> ") -> { Text(line.removePrefix("> "), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(start = 10.dp).border(width = 2.dp, color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(2.dp)).padding(start = 8.dp)); index++ }
+                else -> { Text(inlineMarkdown(line), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, lineHeight = 25.sp); index++ }
+            }
+        }
+    }
+}
+
+private fun inlineMarkdown(source: String): AnnotatedString = buildAnnotatedString {
+    val regex = Regex("(\*\*.+?\*\*|`[^`]+`|\*[^*]+\*)")
+    var pos = 0
+    regex.findAll(source).forEach { m ->
+        append(source.substring(pos, m.range.first))
+        val token = m.value
+        when {
+            token.startsWith("**") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(token.drop(2).dropLast(2)) }
+            token.startsWith("`") -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x223F51B5))) { append(token.drop(1).dropLast(1)) }
+            else -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(token.drop(1).dropLast(1)) }
+        }
+        pos = m.range.last + 1
+    }
+    append(source.substring(pos))
+}
+
+private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString {
+    val keywords = setOf("fun", "val", "var", "if", "else", "return", "class", "import", "from", "def", "const", "let", "function", "true", "false", "null", "for", "in", "when", "suspend")
+    val tokenPattern = Regex("//.*|#.*|\"[^\"]*\"|'[^']*'|\b[A-Za-z_][A-Za-z0-9_]*\b|\b\d+\b")
+    var pos = 0
+    tokenPattern.findAll(code).forEach { m ->
+        append(code.substring(pos, m.range.first))
+        val token = m.value
+        val color = when {
+            token.startsWith("//") || token.startsWith("#") -> Color(0xFF7F8C75)
+            token.startsWith("\"") || token.startsWith("'") -> Color(0xFFB86A4A)
+            token in keywords -> Color(0xFF8B70D6)
+            token.firstOrNull()?.isDigit() == true -> Color(0xFFB58640)
+            else -> Color(0xFF5B9D9A)
+        }
+        withStyle(SpanStyle(color = color, fontFamily = FontFamily.Monospace)) { append(token) }
+        pos = m.range.last + 1
+    }
+    append(code.substring(pos))
+}
+
+@Composable
 private fun AttachmentChip(attachment: ChatAttachment, onRemove: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = androidx.compose.ui.Modifier.padding(start = 8.dp)) {
-            Icon(if (attachment.isImage) Icons.Rounded.Image else Icons.Rounded.Description, null, modifier = androidx.compose.ui.Modifier.size(16.dp))
-            Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = androidx.compose.ui.Modifier.widthIn(max = 130.dp).padding(horizontal = 5.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = androidx.compose.ui.Modifier.padding(start = 6.dp)) {
+            if (attachment.isImage) AsyncImage(model = attachment.uri, contentDescription = attachment.name, contentScale = ContentScale.Crop, modifier = androidx.compose.ui.Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)))
+            else Icon(Icons.Rounded.Description, null, modifier = androidx.compose.ui.Modifier.size(18.dp))
+            Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = androidx.compose.ui.Modifier.widthIn(max = 130.dp).padding(horizontal = 6.dp))
             IconButton(onClick = onRemove, modifier = androidx.compose.ui.Modifier.size(25.dp)) { Icon(Icons.Rounded.Close, "Remove", modifier = androidx.compose.ui.Modifier.size(15.dp)) }
         }
     }

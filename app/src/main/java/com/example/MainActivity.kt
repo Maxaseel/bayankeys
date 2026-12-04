@@ -532,6 +532,8 @@ private fun BayanAppShell(
                             onSaveChatAiCredentials = viewModel::saveChatAiCredentials,
                             onFetchChatModels = viewModel::fetchChatModels,
                             onSend = viewModel::sendChatMessage,
+                            onStopGeneration = viewModel::stopChatGeneration,
+                            onRegenerate = viewModel::regenerateChatReply,
                             onClear = viewModel::clearChat,
                             onStartNewChat = viewModel::startNewChat,
                             onOpenSession = viewModel::openChatSession,

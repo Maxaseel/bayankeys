@@ -180,6 +180,7 @@ class BayanViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var chatMessageId = 0L
+    private var chatRequestJob: Job? = null
     private val _activeChatSessionId = MutableStateFlow<Long?>(null)
     val activeChatSessionId: StateFlow<Long?> = _activeChatSessionId.asStateFlow()
     private val _temporaryChat = MutableStateFlow(false)
@@ -212,24 +213,57 @@ class BayanViewModel(
         _chatBusy.value = true
         _chatError.value = null
         persistActiveChat()
-        viewModelScope.launch {
-            val context = conversation.joinToString("\n\n") { message ->
-                if (message.isUser) "المستخدم: ${message.text}" else "المساعد: ${message.text}"
-            }.takeLast(24000)
-            val prompt = if (context.isBlank()) text else context
-            val result = aiService.chat(prompt, attachments, chatAiConfig.value)
-            _chatBusy.value = false
-            result.fold(
-                onSuccess = { reply ->
-                    _chatMessages.value = _chatMessages.value + ChatMessage(++chatMessageId, reply, isUser = false)
-                    persistActiveChat()
-                },
-                onFailure = { error ->
-                    _chatError.value = error.message ?: "تعذر تنفيذ طلب الدردشة"
-                    persistActiveChat()
+        runChatRequest(conversation, attachments)
+    }
+
+    fun regenerateChatReply() {
+        if (_chatBusy.value) return
+        val lastUserIndex = _chatMessages.value.indexOfLast { it.isUser }
+        if (lastUserIndex < 0) return
+        val conversation = _chatMessages.value.take(lastUserIndex + 1)
+        _chatMessages.value = conversation
+        _chatError.value = null
+        _chatBusy.value = true
+        persistActiveChat()
+        runChatRequest(conversation, conversation.lastOrNull()?.attachments.orEmpty())
+    }
+
+    fun stopChatGeneration() {
+        chatRequestJob?.cancel()
+        chatRequestJob = null
+        _chatBusy.value = false
+    }
+
+    private fun runChatRequest(conversation: List<ChatMessage>, attachments: List<ChatAttachment>) {
+        chatRequestJob?.cancel()
+        lateinit var requestJob: Job
+        requestJob = viewModelScope.launch {
+            try {
+                val context = conversation.joinToString("\n\n") { message ->
+                    if (message.isUser) "المستخدم: ${message.text}" else "المساعد: ${message.text}"
+                }.takeLast(24000)
+                val prompt = if (context.isBlank()) conversation.lastOrNull()?.text.orEmpty() else context
+                val result = aiService.chat(prompt, attachments, chatAiConfig.value)
+                result.fold(
+                    onSuccess = { reply ->
+                        _chatMessages.value = _chatMessages.value + ChatMessage(++chatMessageId, reply, isUser = false)
+                        persistActiveChat()
+                    },
+                    onFailure = { error ->
+                        _chatError.value = error.message ?: "تعذر تنفيذ طلب الدردشة"
+                        persistActiveChat()
+                    }
+                )
+            } catch (_: CancellationException) {
+                // Cancellation is an expected user action via Stop.
+            } finally {
+                if (chatRequestJob === requestJob) {
+                    _chatBusy.value = false
+                    chatRequestJob = null
                 }
-            )
+            }
         }
+        chatRequestJob = requestJob
     }
 
     fun selectChatAiProvider(provider: AiProviderType) {
