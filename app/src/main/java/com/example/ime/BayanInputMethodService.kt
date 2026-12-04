@@ -345,8 +345,8 @@ class BayanInputMethodService :
         ) {
             currentInputConnection?.finishComposingText()
             composingWord.clear()
-            refreshSuggestions()
-        } else if (composingWord.isEmpty() && (oldSelStart != newSelStart || oldSelEnd != newSelEnd)) {
+        }
+        if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
             refreshSuggestions()
         }
     }
@@ -558,13 +558,21 @@ class BayanInputMethodService :
 
     private fun applySuggestion(candidate: SuggestionCandidate) {
         val ic = currentInputConnection ?: return
-        val contextBeforeInsertion = wordsBeforeCursor(excludeComposing = true).orEmpty()
+        val cursorContext = cursorWordContext()
+        val contextBeforeInsertion = cursorContext?.wordsBeforeCurrentWord
+            ?: wordsBeforeCursor(excludeComposing = true).orEmpty()
         dismissRecentClipSuggestion()
         ic.beginBatchEdit()
-        if (candidate.replacesComposing && composingWord.isNotEmpty()) {
+        if (candidate.replacesComposing && composingWord.isNotEmpty() && cursorContext?.suffix.isNullOrEmpty()) {
             ic.setComposingText(candidate.text, 1)
             ic.finishComposingText()
             ic.commitText(" ", 1)
+        } else if (candidate.replacesComposing && !cursorContext?.currentWord.isNullOrBlank()) {
+            // The cursor can be inside a committed word. Remove only that word's
+            // prefix/suffix around the cursor, then insert the selected word.
+            ic.finishComposingText()
+            ic.deleteSurroundingText(cursorContext?.prefix?.length ?: 0, cursorContext?.suffix?.length ?: 0)
+            ic.commitText("${candidate.text} ", 1)
         } else {
             ic.finishComposingText()
             ic.commitText("${candidate.text} ", 1)
@@ -624,12 +632,19 @@ class BayanInputMethodService :
         refreshSuggestions()
     }
 
+    private fun cursorWordContext(): CursorWordContext? {
+        val ic = currentInputConnection ?: return null
+        val beforeCursor = ic.getTextBeforeCursor(512, 0)?.toString() ?: return null
+        val afterCursor = ic.getTextAfterCursor(512, 0)?.toString().orEmpty()
+        return CursorWordContext.from(beforeCursor, afterCursor)
+    }
+
     private fun wordsBeforeCursor(excludeComposing: Boolean): List<String>? {
-        val beforeCursor = currentInputConnection?.getTextBeforeCursor(512, 0)?.toString() ?: return null
-        val prefix = if (excludeComposing && composingWord.isNotEmpty() && beforeCursor.endsWith(composingWord.toString())) {
-            beforeCursor.dropLast(composingWord.length)
-        } else beforeCursor
-        return Regex("[\\p{L}\\p{M}\\p{N}]+").findAll(prefix).map { it.value }.toList()
+        val context = cursorWordContext() ?: return null
+        if (excludeComposing) return context.wordsBeforeCurrentWord
+        return Regex("[\\p{L}\\p{M}\\p{N}]+").findAll(
+            currentInputConnection?.getTextBeforeCursor(512, 0)?.toString().orEmpty()
+        ).map { it.value }.toList()
     }
 
     private fun deleteLearnedSuggestion(candidate: SuggestionCandidate) {
@@ -646,8 +661,10 @@ class BayanInputMethodService :
     private fun refreshSuggestions() {
         suggestionJob?.cancel()
         suggestionJob = serviceScope.launch {
-            val currentWord = composingWord.toString()
-            val editorWords = wordsBeforeCursor(excludeComposing = currentWord.isNotEmpty())
+            val cursorContext = cursorWordContext()
+            val currentWord = cursorContext?.query ?: composingWord.toString()
+            val editorWords = cursorContext?.wordsBeforeCurrentWord
+                ?: wordsBeforeCursor(excludeComposing = currentWord.isNotEmpty())
             val contextWords = editorWords.orEmpty()
             val cursorPreviousWord = contextWords.lastOrNull() ?: if (editorWords == null) previousWord else null
             val cursorPreviousPreviousWord = contextWords.getOrNull(contextWords.lastIndex - 1)
