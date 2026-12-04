@@ -299,6 +299,7 @@ private fun BayanAppShell(
     val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
     val chatError by viewModel.chatError.collectAsStateWithLifecycle()
     val chatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
+    val activeChatSessionId by viewModel.activeChatSessionId.collectAsStateWithLifecycle()
     val temporaryChat by viewModel.temporaryChat.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
@@ -520,6 +521,7 @@ private fun BayanAppShell(
                             isAr = isAr,
                             messages = chatMessages,
                             sessions = chatSessions,
+                            activeChatSessionId = activeChatSessionId,
                             isBusy = chatBusy,
                             errorMessage = chatError,
                             temporaryChat = temporaryChat,

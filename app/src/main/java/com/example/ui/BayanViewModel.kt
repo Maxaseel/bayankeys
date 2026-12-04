@@ -245,10 +245,25 @@ class BayanViewModel(
         lateinit var requestJob: Job
         requestJob = viewModelScope.launch {
             try {
-                val context = conversation.joinToString("\n\n") { message ->
-                    if (message.isUser) "المستخدم: ${message.text}" else "المساعد: ${message.text}"
-                }.takeLast(24000)
-                val prompt = if (context.isBlank()) conversation.lastOrNull()?.text.orEmpty() else context
+                val currentUserText = conversation.lastOrNull { it.isUser }?.text.orEmpty()
+                val contextMessages = if (attachments.isNotEmpty()) emptyList() else conversation.takeLast(8)
+                val contextParts = ArrayDeque<String>()
+                var contextLength = 0
+                for (message in contextMessages.asReversed()) {
+                    val safeText = if (message.isUser) message.text else com.example.ui.ThinkingParser.parse(message.text).answer
+                    if (safeText.isBlank()) continue
+                    val formatted = if (message.isUser) "المستخدم: $safeText" else "المساعد: $safeText"
+                    if (contextLength + formatted.length > 24000) {
+                        if (contextParts.isEmpty()) contextParts.addFirst(formatted.takeLast(24000))
+                        break
+                    }
+                    contextParts.addFirst(formatted)
+                    contextLength += formatted.length + 2
+                }
+                val context = contextParts.joinToString("\n\n")
+                // File/image requests receive only the current user instruction; prior turns
+                // from this chat cannot contaminate document or image analysis.
+                val prompt = if (attachments.isNotEmpty()) currentUserText else context.ifBlank { currentUserText }
                 val streamed = StringBuilder()
                 aiService.chatStream(prompt, attachments, chatAiConfig.value).collect { chunk ->
                     streamed.append(chunk)

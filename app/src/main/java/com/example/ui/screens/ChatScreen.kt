@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Paid
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -120,6 +121,7 @@ import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
 import java.util.Locale
+import java.io.InputStreamReader
 import kotlinx.coroutines.launch
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -131,6 +133,7 @@ fun ChatScreen(
     isAr: Boolean,
     messages: List<ChatMessage>,
     sessions: List<ChatSession>,
+    activeChatSessionId: Long?,
     isBusy: Boolean,
     errorMessage: String?,
     temporaryChat: Boolean,
@@ -158,6 +161,8 @@ fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showModelDialog by remember { mutableStateOf(false) }
+    var drawerSearch by remember { mutableStateOf("") }
+    var showDrawerOptions by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var wasNearBottom by remember { mutableStateOf(true) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -175,7 +180,7 @@ fun ChatScreen(
                 } ?: 0L
                 val extension = name.substringAfterLast('.', "").lowercase(Locale.US)
                 val extracted = if (mime.startsWith("text/") || extension in setOf("txt", "md", "csv", "json", "xml", "kt", "java")) {
-                    resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(12000) }
+                    resolver.openInputStream(uri)?.use(::readUtf8AttachmentWithLimit)
                 } else null
                 ChatAttachment(uri, name, mime, size, extracted)
             }.getOrNull()
@@ -202,39 +207,86 @@ fun ChatScreen(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet {
-                Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(pick(isAr, "سجل المحادثات", "Chat history"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = androidx.compose.ui.Modifier.padding(8.dp))
-                    HistoryAction(pick(isAr, "دردشة جديدة", "New chat"), Icons.Rounded.Add, MaterialTheme.colorScheme.primaryContainer) {
-                        onStartNewChat(false)
-                        scope.launch { drawerState.close() }
-                    }
-                    HistoryAction(pick(isAr, "دردشة مؤقتة", "Temporary chat"), Icons.Rounded.Shield, MaterialTheme.colorScheme.secondaryContainer) {
-                        onStartNewChat(true)
-                        scope.launch { drawerState.close() }
-                    }
-                    HistoryAction(pick(isAr, "مسح المحادثة الحالية", "Clear current chat"), Icons.Rounded.Close, MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        onClear()
-                        scope.launch { drawerState.close() }
-                    }
-                    sessions.forEach { session ->
-                        Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                onClick = { onOpenSession(session); scope.launch { drawerState.close() } },
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = androidx.compose.ui.Modifier.weight(1f)
-                            ) {
-                                Text(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = androidx.compose.ui.Modifier.padding(11.dp))
+                Column(
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().fillMaxSize()
+                        .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(pick(isAr, "سجل المحادثات", "Chat history"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = androidx.compose.ui.Modifier.weight(1f))
+                        Box {
+                            IconButton(onClick = { showDrawerOptions = true }) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = pick(isAr, "خيارات السجل", "History options"))
                             }
-                            IconButton(onClick = { onTogglePinSession(session) }) {
-                                Icon(Icons.Rounded.PushPin, contentDescription = null, tint = if (session.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            DropdownMenu(expanded = showDrawerOptions, onDismissRequest = { showDrawerOptions = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(pick(isAr, "مسح المحادثة الحالية", "Clear current chat")) },
+                                    leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+                                    enabled = messages.isNotEmpty() && !isBusy,
+                                    onClick = { showDrawerOptions = false; onClear(); scope.launch { drawerState.close() } }
+                                )
                             }
-                            IconButton(onClick = { onDeleteSession(session) }) {
-                                Icon(Icons.Rounded.Close, contentDescription = pick(isAr, "حذف", "Delete"))
+                        }
+                        IconButton(onClick = { scope.launch { drawerState.close() } }) {
+                            Icon(Icons.Rounded.Close, contentDescription = pick(isAr, "إغلاق", "Close"))
+                        }
+                    }
+                    Surface(
+                        onClick = { onStartNewChat(false); scope.launch { drawerState.close() } },
+                        enabled = !isBusy, color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(16.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(pick(isAr, "دردشة جديدة", "New chat"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Surface(
+                        onClick = { onStartNewChat(true); scope.launch { drawerState.close() } },
+                        enabled = !isBusy, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(14.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.size(19.dp))
+                            Column {
+                                Text(pick(isAr, "دردشة مؤقتة", "Temporary chat"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(pick(isAr, "لا تُحفظ في سجل المحادثات", "Not saved to history"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
-                    if (sessions.isEmpty()) Text(pick(isAr, "لا توجد محادثات محفوظة بعد", "No saved chats yet"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(8.dp))
+                    OutlinedTextField(
+                        value = drawerSearch, onValueChange = { drawerSearch = it },
+                        modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        placeholder = { Text(pick(isAr, "البحث في المحادثات", "Search chats")) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = if (drawerSearch.isNotEmpty()) ({ IconButton(onClick = { drawerSearch = "" }) { Icon(Icons.Rounded.Close, contentDescription = pick(isAr, "مسح البحث", "Clear search")) } }) else null
+                    )
+                    val visibleSessions = sessions.filter { it.title.contains(drawerSearch.trim(), ignoreCase = true) }
+                    val pinnedSessions = visibleSessions.filter { it.pinned }
+                    val otherSessions = visibleSessions.filterNot { it.pinned }
+                    if (pinnedSessions.isNotEmpty()) {
+                        Text(pick(isAr, "المثبتة", "Pinned"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(top = 2.dp))
+                        pinnedSessions.forEach { session ->
+                            HistorySessionItem(session, session.id == activeChatSessionId, isAr,
+                                onOpen = { onOpenSession(session); scope.launch { drawerState.close() } },
+                                onTogglePin = { onTogglePinSession(session) }, onDelete = { onDeleteSession(session) })
+                        }
+                    }
+                    if (otherSessions.isNotEmpty()) {
+                        Text(pick(isAr, "الأخيرة", "Recent"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(top = 2.dp))
+                        otherSessions.forEach { session ->
+                            HistorySessionItem(session, session.id == activeChatSessionId, isAr,
+                                onOpen = { onOpenSession(session); scope.launch { drawerState.close() } },
+                                onTogglePin = { onTogglePinSession(session) }, onDelete = { onDeleteSession(session) })
+                        }
+                    }
+                    if (visibleSessions.isEmpty()) {
+                        Text(
+                            pick(isAr, if (sessions.isEmpty()) "لا توجد محادثات محفوظة بعد" else "لا توجد نتائج مطابقة", if (sessions.isEmpty()) "No saved chats yet" else "No matching chats"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(vertical = 12.dp)
+                        )
+                    }
                 }
             }
         }
@@ -333,7 +385,7 @@ fun ChatScreen(
             }
             if (pendingAttachments.isNotEmpty()) {
                 Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    pendingAttachments.forEach { attachment -> AttachmentChip(attachment) { pendingAttachments = pendingAttachments - attachment } }
+                    pendingAttachments.forEach { attachment -> AttachmentChip(attachment, isAr) { pendingAttachments = pendingAttachments - attachment } }
                 }
             }
             Surface(
@@ -675,12 +727,66 @@ private fun ModelPriceBadge(pricing: AiModelPricing, isAr: Boolean, showPrice: B
 }
 
 @Composable
-private fun HistoryAction(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = color, shape = RoundedCornerShape(12.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = androidx.compose.ui.Modifier.padding(12.dp)) {
-            Icon(icon, contentDescription = null)
-            Text(title, modifier = androidx.compose.ui.Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
+private fun HistorySessionItem(
+    session: ChatSession,
+    selected: Boolean,
+    isAr: Boolean,
+    onOpen: () -> Unit,
+    onTogglePin: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuExpanded by remember(session.id) { mutableStateOf(false) }
+    Surface(
+        onClick = onOpen,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+    ) {
+        Row(modifier = androidx.compose.ui.Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = androidx.compose.ui.Modifier.weight(1f).padding(vertical = 12.dp)) {
+                Text(session.title.ifBlank { pick(isAr, "محادثة جديدة", "New chat") }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
+                if (selected) Text(pick(isAr, "المحادثة الحالية", "Current chat"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f))
+            }
+            if (session.pinned) Icon(Icons.Rounded.PushPin, contentDescription = pick(isAr, "مثبتة", "Pinned"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.size(17.dp))
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = pick(isAr, "خيارات المحادثة", "Conversation options"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                    DropdownMenuItem(
+                        text = { Text(pick(isAr, if (session.pinned) "إلغاء التثبيت" else "تثبيت", if (session.pinned) "Unpin" else "Pin")) },
+                        leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
+                        onClick = { menuExpanded = false; onTogglePin() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(pick(isAr, "حذف المحادثة", "Delete chat")) },
+                        leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+                        onClick = { menuExpanded = false; onDelete() }
+                    )
+                }
+            }
         }
+    }
+}
+
+private const val MAX_ATTACHMENT_TEXT_CHARS = 12_000
+
+private fun readUtf8AttachmentWithLimit(input: java.io.InputStream): String {
+    val reader = InputStreamReader(input, Charsets.UTF_8).buffered()
+    val content = StringBuilder(MAX_ATTACHMENT_TEXT_CHARS + 1)
+    val buffer = CharArray(2048)
+    while (content.length <= MAX_ATTACHMENT_TEXT_CHARS) {
+        val length = minOf(buffer.size, MAX_ATTACHMENT_TEXT_CHARS + 1 - content.length)
+        val count = reader.read(buffer, 0, length)
+        if (count < 0) break
+        if (count > 0) content.append(buffer, 0, count)
+    }
+    val truncated = content.length > MAX_ATTACHMENT_TEXT_CHARS
+    if (truncated) content.setLength(MAX_ATTACHMENT_TEXT_CHARS)
+    return buildString {
+        append(content)
+        if (truncated) append("\n\n[تنبيه: تجاوز الملف الحد الأقصى البالغ $MAX_ATTACHMENT_TEXT_CHARS حرفاً؛ أُرفق الجزء الأول فقط.]")
     }
 }
 
@@ -695,7 +801,7 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean, onRegenerate:
             Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)) {
                 Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 15.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     if (message.text.isNotBlank()) SelectionContainer { Text(message.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer) }
-                    message.attachments.forEach { AttachmentRow(it) }
+                    message.attachments.forEach { AttachmentRow(it, isAr) }
                 }
             }
         }
@@ -726,7 +832,7 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean, onRegenerate:
                 }
             }
             MarkdownContent(body, isAr, copyText)
-            message.attachments.forEach { AttachmentRow(it) }
+            message.attachments.forEach { AttachmentRow(it, isAr) }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { copyText(message.text) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الرد", "Copy response"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
                 if (isLastAssistant) IconButton(onClick = onRegenerate, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Refresh, pick(isAr, "إعادة التوليد", "Regenerate"), modifier = androidx.compose.ui.Modifier.size(19.dp)) }
@@ -849,25 +955,35 @@ private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString 
 }
 
 @Composable
-private fun AttachmentChip(attachment: ChatAttachment, onRemove: () -> Unit) {
+private fun AttachmentChip(attachment: ChatAttachment, isAr: Boolean, onRemove: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = androidx.compose.ui.Modifier.padding(start = 6.dp)) {
-            if (attachment.isImage) AsyncImage(model = attachment.uri, contentDescription = attachment.name, contentScale = ContentScale.Crop, modifier = androidx.compose.ui.Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)))
-            else Icon(Icons.Rounded.Description, null, modifier = androidx.compose.ui.Modifier.size(18.dp))
-            Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = androidx.compose.ui.Modifier.widthIn(max = 130.dp).padding(horizontal = 6.dp))
-            IconButton(onClick = onRemove, modifier = androidx.compose.ui.Modifier.size(25.dp)) { Icon(Icons.Rounded.Close, "Remove", modifier = androidx.compose.ui.Modifier.size(15.dp)) }
+        Column(modifier = androidx.compose.ui.Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (attachment.isImage) AsyncImage(model = attachment.uri, contentDescription = attachment.name, contentScale = ContentScale.Crop, modifier = androidx.compose.ui.Modifier.size(38.dp).clip(RoundedCornerShape(7.dp)))
+                else Icon(Icons.Rounded.Description, null, modifier = androidx.compose.ui.Modifier.size(18.dp))
+                Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, modifier = androidx.compose.ui.Modifier.widthIn(max = 130.dp).padding(horizontal = 6.dp))
+                IconButton(onClick = onRemove, modifier = androidx.compose.ui.Modifier.size(25.dp)) { Icon(Icons.Rounded.Close, "Remove", modifier = androidx.compose.ui.Modifier.size(15.dp)) }
+            }
+            if (attachment.extractedText?.contains("[تنبيه:") == true) {
+                Text(pick(isAr, "اقتُطع النص عند 12,000 حرف", "Text capped at 12,000 characters"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }
 
 @Composable
-private fun AttachmentRow(attachment: ChatAttachment) {
+private fun AttachmentRow(attachment: ChatAttachment, isAr: Boolean) {
     val context = LocalContext.current
     val bitmap = remember(attachment.uri) {
         if (!attachment.isImage) null else runCatching { BitmapFactory.decodeStream(context.contentResolver.openInputStream(attachment.uri))?.asImageBitmap() }.getOrNull()
     }
     if (bitmap != null) Image(bitmap, contentDescription = attachment.name, modifier = androidx.compose.ui.Modifier.size(130.dp), contentScale = ContentScale.Crop)
-    else Text("${attachment.name} · ${formatBytes(attachment.sizeBytes)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    else Column {
+        Text("${attachment.name} · ${formatBytes(attachment.sizeBytes)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (attachment.extractedText?.contains("[تنبيه:") == true) {
+            Text(pick(isAr, "اقتُطع النص عند 12,000 حرف", "Text capped at 12,000 characters"), fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+        }
+    }
 }
 
 private fun formatBytes(bytes: Long): String = when {
