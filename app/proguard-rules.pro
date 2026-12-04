@@ -1,21 +1,21 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Project-specific R8 rules.
+# Android, Compose, Room, and other dependencies contribute their own consumer
+# rules. Keep this file limited to code reached through annotations or the
+# PDFBox public API used by the app.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Room discovers database metadata and generated implementations through annotations.
+-keep @androidx.room.Entity class com.example.data.local.** { *; }
+-keep @androidx.room.Dao interface com.example.data.local.** { *; }
+-keep @androidx.room.Database class com.example.data.local.** { *; }
+-keep class com.example.data.local.BayanDatabase_Impl { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# PDF extraction is the only PDFBox integration in the app. Keep the entry points
+# and their public members; allow R8 to remove unrelated implementation code.
+-keep class com.tom_roush.pdfbox.android.PDFBoxResourceLoader { public *; }
+-keep class com.tom_roush.pdfbox.pdmodel.PDDocument { public *; }
+-keep class com.tom_roush.pdfbox.text.PDFTextStripper { public *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Preserve useful line information in release crash reports without retaining
+# source file names or disabling code shrinking.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

@@ -43,7 +43,9 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      // Keep debug builds easy to inspect; shrink only the distributable release APK.
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Signed release builds remain the default. CI may explicitly request an unsigned APK.
       signingConfig = if (providers.gradleProperty("unsignedRelease").orNull == "true") {
