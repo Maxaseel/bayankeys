@@ -11,7 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.AnnotatedString
@@ -44,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Stop
@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Button
@@ -365,6 +366,8 @@ fun ChatScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatModelPickerDialog(
     isAr: Boolean,
@@ -728,7 +731,7 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean, onRegenerate:
 
 @Composable
 private fun MarkdownContent(markdown: String, isAr: Boolean, onCopy: (String) -> Unit) {
-    val parts = remember(markdown) { Regex("```([\w+-]*)\s*\n([\s\S]*?)```").findAll(markdown).toList() }
+    val parts = remember(markdown) { Regex("""```([\w+-]*)\s*\n([\s\S]*?)```""").findAll(markdown).toList() }
     if (parts.isEmpty()) {
         SelectionContainer { MarkdownLines(markdown, isAr) }
         return
@@ -799,7 +802,7 @@ private fun MarkdownLines(text: String, isAr: Boolean) {
 }
 
 private fun inlineMarkdown(source: String): AnnotatedString = buildAnnotatedString {
-    val regex = Regex("(\*\*.+?\*\*|`[^`]+`|\*[^*]+\*)")
+    val regex = Regex("""(\*\*.+?\*\*|`[^`]+`|\*[^*]+\*)""")
     var pos = 0
     regex.findAll(source).forEach { m ->
         append(source.substring(pos, m.range.first))
@@ -816,7 +819,7 @@ private fun inlineMarkdown(source: String): AnnotatedString = buildAnnotatedStri
 
 private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString {
     val keywords = setOf("fun", "val", "var", "if", "else", "return", "class", "import", "from", "def", "const", "let", "function", "true", "false", "null", "for", "in", "when", "suspend")
-    val tokenPattern = Regex("//.*|#.*|\"[^\"]*\"|'[^']*'|\b[A-Za-z_][A-Za-z0-9_]*\b|\b\d+\b")
+    val tokenPattern = Regex("""//.*|#.*|"[^"]*"|'[^']*'|\b[A-Za-z_][A-Za-z0-9_]*\b|\b\d+\b""")
     var pos = 0
     tokenPattern.findAll(code).forEach { m ->
         append(code.substring(pos, m.range.first))
