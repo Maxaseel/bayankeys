@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AppStrings.pick
 import com.example.ui.ChatAttachment
+import com.example.ui.ThinkingParser
 import com.example.ui.ChatMessage
 import com.example.ui.ChatSession
 import com.example.ui.FetchedModelsState
@@ -706,9 +707,10 @@ private fun ChatMessageBubble(message: ChatMessage, isAr: Boolean, onRegenerate:
                 }
                 Text("Bayan · AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            // Render reasoning while tokens arrive, even before the model closes <think>.
-            val thought = Regex("(?s)<think>(.*?)(?:</think>|$)").find(message.text)?.groupValues?.getOrNull(1)?.trim()
-            val body = Regex("(?s)<think>.*?(?:</think>|$)").replace(message.text, "").trim()
+            // Supports tagged and plain-text reasoning labels during live generation.
+            val parsedText = remember(message.text) { ThinkingParser.parse(message.text) }
+            val thought = parsedText.thinking
+            val body = parsedText.answer
             if (!thought.isNullOrBlank()) {
                 Surface(onClick = { thoughtExpanded = !thoughtExpanded }, color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(11.dp)) {

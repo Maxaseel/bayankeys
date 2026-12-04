@@ -1,0 +1,53 @@
+package com.example.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ThinkingParserTest {
+    @Test
+    fun `extracts tagged reasoning and following answer`() {
+        val parsed = ThinkingParser.parse("<think>Need calculate.</think>Final answer is 42.")
+        assertEquals("Need calculate.", parsed.thinking)
+        assertEquals("Final answer is 42.", parsed.answer)
+        assertTrue(!parsed.isThinking)
+    }
+
+    @Test
+    fun `extracts text reasoning labels until final answer header`() {
+        val parsed = ThinkingParser.parse("Reasoning:\nCheck the steps.\nFinal Answer:\n42")
+        assertEquals("Check the steps.", parsed.thinking)
+        assertEquals("42", parsed.answer)
+        assertTrue(!parsed.isThinking)
+    }
+
+    @Test
+    fun `extracts each supported plain text label`() {
+        listOf("Thinking Process", "Thought", "Reasoning").forEach { label ->
+            val parsed = ThinkingParser.parse("$label: inspect.\nAnswer: done")
+            assertEquals("inspect.", parsed.thinking)
+            assertEquals("done", parsed.answer)
+        }
+    }
+
+    @Test
+    fun `supports Thought label through end of streamed segment`() {
+        val parsed = ThinkingParser.parse("Thought: Let me compare both options.")
+        assertEquals("Let me compare both options.", parsed.thinking)
+        assertEquals("", parsed.answer)
+        assertTrue(parsed.isThinking)
+    }
+
+    @Test
+    fun `does not leak partial Thinking Process header during streaming`() {
+        val response = "Thinking Process:\nCompare the choices.\nFinal Answer:\nChoose A"
+        for (index in 1.."Thinking Process:".length) {
+            val prefix = response.substring(0, index)
+            val parsed = ThinkingParser.parse(prefix)
+            assertTrue("Leaked prefix: $prefix", !parsed.answer.contains("Thinking Process", ignoreCase = true))
+        }
+        val complete = ThinkingParser.parse(response)
+        assertEquals("Compare the choices.", complete.thinking)
+        assertEquals("Choose A", complete.answer)
+    }
+}
