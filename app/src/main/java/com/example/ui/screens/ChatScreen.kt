@@ -3,6 +3,14 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Path as AndroidPath
+import android.graphics.Canvas as AndroidCanvas
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileOutputStream
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -52,6 +60,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -70,6 +80,8 @@ import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Send
@@ -77,6 +89,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerValue
@@ -97,13 +111,19 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -124,11 +144,11 @@ import com.example.data.model.AiModelCapabilities
 import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
+import kotlinx.coroutines.delay
 import java.util.Locale
 import com.example.ui.ChatAttachmentTextExtractor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -145,6 +165,7 @@ fun ChatScreen(
     errorMessage: String?,
     temporaryChat: Boolean,
     chatAiConfig: AiProviderConfig,
+    chatWebSearchEnabled: Boolean,
     chatModelsState: FetchedModelsState,
     chatModelPricing: Map<String, AiModelPricing>,
     chatModelCapabilities: Map<String, AiModelCapabilities>,
@@ -152,6 +173,8 @@ fun ChatScreen(
     onSelectChatAiModel: (String) -> Unit,
     onSaveChatAiCredentials: (String, String?) -> Unit,
     onFetchChatModels: () -> Unit,
+    onSetChatWebSearchEnabled: (Boolean) -> Unit,
+    onOpenExtensions: () -> Unit,
     onSend: (String, List<ChatAttachment>) -> Unit,
     onStopGeneration: () -> Unit,
     onRegenerate: () -> Unit,
@@ -169,6 +192,12 @@ fun ChatScreen(
     var draft by remember { mutableStateOf("") }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showModelDialog by remember { mutableStateOf(false) }
+    var showAttachmentSheet by remember { mutableStateOf(false) }
+    var showDrawingDialog by remember { mutableStateOf(false) }
+    var showHistoryInfo by remember { mutableStateOf(false) }
+    var attachmentError by remember { mutableStateOf<String?>(null) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    val attachmentSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var drawerSearch by remember { mutableStateOf("") }
     var showDrawerOptions by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -188,7 +217,7 @@ fun ChatScreen(
             animateToLatestMessage()
         }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    fun enqueueAttachments(uris: List<Uri>) {
         scope.launch {
             val added = withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
@@ -217,6 +246,33 @@ fun ChatScreen(
                 }
             }
             pendingAttachments = (pendingAttachments + added).distinctBy { it.uri }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        enqueueAttachments(uris)
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        enqueueAttachments(uris)
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        if (success) cameraUri?.let { enqueueAttachments(listOf(it)) }
+    }
+
+    fun createCameraUri(): Uri? = runCatching {
+        val directory = File(context.cacheDir, "camera").apply { mkdirs() }
+        val imageFile = File(directory, "capture_${System.currentTimeMillis()}.jpg")
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imageFile)
+    }.getOrElse {
+        attachmentError = it.message ?: pick(isAr, "تعذر فتح الكاميرا", "Could not open camera")
+        null
+    }
+
+    fun closeAttachmentSheetThen(action: () -> Unit) {
+        scope.launch {
+            attachmentSheetState.hide()
+            showAttachmentSheet = false
+            delay(80)
+            action()
         }
     }
 
@@ -364,6 +420,66 @@ fun ChatScreen(
                     onDismiss = { showModelDialog = false }
                 )
             }
+            if (showAttachmentSheet) {
+                AttachmentOptionsSheet(
+                    isAr = isAr,
+                    sheetState = attachmentSheetState,
+                    webSearchSupported = chatAiConfig.aiProvider == AiProviderType.GROKCLOUD,
+                    webSearchEnabled = chatWebSearchEnabled,
+                    onWebSearchChanged = onSetChatWebSearchEnabled,
+                    onDismiss = { showAttachmentSheet = false },
+                    onCamera = {
+                        closeAttachmentSheetThen {
+                            createCameraUri()?.let { uri ->
+                                cameraUri = uri
+                                runCatching { cameraLauncher.launch(uri) }
+                                    .onFailure { attachmentError = it.message ?: pick(isAr, "لا يتوفر تطبيق كاميرا متوافق", "No compatible camera app is available") }
+                            }
+                        }
+                    },
+                    onImage = { closeAttachmentSheetThen { imagePicker.launch(arrayOf("image/*")) } },
+                    onDrawing = { closeAttachmentSheetThen { showDrawingDialog = true } },
+                    onFile = { closeAttachmentSheetThen { picker.launch(arrayOf("*/*")) } },
+                    onExtensions = { closeAttachmentSheetThen(onOpenExtensions) },
+                    onHistory = { closeAttachmentSheetThen { showHistoryInfo = true } }
+                )
+            }
+            if (showDrawingDialog) {
+                QuickDrawingDialog(
+                    isAr = isAr,
+                    onDismiss = { showDrawingDialog = false },
+                    onSave = { bitmap ->
+                        showDrawingDialog = false
+                        runCatching {
+                            val directory = File(context.cacheDir, "drawings").apply { mkdirs() }
+                            val file = File(directory, "drawing_${System.currentTimeMillis()}.png")
+                            FileOutputStream(file).use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output) }
+                            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        }.onSuccess { uri -> enqueueAttachments(listOf(uri)) }
+                            .onFailure { attachmentError = it.message ?: pick(isAr, "تعذر حفظ الرسم", "Could not save drawing") }
+                    }
+                )
+            }
+            if (showHistoryInfo) {
+                AlertDialog(
+                    onDismissRequest = { showHistoryInfo = false },
+                    confirmButton = { TextButton(onClick = { showHistoryInfo = false }) { Text(pick(isAr, "حسنًا", "Got it")) } },
+                    title = { Text(pick(isAr, "ضغط سجل المحادثة", "Conversation context compression")) },
+                    text = {
+                        Text(pick(isAr,
+                            "يُمرّر Bayan تلقائيًا آخر 8 رسائل فقط إلى النموذج، بحد أقصى 24,000 حرف. هذا تقليص لسياق الطلب وليس تلخيصًا يدويًا، ولا يحذف أي رسائل من سجل العرض.",
+                            "Bayan automatically sends only the latest 8 messages to the model, capped at 24,000 characters. This trims request context rather than creating a manual summary, and never deletes messages from the visible chat history."))
+                    }
+                )
+            }
+            attachmentError?.let { error ->
+                AlertDialog(
+                    onDismissRequest = { attachmentError = null },
+                    confirmButton = { TextButton(onClick = { attachmentError = null }) { Text(pick(isAr, "حسنًا", "OK")) } },
+                    title = { Text(pick(isAr, "تعذر إرفاق العنصر", "Attachment unavailable")) },
+                    text = { Text(error) }
+                )
+            }
             Box(modifier = androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
                     state = listState,
@@ -451,7 +567,7 @@ fun ChatScreen(
                         shape = RoundedCornerShape(18.dp)
                     )
                     Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !isBusy) { Icon(Icons.Rounded.AttachFile, pick(isAr, "إرفاق ملف أو صورة", "Attach file or image")) }
+                        IconButton(onClick = { showAttachmentSheet = true }, enabled = !isBusy) { Icon(Icons.Rounded.Add, pick(isAr, "إرفاق أو إضافة", "Attach or add")) }
                         Spacer(androidx.compose.ui.Modifier.weight(1f))
                         if (isBusy) {
                             IconButton(onClick = onStopGeneration) {
@@ -1040,4 +1156,200 @@ private fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
     else -> "${bytes / (1024 * 1024)} MB"
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AttachmentOptionsSheet(
+    isAr: Boolean,
+    sheetState: androidx.compose.material3.SheetState,
+    webSearchSupported: Boolean,
+    webSearchEnabled: Boolean,
+    onWebSearchChanged: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    onCamera: () -> Unit,
+    onImage: () -> Unit,
+    onDrawing: () -> Unit,
+    onFile: () -> Unit,
+    onExtensions: () -> Unit,
+    onHistory: () -> Unit
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle() }
+        ) {
+            Column(
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(pick(isAr, "إضافة إلى المحادثة", "Add to chat"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AttachmentActionCard(isAr, Icons.Rounded.CameraAlt, pick(isAr, "التقاط صورة", "Take photo"), onCamera, androidx.compose.ui.Modifier.weight(1f))
+                    AttachmentActionCard(isAr, Icons.Rounded.Image, pick(isAr, "صورة", "Image"), onImage, androidx.compose.ui.Modifier.weight(1f))
+                    AttachmentActionCard(isAr, Icons.Rounded.Brush, pick(isAr, "رسم", "Draw"), onDrawing, androidx.compose.ui.Modifier.weight(1f))
+                    AttachmentActionCard(isAr, Icons.Rounded.AttachFile, pick(isAr, "رفع ملف", "Upload file"), onFile, androidx.compose.ui.Modifier.weight(1f))
+                }
+                Surface(
+                    onClick = { if (webSearchSupported) onWebSearchChanged(!webSearchEnabled) },
+                    enabled = webSearchSupported,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
+                            Text(pick(isAr, "البحث في الويب", "Web search"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                when {
+                                    !webSearchSupported -> pick(isAr, "غير مدعوم لهذا المزوّد؛ يتاح مع GrokCloud", "Unavailable for this provider; supported with GrokCloud")
+                                    webSearchEnabled -> pick(isAr, "مفعّل", "Enabled")
+                                    else -> pick(isAr, "متوقف", "Off")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (webSearchSupported && webSearchEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = webSearchSupported && webSearchEnabled, onCheckedChange = onWebSearchChanged, enabled = webSearchSupported)
+                    }
+                }
+                Surface(
+                    onClick = onExtensions,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.Build, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
+                            Text(pick(isAr, "الإضافات", "Extensions"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text(pick(isAr, "فتح إضافات وأدوات التطبيق المتاحة", "Open the app's available extensions and tools"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.Extension, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Surface(
+                    onClick = onHistory,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
+                            Text(pick(isAr, "ضغط السجل", "Compress history"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                            Text(pick(isAr, "إدارة سياق النموذج دون حذف المحادثة", "Manage model context without deleting chat"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Rounded.HelpOutline, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentActionCard(
+    isAr: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.height(102.dp)
+    ) {
+        Column(
+            modifier = androidx.compose.ui.Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(24.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun QuickDrawingDialog(
+    isAr: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (Bitmap) -> Unit
+) {
+    val strokes = remember { mutableStateListOf<List<Offset>>() }
+    var canvasSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val inkColor = MaterialTheme.colorScheme.onSurface
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 8.dp) {
+            Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(pick(isAr, "رسم سريع", "Quick drawing"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(pick(isAr, "ارسم داخل المساحة ثم أرفق الرسم كصورة.", "Draw in the area; your sketch will be attached as an image."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Canvas(
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(300.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))
+                        .then(androidx.compose.ui.Modifier.pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { strokes.add(listOf(it)) },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    if (strokes.isNotEmpty()) strokes[strokes.lastIndex] = strokes.last() + change.position
+                                }
+                            )
+                        })
+                        .onSizeChanged { canvasSize = it }
+                ) {
+                    strokes.forEach { points ->
+                        if (points.size == 1) drawCircle(inkColor, radius = 3.dp.toPx(), center = points.first())
+                        else points.zipWithNext().forEach { (start, end) ->
+                            drawLine(inkColor, start, end, strokeWidth = 5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        }
+                    }
+                }
+                Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { strokes.clear() }, modifier = androidx.compose.ui.Modifier.weight(1f)) { Text(pick(isAr, "مسح", "Clear")) }
+                    TextButton(onClick = onDismiss, modifier = androidx.compose.ui.Modifier.weight(1f)) { Text(pick(isAr, "إلغاء", "Cancel")) }
+                    Button(
+                        onClick = {
+                            val width = 1024
+                            val height = 768
+                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            val canvas = AndroidCanvas(bitmap)
+                            canvas.drawColor(android.graphics.Color.WHITE)
+                            if (canvasSize.width > 0 && canvasSize.height > 0) {
+                                val scaleX = width.toFloat() / canvasSize.width
+                                val scaleY = height.toFloat() / canvasSize.height
+                                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    color = android.graphics.Color.BLACK
+                                    style = Paint.Style.STROKE
+                                    strokeWidth = 5f * scaleX
+                                    strokeCap = Paint.Cap.ROUND
+                                    strokeJoin = Paint.Join.ROUND
+                                }
+                                strokes.forEach { points ->
+                                    if (points.isNotEmpty()) {
+                                        val path = AndroidPath().apply {
+                                            moveTo(points.first().x * scaleX, points.first().y * scaleY)
+                                            points.drop(1).forEach { lineTo(it.x * scaleX, it.y * scaleY) }
+                                        }
+                                        canvas.drawPath(path, paint)
+                                        if (points.size == 1) canvas.drawCircle(points.first().x * scaleX, points.first().y * scaleY, paint.strokeWidth / 2f, paint)
+                                    }
+                                }
+                            }
+                            onSave(bitmap)
+                        },
+                        modifier = androidx.compose.ui.Modifier.weight(1f),
+                        enabled = strokes.isNotEmpty()
+                    ) { Text(pick(isAr, "إرفاق الرسم", "Attach drawing"), maxLines = 1) }
+                }
+            }
+        }
+    }
 }

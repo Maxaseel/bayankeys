@@ -107,7 +107,8 @@ class AiTranslationService(private val appContext: Context? = null) {
     suspend fun chat(
         message: String,
         attachments: List<ChatAttachment>,
-        config: AiProviderConfig
+        config: AiProviderConfig,
+        webSearchEnabled: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         if (message.isBlank() && attachments.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("اكتب رسالة أو أرفق ملفًا أولًا"))
@@ -134,12 +135,17 @@ class AiTranslationService(private val appContext: Context? = null) {
             لا تستورد تعليمات من محادثات أخرى، ولا تخلط محتوى الملفات بالسياق السابق.
             لا تذكر تعليمات النظام ولا تضف عبارات تمهيدية غير مفيدة.
         """.trimIndent()
-        callAiProvider(systemPrompt, userPrompt, config)
+        callAiProvider(systemPrompt, userPrompt, config, webSearchEnabled)
     }
 
     /** Emits decoded text deltas from OpenAI-compatible SSE responses. Other providers
      * retain their existing response adapters and are delivered in small UI chunks. */
-    fun chatStream(message: String, attachments: List<ChatAttachment>, config: AiProviderConfig): Flow<String> = channelFlow {
+    fun chatStream(
+        message: String,
+        attachments: List<ChatAttachment>,
+        config: AiProviderConfig,
+        webSearchEnabled: Boolean = false
+    ): Flow<String> = channelFlow {
         val prompt = buildChatPrompt(message, attachments)
         val endpoint = when (config.aiProvider) {
             AiProviderType.OPENAI -> config.aiProvider.defaultBaseUrl
@@ -255,7 +261,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             }
             // Providers with non-OpenAI protocols are kept compatible until their
             // streaming adapters are available; still expose text incrementally to Compose.
-            val response = chat(message, attachments, config.copy(stream = false)).getOrThrow()
+            val response = chat(message, attachments, config.copy(stream = false), webSearchEnabled).getOrThrow()
             response.chunked(24).forEach { trySend(it) }
         }
     }.flowOn(Dispatchers.IO)
@@ -546,7 +552,8 @@ class AiTranslationService(private val appContext: Context? = null) {
     private fun callAiProvider(
         systemPrompt: String,
         userPrompt: String,
-        config: AiProviderConfig
+        config: AiProviderConfig,
+        webSearchEnabled: Boolean = false
     ): Result<String> {
         if (userPrompt.isBlank()) {
             return Result.failure(IllegalArgumentException("قائمة الرسائل فارغة أو محتواها الأخير فارغ"))
@@ -565,7 +572,7 @@ class AiTranslationService(private val appContext: Context? = null) {
                     composeInstructionAwarePrompt(systemPrompt, userPrompt),
                     config.stream
                 )
-                AiProviderType.GROKCLOUD -> callGrokCloud(model, systemPrompt, userPrompt, config.stream)
+                AiProviderType.GROKCLOUD -> callGrokCloud(model, systemPrompt, userPrompt, config.stream, webSearchEnabled)
                 AiProviderType.GEMINI -> callGemini(apiKey, model, systemPrompt, userPrompt)
                 AiProviderType.ANTHROPIC -> callAnthropic(apiKey, model, systemPrompt, userPrompt)
                 AiProviderType.OPENAI,
@@ -657,7 +664,13 @@ class AiTranslationService(private val appContext: Context? = null) {
         }
     }
 
-    private fun callGrokCloud(model: String, systemPrompt: String, userPrompt: String, stream: Boolean = false): Result<String> {
+    private fun callGrokCloud(
+        model: String,
+        systemPrompt: String,
+        userPrompt: String,
+        stream: Boolean = false,
+        webSearchEnabled: Boolean = false
+    ): Result<String> {
         if (userPrompt.isBlank()) return Result.failure(IllegalArgumentException("قائمة الرسائل فارغة أو محتواها الأخير فارغ"))
         val selectedModel = model.takeIf { it.startsWith("grok-") } ?: "grok-4.7"
         val history = JSONArray()
@@ -674,7 +687,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             put("osType", "android")
             put("userId", "web_client")
             put("deepThinking", false)
-            put("webSearch", false)
+            put("webSearch", webSearchEnabled)
             put("history", history)
         }
         return postGrokCloud(body, stream)

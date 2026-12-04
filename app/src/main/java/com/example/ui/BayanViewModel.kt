@@ -104,6 +104,9 @@ class BayanViewModel(
     val chatAiConfig: StateFlow<AiProviderConfig> = settings.chatAiConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderConfig())
 
+    private val _chatWebSearchEnabled = MutableStateFlow(false)
+    val chatWebSearchEnabled: StateFlow<Boolean> = _chatWebSearchEnabled.asStateFlow()
+
     val enabledLanguages: StateFlow<List<KeyboardLanguage>> = settings.enabledLanguagesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf(KeyboardLanguage.ARABIC, KeyboardLanguage.ENGLISH))
 
@@ -301,7 +304,9 @@ class BayanViewModel(
                     append(continuationFrom.takeLast(8_000))
                 }
                 val streamed = StringBuilder()
-                aiService.chatStream(prompt, attachments, chatAiConfig.value).collect { chunk ->
+                val webSearchEnabled = _chatWebSearchEnabled.value &&
+                    chatAiConfig.value.aiProvider == AiProviderType.GROKCLOUD
+                aiService.chatStream(prompt, attachments, chatAiConfig.value, webSearchEnabled).collect { chunk ->
                     if (chunk == CHAT_STREAM_LENGTH_LIMIT_MARKER) {
                         reachedGenerationLimit = true
                     } else if (chunk == CHAT_STREAM_INTERRUPTED_MARKER) {
@@ -366,7 +371,12 @@ class BayanViewModel(
         _chatFetchedModelsState.value = FetchedModelsState.Idle
         _chatModelPricing.value = emptyMap()
         _chatModelCapabilities.value = emptyMap()
+        if (provider != AiProviderType.GROKCLOUD) _chatWebSearchEnabled.value = false
         viewModelScope.launch { settings.selectChatAiProvider(provider) }
+    }
+
+    fun setChatWebSearchEnabled(enabled: Boolean) {
+        _chatWebSearchEnabled.value = enabled && chatAiConfig.value.aiProvider == AiProviderType.GROKCLOUD
     }
 
     fun selectChatAiModel(model: String) {
