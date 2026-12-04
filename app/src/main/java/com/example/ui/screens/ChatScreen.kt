@@ -367,7 +367,6 @@ fun ChatScreen(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatModelPickerDialog(
     isAr: Boolean,
