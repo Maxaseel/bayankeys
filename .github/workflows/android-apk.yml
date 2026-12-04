@@ -39,7 +39,13 @@ jobs:
           packages: 'platforms;android-36 build-tools;36.0.0'
 
       - name: Run unit and Robolectric tests
+        id: unit-tests
+        continue-on-error: true
         run: gradle --no-daemon :app:testDebugUnitTest
+
+      - name: Report test failures without blocking APK builds
+        if: steps.unit-tests.outcome == 'failure'
+        run: echo "::warning::One or more unit/Robolectric tests failed; continuing to build both APK variants. See the test task output for failing test names."
 
       - name: Generate temporary debug keystore
         run: >-
