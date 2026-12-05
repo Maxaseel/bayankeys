@@ -392,18 +392,26 @@ class BayanViewModel(
 
     fun fetchChatModels() {
         val config = chatAiConfig.value
+        val seedModels = (config.aiProvider.suggestedModels + config.aiModel).distinct()
         _chatFetchedModelsState.value = FetchedModelsState.Loading
         _chatModelPricing.value = emptyMap()
         _chatModelCapabilities.value = emptyMap()
         viewModelScope.launch {
+            val metadataJob = launch {
+                _chatModelPricing.value = aiService.fetchModelPricing(config.aiProvider, seedModels)
+                _chatModelCapabilities.value = aiService.fetchModelCapabilities(config.aiProvider, seedModels)
+            }
             val result = aiService.fetchAvailableModels(config.aiProvider, config.aiApiKey, config.aiCustomBaseUrl)
             result.fold(
                 onSuccess = { models ->
+                    metadataJob.join()
                     _chatFetchedModelsState.value = FetchedModelsState.Success(models)
-                    _chatModelPricing.value = aiService.fetchModelPricing(config.aiProvider, models)
-                    _chatModelCapabilities.value = aiService.fetchModelCapabilities(config.aiProvider, models)
+                    val allModels = (seedModels + models).distinct()
+                    _chatModelPricing.value = aiService.fetchModelPricing(config.aiProvider, allModels)
+                    _chatModelCapabilities.value = aiService.fetchModelCapabilities(config.aiProvider, allModels)
                 },
                 onFailure = { error ->
+                    metadataJob.join()
                     _chatFetchedModelsState.value = FetchedModelsState.Error(error.message ?: "Failed to fetch models")
                 }
             )

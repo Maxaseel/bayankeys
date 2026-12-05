@@ -53,9 +53,16 @@ class AiTranslationService(private val appContext: Context? = null) {
     private val activeChatCall = AtomicReference<Call?>(null)
     @Volatile private var cachedModelsDevJson: String? = null
     @Volatile private var cachedModelsDevAtMs: Long = 0L
+    @Volatile private var cachedOpenRouterModelsJson: String? = null
+    @Volatile private var cachedOpenRouterModelsAtMs: Long = 0L
 
     suspend fun fetchModelCapabilities(provider: AiProviderType, modelIds: List<String>): Map<String, AiModelCapabilities> =
         withContext(Dispatchers.IO) {
+            if (provider == AiProviderType.OPENROUTER) {
+                val raw = fetchOpenRouterModelsJson()
+                return@withContext raw?.let { parseOpenRouterCapabilities(it, modelIds) }
+                    ?: modelIds.associateWith { AiModelCapabilities() }
+            }
             fetchModelPricing(provider, modelIds)
             val raw = cachedModelsDevJson
             if (raw == null) modelIds.associateWith { AiModelCapabilities() }
@@ -64,7 +71,12 @@ class AiTranslationService(private val appContext: Context? = null) {
 
     suspend fun fetchModelPricing(provider: AiProviderType, modelIds: List<String>): Map<String, AiModelPricing> =
         withContext(Dispatchers.IO) {
-            if (provider !in setOf(AiProviderType.GEMINI, AiProviderType.OPENAI, AiProviderType.ANTHROPIC, AiProviderType.GROQ, AiProviderType.OPENROUTER)) {
+            if (provider == AiProviderType.OPENROUTER) {
+                val raw = fetchOpenRouterModelsJson()
+                return@withContext raw?.let { parseOpenRouterPricing(it, modelIds) }
+                    ?: modelIds.associateWith { AiModelPricing() }
+            }
+            if (provider !in setOf(AiProviderType.GEMINI, AiProviderType.OPENAI, AiProviderType.ANTHROPIC, AiProviderType.GROQ)) {
                 return@withContext modelIds.associateWith { AiModelPricing() }
             }
             val now = System.currentTimeMillis()
@@ -93,6 +105,81 @@ class AiTranslationService(private val appContext: Context? = null) {
                 parseModelsDevPricing(raw, provider, modelIds)
             }
         }
+
+    @Synchronized
+    private fun fetchOpenRouterModelsJson(): String? {
+        val now = System.currentTimeMillis()
+        cachedOpenRouterModelsJson?.takeIf { now - cachedOpenRouterModelsAtMs < 24 * 60 * 60 * 1000L }
+            ?.let { return it }
+        val raw = runCatching {
+            val request = Request.Builder()
+                .url("https://openrouter.ai/api/v1/models")
+                .get()
+                .header("Accept", "application/json")
+                .header("User-Agent", "BayanKeys/1.0")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("OpenRouter models HTTP ${response.code}")
+                response.body?.string()?.also { body ->
+                    if (body.length > 20_000_000) throw IOException("OpenRouter model catalog response too large")
+                } ?: throw IOException("Empty OpenRouter model catalog")
+            }
+        }.getOrNull()
+        if (raw != null) {
+            cachedOpenRouterModelsJson = raw
+            cachedOpenRouterModelsAtMs = now
+        }
+        return raw
+    }
+
+    private fun fetchOpenRouterModelIds(): Result<List<String>> {
+        val raw = fetchOpenRouterModelsJson()
+            ?: return Result.failure(IOException("Unable to load OpenRouter model catalog"))
+        val data = runCatching { JSONObject(raw).optJSONArray("data") }.getOrNull() ?: JSONArray()
+        val ids = (0 until data.length()).mapNotNull { index ->
+            data.optJSONObject(index)?.optString("id")?.trim()?.takeIf(String::isNotBlank)
+        }.distinct()
+        return if (ids.isEmpty()) Result.failure(IOException("OpenRouter returned no models")) else Result.success(ids)
+    }
+
+    private fun parseOpenRouterPricing(rawJson: String, modelIds: List<String>): Map<String, AiModelPricing> {
+        val models = runCatching { JSONObject(rawJson).optJSONArray("data") }.getOrNull() ?: JSONArray()
+        val index = (0 until models.length()).mapNotNull { models.optJSONObject(it) }
+            .associateBy { it.optString("id").trim().lowercase() }
+        return modelIds.associateWith { id ->
+            val pricing = index[id.trim().lowercase()]?.optJSONObject("pricing")
+            val input = pricing?.optString("prompt")?.toDoubleOrNull()?.times(1_000_000.0)
+            val output = pricing?.optString("completion")?.toDoubleOrNull()?.times(1_000_000.0)
+            if (input == null || output == null || !input.isFinite() || !output.isFinite()) AiModelPricing()
+            else AiModelPricing(inputUsdPerMillion = input, outputUsdPerMillion = output, sourceAvailable = true)
+        }
+    }
+
+    private fun parseOpenRouterCapabilities(rawJson: String, modelIds: List<String>): Map<String, AiModelCapabilities> {
+        val models = runCatching { JSONObject(rawJson).optJSONArray("data") }.getOrNull() ?: JSONArray()
+        val index = (0 until models.length()).mapNotNull { models.optJSONObject(it) }
+            .associateBy { it.optString("id").trim().lowercase() }
+        return modelIds.associateWith { id ->
+            val model = index[id.trim().lowercase()] ?: return@associateWith AiModelCapabilities()
+            val architecture = model.optJSONObject("architecture")
+            val input = architecture?.optJSONArray("input_modalities").toStringList()
+            val output = architecture?.optJSONArray("output_modalities").toStringList()
+            val paramsArray = model.optJSONArray("supported_parameters")
+            val params = paramsArray.toStringList().map { it.lowercase() }.toSet()
+            AiModelCapabilities(
+                inputModalities = input,
+                outputModalities = output,
+                reasoning = paramsArray?.let { "reasoning" in params || "include_reasoning" in params },
+                toolCalling = paramsArray?.let { "tools" in params || "tool_choice" in params },
+                metadataAvailable = architecture?.has("input_modalities") == true || architecture?.has("output_modalities") == true || paramsArray != null
+            )
+        }
+    }
+
+    private fun JSONArray?.toStringList(): List<String> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
+    }
 
     suspend fun proofreadAndCorrect(
         text: String,
@@ -414,7 +501,7 @@ class AiTranslationService(private val appContext: Context? = null) {
         customBaseUrl: String
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
-        if (cleanKey.isBlank() && !provider.isApiKeyOptional(customBaseUrl)) {
+        if (cleanKey.isBlank() && !provider.isApiKeyOptional(customBaseUrl) && provider != AiProviderType.OPENROUTER) {
             return@withContext Result.failure(IllegalStateException("Enter an API key first to fetch available models."))
         }
         return@withContext try {
@@ -423,9 +510,9 @@ class AiTranslationService(private val appContext: Context? = null) {
                 AiProviderType.GROKCLOUD -> Result.success(provider.suggestedModels)
                 AiProviderType.GEMINI -> fetchGeminiModels(cleanKey)
                 AiProviderType.ANTHROPIC -> fetchAnthropicModels(cleanKey)
+                AiProviderType.OPENROUTER -> fetchOpenRouterModelIds()
                 AiProviderType.OPENAI,
                 AiProviderType.GROQ,
-                AiProviderType.OPENROUTER,
                 AiProviderType.CUSTOM -> {
                     if (provider == AiProviderType.CUSTOM && provider.isApiKeyOptional(customBaseUrl)) {
                         return@withContext Result.failure(IllegalStateException("المزوّد المخصص api.live لا يدعم جلب النماذج تلقائياً؛ سيُستخدم النموذج الافتراضي ${AiProviderType.EXAM1.defaultModel}."))

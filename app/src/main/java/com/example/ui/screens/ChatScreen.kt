@@ -588,6 +588,7 @@ private fun ChatModelPickerDialog(
     onFetchModels: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    LaunchedEffect(config.aiProvider) { onFetchModels() }
     var providerMenu by remember { mutableStateOf(false) }
     var query by remember(config.aiProvider) { mutableStateOf("") }
     var apiKey by remember(config.aiProvider) { mutableStateOf(config.aiApiKey) }
