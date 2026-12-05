@@ -6,6 +6,13 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -1452,20 +1459,21 @@ private fun QuickActionsPopupBar(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
             modifier = Modifier
-                .width(264.dp)
-                .height(64.dp)
-                .clickable { },
-            shape = RoundedCornerShape(22.dp),
+                .width(216.dp)
+                .height(50.dp)
+                .clickable(interactionSource = null, indication = null) { },
+            shape = RoundedCornerShape(18.dp),
             color = palette.toolbarBackground,
             contentColor = palette.text,
             border = BorderStroke(1.dp, palette.text.copy(alpha = if (palette.isDark) 0.18f else 0.14f)),
-            shadowElevation = 12.dp
+            shadowElevation = 8.dp
         ) {
             Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 7.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Children are deliberately declared in RTL reading order: rightmost to leftmost.
                 QuickActionIconButton(Icons.Rounded.Language, "تبديل اللغة", palette, onSwitchLanguage)
                 QuickActionIconButton(Icons.Rounded.ContentPaste, "الحافظة", palette, onClipboard)
                 QuickActionIconButton(Icons.Rounded.EmojiEmotions, "الإيموجي", palette, onEmoji)
@@ -1485,7 +1493,7 @@ private fun QuickActionIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(38.dp)
             .clip(CircleShape)
             .background(palette.specialKey)
             .clickable(onClick = onClick),
@@ -1495,7 +1503,7 @@ private fun QuickActionIconButton(
             imageVector = icon,
             contentDescription = description,
             tint = palette.accent,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(21.dp)
         )
     }
 }
@@ -1538,6 +1546,16 @@ private fun KeyboardKeyButton(
     var showLongPressOptions by remember { mutableStateOf(false) }
     var selectedLongPressIndex by remember { mutableIntStateOf(-1) }
     var isPressed by remember { mutableStateOf(false) }
+    var renderQuickActionsPopup by remember { mutableStateOf(quickActionsOpen) }
+
+    LaunchedEffect(quickActionsOpen) {
+        if (quickActionsOpen) {
+            renderQuickActionsPopup = true
+        } else if (renderQuickActionsPopup) {
+            delay(150)
+            renderQuickActionsPopup = false
+        }
+    }
 
     val noBg = palette.keyShape == KeyButtonShape.NO_BACKGROUND
     val bgColor = when (spec.kind) {
@@ -1805,9 +1823,9 @@ private fun KeyboardKeyButton(
                 }
             }
         }
-        if (quickActionsOpen && isQuickActionsTrigger) {
-            val quickActionsHeightPx = with(density) { 64.dp.roundToPx() }
-            val gapPx = with(density) { 8.dp.roundToPx() }
+        if (renderQuickActionsPopup && isQuickActionsTrigger) {
+            val quickActionsHeightPx = with(density) { 50.dp.roundToPx() }
+            val gapPx = with(density) { 4.dp.roundToPx() }
             Popup(
                 alignment = Alignment.TopCenter,
                 offset = IntOffset(0, -quickActionsHeightPx - gapPx),
@@ -1818,14 +1836,22 @@ private fun KeyboardKeyButton(
                     dismissOnClickOutside = true
                 )
             ) {
-                QuickActionsPopupBar(
-                    palette = palette,
-                    onSwitchLanguage = onQuickActionSwitchLanguage,
-                    onClipboard = onQuickActionClipboard,
-                    onEmoji = onQuickActionEmoji,
-                    onOneHanded = onQuickActionOneHanded,
-                    onSettings = onQuickActionSettings
-                )
+                AnimatedVisibility(
+                    visible = quickActionsOpen,
+                    enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.92f, animationSpec = tween(140)) +
+                        slideInVertically(animationSpec = tween(140)) { it / 8 },
+                    exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)) +
+                        slideOutVertically(animationSpec = tween(120)) { it / 8 }
+                ) {
+                    QuickActionsPopupBar(
+                        palette = palette,
+                        onSwitchLanguage = onQuickActionSwitchLanguage,
+                        onClipboard = onQuickActionClipboard,
+                        onEmoji = onQuickActionEmoji,
+                        onOneHanded = onQuickActionOneHanded,
+                        onSettings = onQuickActionSettings
+                    )
+                }
             }
         }
     }
