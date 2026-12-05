@@ -23,6 +23,28 @@ class ModelProviderAvatarTest {
     }
 
     @Test
+    fun `matches built-in provider aliases from id name and type`() {
+        assertEquals(ModelBrand.GOOGLE, resolveProviderBrand("gemini", "Google Gemini", "BUILT_IN"))
+        assertEquals(ModelBrand.OPENAI, resolveProviderBrand("openai", "OpenAI (ChatGPT)", "built-in"))
+        assertEquals(ModelBrand.OPENAI, resolveProviderBrand("chatgpt", "ChatGPT", "provider"))
+        assertEquals(ModelBrand.ANTHROPIC, resolveProviderBrand("anthropic", "Claude", "built-in"))
+        assertEquals(ModelBrand.DEEPSEEK, resolveProviderBrand("deepseek", "DeepSeek", "provider"))
+        assertEquals(ModelBrand.QWEN, resolveProviderBrand("qwen", "Qwen", "provider"))
+        assertEquals(ModelBrand.KIMI, resolveProviderBrand("moonshot", "Kimi", "provider"))
+        assertEquals(ModelBrand.MINIMAX, resolveProviderBrand("minimax", "MiniMax", "provider"))
+        assertEquals(ModelBrand.SILICONFLOW, resolveProviderBrand("siliconflow", "SiliconFlow", "custom"))
+        assertEquals(ModelBrand.GROK, resolveProviderBrand("xai", "Grok", "provider"))
+    }
+
+    @Test
+    fun `custom providers use a generic logo unless their name is recognized`() {
+        assertEquals(ModelBrand.KIMI, resolveProviderBrand("custom", "Kimi Compatible", "CUSTOM"))
+        assertEquals(ModelBrand.DEFAULT, resolveProviderBrand("custom-42", "Acme Gateway", "CUSTOM"))
+        assertEquals(ModelBrand.DEFAULT, resolveProviderBrand("openai-compatible", "OpenAI-Compatible", "CUSTOM"))
+        assertEquals(ModelBrand.LLAMA, resolveModelBrand("llama-unknown", "Llama", "Acme Gateway"))
+    }
+
+    @Test
     fun `uses generic vector for unknown models on OpenAI-compatible custom providers`() {
         assertEquals(ModelBrand.DEFAULT, resolveModelBrand("acme-newmodel", "Acme New Model", "Custom OpenAI-Compatible"))
     }

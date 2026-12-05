@@ -70,6 +70,7 @@ import com.example.data.model.TranslationProviderType
 import com.example.ui.AppStrings.pick
 import com.example.ui.ConnectionTestState
 import com.example.ui.FetchedModelsState
+import com.example.ui.components.ProviderBrandIcon
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -215,7 +216,17 @@ fun AiSettingsScreen(
                                     ),
                                     modifier = Modifier.testTag("provider_${provider.id}")
                                 ) {
-                                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        ProviderBrandIcon(
+                                            providerId = provider.id,
+                                            providerName = provider.displayNameEn,
+                                            providerType = provider.name,
+                                            size = 34.dp
+                                        )
                                         Text(
                                             text = if (isAr) provider.displayNameAr else provider.displayNameEn,
                                             style = MaterialTheme.typography.labelLarge,
@@ -305,6 +316,12 @@ fun AiSettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
+                                            ProviderBrandIcon(
+                                                providerId = custom.id.toString(),
+                                                providerName = custom.name,
+                                                providerType = AiProviderType.CUSTOM.name,
+                                                size = 34.dp
+                                            )
                                             Column {
                                                 Text(
                                                     text = custom.name,

@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -135,7 +136,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.AppStrings.pick
-import com.example.ui.components.ModelProviderAvatar
+import com.example.ui.components.ProviderBrandIcon
 import com.example.ui.ChatAttachment
 import com.example.ui.ThinkingParser
 import com.example.ui.ChatMessage
@@ -151,10 +152,7 @@ import com.example.ui.ChatAttachmentTextExtractor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import coil.ImageLoader
 import coil.compose.AsyncImage
-import coil.decode.SvgDecoder
-import coil.request.ImageRequest
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -589,12 +587,9 @@ private fun ChatModelPickerDialog(
     onDismiss: () -> Unit
 ) {
     LaunchedEffect(config.aiProvider) { onFetchModels() }
-    var providerMenu by remember { mutableStateOf(false) }
     var query by remember(config.aiProvider) { mutableStateOf("") }
     var apiKey by remember(config.aiProvider) { mutableStateOf(config.aiApiKey) }
     var customBaseUrl by remember(config.aiProvider) { mutableStateOf(config.aiCustomBaseUrl) }
-    val context = LocalContext.current
-    val logoImageLoader = remember(context) { ImageLoader.Builder(context).components { add(SvgDecoder.Factory()) }.build() }
     val fetchedModels = (modelsState as? FetchedModelsState.Success)?.models.orEmpty()
     val models = (config.aiProvider.suggestedModels + fetchedModels + config.aiModel)
         .distinct()
@@ -626,16 +621,55 @@ private fun ChatModelPickerDialog(
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(pick(isAr, "المزوّد", "Provider"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                androidx.compose.foundation.layout.Box {
-                    TextButton(onClick = { providerMenu = true }) { Text(if (isAr) config.aiProvider.displayNameAr else config.aiProvider.displayNameEn) }
-                    DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
-                        AiProviderType.entries.forEach { provider ->
-                            DropdownMenuItem(text = { Text(if (isAr) provider.displayNameAr else provider.displayNameEn) }, onClick = { providerMenu = false; onProviderSelected(provider) })
+                Spacer(androidx.compose.ui.Modifier.weight(1f))
+                Text("${models.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            LazyRow(
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp)
+            ) {
+                items(AiProviderType.entries, key = { it.id }) { provider ->
+                    val selected = provider == config.aiProvider
+                    val name = if (provider == AiProviderType.CUSTOM) {
+                        config.activeCustomProviderName.orEmpty()
+                    } else {
+                        provider.displayNameEn
+                    }
+                    Surface(
+                        onClick = { onProviderSelected(provider) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+                        modifier = androidx.compose.ui.Modifier
+                            .widthIn(min = 90.dp, max = 160.dp)
+                            .border(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(14.dp)
+                            )
+                    ) {
+                        Column(
+                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ProviderBrandIcon(
+                                providerId = provider.id,
+                                providerName = name,
+                                providerType = provider.name,
+                                size = 34.dp
+                            )
+                            Text(
+                                if (isAr) provider.displayNameAr else provider.displayNameEn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
-                Spacer(androidx.compose.ui.Modifier.weight(1f))
-                Text("${models.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (config.aiProvider.requiresApiKey) {
                 OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text(pick(isAr, "مفتاح API الخاص بالدردشة", "Chat API key")) })
@@ -666,7 +700,6 @@ private fun ChatModelPickerDialog(
                     model = model,
                     provider = config.aiProvider,
                     customName = config.activeCustomProviderName,
-                    logoImageLoader = logoImageLoader,
                     isSelected = model == config.aiModel,
                     capabilities = modelCaps,
                     pricing = pricing[model] ?: AiModelPricing(),
@@ -709,7 +742,6 @@ private fun ModelItemCard(
     model: String,
     provider: AiProviderType,
     customName: String?,
-    logoImageLoader: ImageLoader,
     isSelected: Boolean,
     capabilities: AiModelCapabilities,
     pricing: AiModelPricing,
@@ -725,10 +757,13 @@ private fun ModelItemCard(
     ) {
         Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // In RTL this leading provider/model marker appears on the right edge.
-            ModelProviderAvatar(
+            ProviderBrandIcon(
+                providerId = provider.id,
+                providerType = provider.name,
                 modelId = model,
                 modelName = model,
-                providerName = "${provider.id} ${customName.orEmpty()} ${provider.displayNameEn}"
+                providerName = "${customName.orEmpty()} ${provider.displayNameEn}",
+                preferProviderBrand = false
             )
             Column(modifier = androidx.compose.ui.Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(model, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, softWrap = true)
@@ -760,36 +795,6 @@ private fun ModelCapabilitiesRow(capabilities: AiModelCapabilities, model: Strin
         CapabilityTag(Icons.Rounded.TextFields, outputLabel, 0xFF258653)
         if (capabilities.toolCalling == true) CapabilityTag(Icons.Rounded.Build, pick(isAr, "أدوات", "Tools"), 0xFFD07B2E)
         if (capabilities.reasoning == true) CapabilityTag(Icons.Rounded.Psychology, pick(isAr, "تفكير", "Reasoning"), 0xFF4354A6)
-    }
-}
-
-@Composable
-private fun ProviderLogo(provider: AiProviderType, customName: String?, imageLoader: ImageLoader, size: androidx.compose.ui.unit.Dp) {
-    val context = LocalContext.current
-    val logoId = when (provider) {
-        AiProviderType.GEMINI -> "google"
-        else -> provider.id
-    }
-    val request = remember(logoId) {
-        ImageRequest.Builder(context).data("https://models.dev/logos/$logoId.svg").crossfade(true).build()
-    }
-    Surface(shape = RoundedCornerShape(17.dp), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = androidx.compose.ui.Modifier.size(size)) {
-        Box(contentAlignment = Alignment.Center) {
-            ModelProviderAvatar(
-                modelId = provider.defaultModel,
-                modelName = provider.defaultModel,
-                providerName = "${provider.id} ${customName.orEmpty()} ${provider.displayNameEn}",
-                modifier = androidx.compose.ui.Modifier.size(size * 0.66f),
-                size = size * 0.66f
-            )
-            AsyncImage(
-                model = request,
-                imageLoader = imageLoader,
-                contentDescription = "$logoId provider logo",
-                contentScale = ContentScale.Fit,
-                modifier = androidx.compose.ui.Modifier.padding(12.dp).fillMaxSize()
-            )
-        }
     }
 }
 
