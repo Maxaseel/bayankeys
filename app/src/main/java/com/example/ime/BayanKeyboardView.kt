@@ -12,6 +12,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -19,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -124,12 +126,17 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -1450,35 +1457,64 @@ private fun SuggestionStrip(
 @Composable
 private fun QuickActionsPopupBar(
     palette: ResolvedKeyboardPalette,
+    selectedIndex: Int,
+    onDragSelectionChanged: (Int) -> Unit,
+    onActionSelected: (Int) -> Unit,
     onSwitchLanguage: () -> Unit,
     onClipboard: () -> Unit,
     onEmoji: () -> Unit,
     onOneHanded: () -> Unit,
     onSettings: () -> Unit
 ) {
+    val density = LocalDensity.current
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
             modifier = Modifier
-                .width(216.dp)
+                .width(210.dp)
                 .height(50.dp)
                 .clickable(interactionSource = null, indication = null) { },
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(12.dp),
             color = palette.toolbarBackground,
             contentColor = palette.text,
             border = BorderStroke(1.dp, palette.text.copy(alpha = if (palette.isDark) 0.18f else 0.14f)),
-            shadowElevation = 8.dp
+            shadowElevation = 6.dp
         ) {
             Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 7.dp, vertical = 5.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        var dragIndex = -1
+                        detectDragGestures(
+                            onDragStart = { position ->
+                                dragIndex = quickActionIndexAt(
+                                    position.x, position.y, size.width.toFloat(), size.height.toFloat(), density
+                                )
+                                onDragSelectionChanged(dragIndex)
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                dragIndex = quickActionIndexAt(
+                                    change.position.x, change.position.y, size.width.toFloat(), size.height.toFloat(), density
+                                )
+                                onDragSelectionChanged(dragIndex)
+                            },
+                            onDragEnd = {
+                                if (dragIndex >= 0) onActionSelected(dragIndex)
+                                onDragSelectionChanged(-1)
+                            },
+                            onDragCancel = { onDragSelectionChanged(-1) }
+                        )
+                    }
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Children are deliberately declared in RTL reading order: rightmost to leftmost.
-                QuickActionIconButton(Icons.Rounded.Language, "تبديل اللغة", palette, onSwitchLanguage)
-                QuickActionIconButton(Icons.Rounded.ContentPaste, "الحافظة", palette, onClipboard)
-                QuickActionIconButton(Icons.Rounded.EmojiEmotions, "الإيموجي", palette, onEmoji)
-                QuickActionIconButton(Icons.Rounded.BackHand, "وضع اليد الواحدة", palette, onOneHanded)
-                QuickActionIconButton(Icons.Rounded.Settings, "الإعدادات", palette, onSettings)
+                QuickActionIconButton(Icons.Rounded.Language, "تبديل اللغة", palette, selectedIndex == 0, onSwitchLanguage)
+                QuickActionIconButton(Icons.Rounded.ContentPaste, "الحافظة", palette, selectedIndex == 1, onClipboard)
+                QuickActionIconButton(Icons.Rounded.EmojiEmotions, "الإيموجي", palette, selectedIndex == 2, onEmoji)
+                QuickActionIconButton(Icons.Rounded.BackHand, "وضع اليد الواحدة", palette, selectedIndex == 3, onOneHanded)
+                QuickActionIconButton(Icons.Rounded.Settings, "الإعدادات", palette, selectedIndex == 4, onSettings)
             }
         }
     }
@@ -1489,13 +1525,19 @@ private fun QuickActionIconButton(
     icon: ImageVector,
     description: String,
     palette: ResolvedKeyboardPalette,
+    selected: Boolean,
     onClick: () -> Unit
 ) {
+    val backgroundColor by animateColorAsState(
+        targetValue = if (selected) palette.accent.copy(alpha = 0.25f) else palette.specialKey,
+        animationSpec = tween(100),
+        label = "quickActionSelection"
+    )
     Box(
         modifier = Modifier
             .size(38.dp)
             .clip(CircleShape)
-            .background(palette.specialKey)
+            .background(backgroundColor)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1505,6 +1547,63 @@ private fun QuickActionIconButton(
             tint = palette.accent,
             modifier = Modifier.size(21.dp)
         )
+    }
+}
+
+private fun quickActionIndexAt(
+    x: Float,
+    y: Float,
+    widthPx: Float,
+    heightPx: Float,
+    density: androidx.compose.ui.unit.Density
+): Int {
+    val horizontalPadding = with(density) { 6.dp.toPx() }
+    val verticalPadding = with(density) { 5.dp.toPx() }
+    val itemSize = with(density) { 38.dp.toPx() }
+    val itemStride = with(density) { 39.dp.toPx() }
+    if (y < verticalPadding || y >= heightPx - verticalPadding || x < horizontalPadding || x >= widthPx - horizontalPadding) return -1
+
+    // In RTL, index zero is the rightmost item (language), then clipboard, emoji, hand, settings.
+    val distanceFromRight = widthPx - horizontalPadding - x
+    val index = (distanceFromRight / itemStride).toInt()
+    val insideIcon = distanceFromRight - index * itemStride < itemSize
+    return index.takeIf { it in 0..4 && insideIcon } ?: -1
+}
+
+private fun clampedQuickActionsLeft(
+    anchorLeft: Int,
+    anchorWidth: Int,
+    windowWidth: Int,
+    popupWidth: Int,
+    edgePadding: Int,
+    enterReserve: Int
+): Int {
+    val minX = edgePadding.coerceAtMost(windowWidth)
+    val maxX = (windowWidth - popupWidth - enterReserve - edgePadding).coerceAtLeast(minX)
+    return (anchorLeft + (anchorWidth - popupWidth) / 2).coerceIn(minX, maxX)
+}
+
+private class CommaQuickActionsPositionProvider(
+    private val edgePaddingPx: Int,
+    private val enterReservePx: Int,
+    private val verticalGapPx: Int
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val x = clampedQuickActionsLeft(
+            anchorBounds.left,
+            anchorBounds.width,
+            windowSize.width,
+            popupContentSize.width,
+            edgePaddingPx,
+            enterReservePx
+        )
+        val y = (anchorBounds.top - popupContentSize.height - verticalGapPx).coerceAtLeast(edgePaddingPx)
+        return IntOffset(x, y)
     }
 }
 
@@ -1534,7 +1633,14 @@ private fun KeyboardKeyButton(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
     val keyHeightPx = with(density) { keyHeight.roundToPx() }
+    val quickActionsWidthPx = with(density) { 210.dp.roundToPx() }
+    val quickActionsHeightPx = with(density) { 50.dp.roundToPx() }
+    val quickActionsGapPx = with(density) { 4.dp.roundToPx() }
+    val popupEdgePaddingPx = with(density) { 4.dp.roundToPx() }
+    val enterReservePx = with(density) { 68.dp.roundToPx() }
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
     val optionColumns = if (spec.longPressChars.size > 8) 5 else spec.longPressChars.size.coerceAtLeast(1)
     val optionRows = (spec.longPressChars.size + optionColumns - 1) / optionColumns
     val popupWidth = (optionColumns * 38).dp
@@ -1547,6 +1653,12 @@ private fun KeyboardKeyButton(
     var selectedLongPressIndex by remember { mutableIntStateOf(-1) }
     var isPressed by remember { mutableStateOf(false) }
     var renderQuickActionsPopup by remember { mutableStateOf(quickActionsOpen) }
+    var selectedQuickActionIndex by remember { mutableIntStateOf(-1) }
+    var keyWindowLeftPx by remember { mutableIntStateOf(0) }
+    var keyWindowTopPx by remember { mutableIntStateOf(0) }
+    val quickActionsPositionProvider = remember(popupEdgePaddingPx, enterReservePx, quickActionsGapPx) {
+        CommaQuickActionsPositionProvider(popupEdgePaddingPx, enterReservePx, quickActionsGapPx)
+    }
 
     LaunchedEffect(quickActionsOpen) {
         if (quickActionsOpen) {
@@ -1554,6 +1666,21 @@ private fun KeyboardKeyButton(
         } else if (renderQuickActionsPopup) {
             delay(150)
             renderQuickActionsPopup = false
+        }
+    }
+
+    val selectQuickAction: (Int) -> Unit = { index ->
+        selectedQuickActionIndex = -1
+        onDismissQuickActions()
+        scope.launch {
+            delay(140)
+            when (index) {
+                0 -> onQuickActionSwitchLanguage()
+                1 -> onQuickActionClipboard()
+                2 -> onQuickActionEmoji()
+                3 -> onQuickActionOneHanded()
+                4 -> onQuickActionSettings()
+            }
         }
     }
 
@@ -1603,6 +1730,11 @@ private fun KeyboardKeyButton(
                     )
                 } else Modifier
             )
+            .onGloballyPositioned { coordinates ->
+                val windowPosition = coordinates.positionInWindow()
+                keyWindowLeftPx = windowPosition.x.roundToInt()
+                keyWindowTopPx = windowPosition.y.roundToInt()
+            }
             .pointerInput(spec, isShifted, isCapsLocked) {
                 if (spec.kind == KeyKind.SPACE) {
                     var totalDrag = 0f
@@ -1627,14 +1759,47 @@ private fun KeyboardKeyButton(
                         if (longPressChange != null) {
                             if (isQuickActionsTrigger) {
                                 onOpenQuickActions()
+                                var enteredQuickActions = false
                                 var released = false
                                 while (!released) {
                                     val event = awaitPointerEvent()
                                     val pointer = event.changes.firstOrNull { it.id == down.id }
-                                    if (pointer == null || !pointer.pressed) released = true
-                                    else pointer.consume()
+                                    if (pointer == null) {
+                                        released = true
+                                        continue
+                                    }
+                                    val popupLeftWindow = clampedQuickActionsLeft(
+                                        keyWindowLeftPx,
+                                        size.width,
+                                        screenWidthPx,
+                                        quickActionsWidthPx,
+                                        popupEdgePaddingPx,
+                                        enterReservePx
+                                    )
+                                    val popupTopWindow = (keyWindowTopPx - quickActionsHeightPx - quickActionsGapPx)
+                                        .coerceAtLeast(popupEdgePaddingPx)
+                                    val localX = pointer.position.x - (popupLeftWindow - keyWindowLeftPx)
+                                    val localY = pointer.position.y - (popupTopWindow - keyWindowTopPx)
+                                    val hitIndex = quickActionIndexAt(
+                                        localX,
+                                        localY,
+                                        quickActionsWidthPx.toFloat(),
+                                        quickActionsHeightPx.toFloat(),
+                                        density
+                                    )
+                                    if (hitIndex >= 0) enteredQuickActions = true
+                                    selectedQuickActionIndex = hitIndex
+                                    pointer.consume()
+                                    if (!pointer.pressed) released = true
                                 }
                                 isPressed = false
+                                val selectedAction = selectedQuickActionIndex
+                                selectedQuickActionIndex = -1
+                                if (selectedAction in 0..4) {
+                                    selectQuickAction(selectedAction)
+                                } else if (enteredQuickActions) {
+                                    onDismissQuickActions()
+                                }
                             } else {
                             showLongPressOptions = true
                             selectedLongPressIndex = -1
@@ -1824,11 +1989,8 @@ private fun KeyboardKeyButton(
             }
         }
         if (renderQuickActionsPopup && isQuickActionsTrigger) {
-            val quickActionsHeightPx = with(density) { 50.dp.roundToPx() }
-            val gapPx = with(density) { 4.dp.roundToPx() }
             Popup(
-                alignment = Alignment.TopCenter,
-                offset = IntOffset(0, -quickActionsHeightPx - gapPx),
+                popupPositionProvider = quickActionsPositionProvider,
                 onDismissRequest = onDismissQuickActions,
                 properties = PopupProperties(
                     focusable = false,
@@ -1845,11 +2007,14 @@ private fun KeyboardKeyButton(
                 ) {
                     QuickActionsPopupBar(
                         palette = palette,
-                        onSwitchLanguage = onQuickActionSwitchLanguage,
-                        onClipboard = onQuickActionClipboard,
-                        onEmoji = onQuickActionEmoji,
-                        onOneHanded = onQuickActionOneHanded,
-                        onSettings = onQuickActionSettings
+                        selectedIndex = selectedQuickActionIndex,
+                        onDragSelectionChanged = { selectedQuickActionIndex = it },
+                        onActionSelected = selectQuickAction,
+                        onSwitchLanguage = { selectQuickAction(0) },
+                        onClipboard = { selectQuickAction(1) },
+                        onEmoji = { selectQuickAction(2) },
+                        onOneHanded = { selectQuickAction(3) },
+                        onSettings = { selectQuickAction(4) }
                     )
                 }
             }
