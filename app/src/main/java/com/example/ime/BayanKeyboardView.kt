@@ -85,6 +85,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -121,6 +122,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -333,6 +335,10 @@ fun BayanKeyboardView(
     }
     // Keep the clipboard position when the panel is closed and opened again.
     val clipboardListState = rememberLazyListState()
+    var commaQuickActionsOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(state.panel) {
+        if (state.panel != KeyboardPanel.KEYS) commaQuickActionsOpen = false
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -502,6 +508,35 @@ fun BayanKeyboardView(
                                         }
                                         KeyboardKeyButton(
                                             spec = spec,
+                                            isQuickActionsTrigger = spec.isCommaQuickActionsTrigger(),
+                                            quickActionsOpen = commaQuickActionsOpen && spec.isCommaQuickActionsTrigger(),
+                                            onOpenQuickActions = { commaQuickActionsOpen = true },
+                                            onDismissQuickActions = { commaQuickActionsOpen = false },
+                                            onQuickActionSwitchLanguage = {
+                                                commaQuickActionsOpen = false
+                                                performHaptic()
+                                                onSwitchLanguage(1)
+                                            },
+                                            onQuickActionClipboard = {
+                                                commaQuickActionsOpen = false
+                                                performHaptic()
+                                                onPanelChange(KeyboardPanel.CLIPBOARD)
+                                            },
+                                            onQuickActionEmoji = {
+                                                commaQuickActionsOpen = false
+                                                performHaptic()
+                                                onPanelChange(KeyboardPanel.EMOJI)
+                                            },
+                                            onQuickActionOneHanded = {
+                                                commaQuickActionsOpen = false
+                                                performHaptic()
+                                                onQuickToolClick(QuickInputTool.ONE_HANDED)
+                                            },
+                                            onQuickActionSettings = {
+                                                commaQuickActionsOpen = false
+                                                performHaptic()
+                                                onOpenSettings()
+                                            },
                                             isShifted = state.isShifted || state.isCapsLocked,
                                             isCapsLocked = state.isCapsLocked,
                                             palette = palette,
@@ -510,6 +545,7 @@ fun BayanKeyboardView(
                                             isPreviewMode = isPreviewMode,
                                             modifier = Modifier.weight(spec.weight),
                                             onTap = {
+                                                commaQuickActionsOpen = false
                                                 performHaptic()
                                                 when (spec.kind) {
                                                     KeyKind.CHARACTER -> {
@@ -526,13 +562,16 @@ fun BayanKeyboardView(
                                                 }
                                             },
                                             onLongPressChar = { ch ->
+                                                commaQuickActionsOpen = false
                                                 performHaptic()
                                                 onKeyText(ch)
                                             },
                                             onBackspaceRepeat = {
+                                                commaQuickActionsOpen = false
                                                 onBackspace()
                                             },
                                             onSpaceSwipe = { dir ->
+                                                commaQuickActionsOpen = false
                                                 performHaptic()
                                                 onSwitchLanguage(dir)
                                             }
@@ -1402,8 +1441,77 @@ private fun SuggestionStrip(
 }
 
 @Composable
+private fun QuickActionsPopupBar(
+    palette: ResolvedKeyboardPalette,
+    onSwitchLanguage: () -> Unit,
+    onClipboard: () -> Unit,
+    onEmoji: () -> Unit,
+    onOneHanded: () -> Unit,
+    onSettings: () -> Unit
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Surface(
+            modifier = Modifier
+                .width(264.dp)
+                .height(64.dp)
+                .clickable { },
+            shape = RoundedCornerShape(22.dp),
+            color = palette.toolbarBackground,
+            contentColor = palette.text,
+            border = BorderStroke(1.dp, palette.text.copy(alpha = if (palette.isDark) 0.18f else 0.14f)),
+            shadowElevation = 12.dp
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                QuickActionIconButton(Icons.Rounded.Language, "تبديل اللغة", palette, onSwitchLanguage)
+                QuickActionIconButton(Icons.Rounded.ContentPaste, "الحافظة", palette, onClipboard)
+                QuickActionIconButton(Icons.Rounded.EmojiEmotions, "الإيموجي", palette, onEmoji)
+                QuickActionIconButton(Icons.Rounded.BackHand, "وضع اليد الواحدة", palette, onOneHanded)
+                QuickActionIconButton(Icons.Rounded.Settings, "الإعدادات", palette, onSettings)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionIconButton(
+    icon: ImageVector,
+    description: String,
+    palette: ResolvedKeyboardPalette,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(palette.specialKey)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = palette.accent,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@Composable
 private fun KeyboardKeyButton(
     spec: KeySpec,
+    isQuickActionsTrigger: Boolean,
+    quickActionsOpen: Boolean,
+    onOpenQuickActions: () -> Unit,
+    onDismissQuickActions: () -> Unit,
+    onQuickActionSwitchLanguage: () -> Unit,
+    onQuickActionClipboard: () -> Unit,
+    onQuickActionEmoji: () -> Unit,
+    onQuickActionOneHanded: () -> Unit,
+    onQuickActionSettings: () -> Unit,
     isShifted: Boolean,
     isCapsLocked: Boolean,
     palette: ResolvedKeyboardPalette,
@@ -1499,6 +1607,17 @@ private fun KeyboardKeyButton(
                         val longPressChange = awaitLongPressOrCancellation(down.id)
 
                         if (longPressChange != null) {
+                            if (isQuickActionsTrigger) {
+                                onOpenQuickActions()
+                                var released = false
+                                while (!released) {
+                                    val event = awaitPointerEvent()
+                                    val pointer = event.changes.firstOrNull { it.id == down.id }
+                                    if (pointer == null || !pointer.pressed) released = true
+                                    else pointer.consume()
+                                }
+                                isPressed = false
+                            } else {
                             showLongPressOptions = true
                             selectedLongPressIndex = -1
                             val popupStartX = (size.width - popupWidthPx) / 2f
@@ -1528,6 +1647,7 @@ private fun KeyboardKeyButton(
                             isPressed = false
                             if (selected in spec.longPressChars.indices) {
                                 onLongPressChar(spec.longPressChars[selected])
+                            }
                             }
                         } else {
                             isPressed = false
@@ -1617,7 +1737,7 @@ private fun KeyboardKeyButton(
                         textAlign = TextAlign.Center,
                         maxLines = 1
                     )
-                    if (spec.longPressChars.isNotEmpty() && !isPreviewMode) {
+                    if (spec.longPressChars.isNotEmpty() && !isPreviewMode && !isQuickActionsTrigger) {
                         Text(
                             text = displayLongPressVariant(spec.longPressChars.first()),
                             color = palette.text.copy(alpha = 0.78f),
@@ -1685,8 +1805,34 @@ private fun KeyboardKeyButton(
                 }
             }
         }
+        if (quickActionsOpen && isQuickActionsTrigger) {
+            val quickActionsHeightPx = with(density) { 64.dp.roundToPx() }
+            val gapPx = with(density) { 8.dp.roundToPx() }
+            Popup(
+                alignment = Alignment.TopCenter,
+                offset = IntOffset(0, -quickActionsHeightPx - gapPx),
+                onDismissRequest = onDismissQuickActions,
+                properties = PopupProperties(
+                    focusable = false,
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = true
+                )
+            ) {
+                QuickActionsPopupBar(
+                    palette = palette,
+                    onSwitchLanguage = onQuickActionSwitchLanguage,
+                    onClipboard = onQuickActionClipboard,
+                    onEmoji = onQuickActionEmoji,
+                    onOneHanded = onQuickActionOneHanded,
+                    onSettings = onQuickActionSettings
+                )
+            }
+        }
     }
 }
+
+private fun KeySpec.isCommaQuickActionsTrigger(): Boolean =
+    kind == KeyKind.CHARACTER && (label == "،" || label == "," || output == "،" || output == ",")
 
 private fun displayLongPressVariant(variant: String): String {
     val consistsOnlyOfCombiningMarks = variant.isNotEmpty() && variant.all { char ->
