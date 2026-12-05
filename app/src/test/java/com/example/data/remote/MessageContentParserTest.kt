@@ -1,0 +1,35 @@
+package com.example.data.remote
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class MessageContentParserTest {
+    @Test
+    fun `extracts text and thinking blocks from content array`() {
+        val content = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", "Hello "))
+            .put(JSONObject().put("type", "thinking").put("thinking", "brief thought"))
+            .put(JSONObject().put("type", "text").put("text", "world"))
+        val delta = JSONObject().put("content", content)
+
+        assertEquals("Hello brief thoughtworld", normalizeApiMessageContent(delta.opt("content")))
+    }
+
+    @Test
+    fun `parses JSON and Python-like stringified block arrays`() {
+        val json = """[{"type":"text","text":"JSON text"},{"type":"thinking","thinking":"reason"}]"""
+        val pythonLike = "[{'type': 'text', 'text': 'Python text'}, {'type': 'thinking', 'thinking': 'reason'}]"
+
+        assertEquals("JSON textreason", normalizeApiMessageContent(json))
+        assertEquals("Python textreason", normalizeApiMessageContent(pythonLike))
+    }
+
+    @Test
+    fun `preserves ordinary strings unchanged`() {
+        val content = "A normal model response with punctuation: [not structured]"
+
+        assertEquals(content, normalizeApiMessageContent(content))
+    }
+}
