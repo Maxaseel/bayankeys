@@ -2185,7 +2185,8 @@ private fun KeyboardClipboardPanel(
                                 items(unpinned, key = { "u_${it.id}" }) { clip ->
                                     Row(
                                         modifier = Modifier
-                                            .widthIn(min = 180.dp, max = 300.dp)
+                                            .width(220.dp)
+                                            .height(88.dp)
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(palette.specialKey)
                                             .border(
@@ -2197,16 +2198,18 @@ private fun KeyboardClipboardPanel(
                                                 onClick = { onPaste(clip.text) },
                                                 onLongClick = { onGradualPaste(clip.text) }
                                             )
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            .padding(horizontal = 8.dp, vertical = 5.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
                                             text = clip.text,
                                             color = palette.text,
-                                            fontSize = 12.sp,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 16.sp,
                                             fontFamily = LocalBayanFontFamily.current,
-                                            maxLines = 1,
+                                            textAlign = TextAlign.Start,
+                                            maxLines = 3,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -2281,7 +2284,7 @@ private fun KeyboardClipboardPanel(
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 96.dp)
+                                        .heightIn(min = 88.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(palette.key)
                                         .border(
@@ -2293,15 +2296,17 @@ private fun KeyboardClipboardPanel(
                                             onClick = { onPaste(clip.text) },
                                             onLongClick = { onGradualPaste(clip.text) }
                                         )
-                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = clip.text,
                                         color = palette.text,
-                                        fontSize = 13.sp,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 16.sp,
                                         fontFamily = LocalBayanFontFamily.current,
-                                        maxLines = 2,
+                                        textAlign = TextAlign.Start,
+                                        maxLines = 3,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )

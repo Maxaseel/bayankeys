@@ -317,7 +317,7 @@ fun ClipboardDictionaryScreen(
                         onPin = { onTogglePinClip(clip) },
                         onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
                         onDelete = { onDeleteClip(clip.id) },
-                        modifier = Modifier.width(220.dp).height(116.dp)
+                        modifier = Modifier.width(210.dp).height(108.dp)
                     )
                 }
             }
