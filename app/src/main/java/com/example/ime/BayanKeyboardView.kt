@@ -2213,48 +2213,53 @@ private fun KeyboardClipboardPanel(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
-                                                .clickable { onGradualPaste(clip.text) },
-                                            contentAlignment = Alignment.Center
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Bolt,
-                                                contentDescription = "لصق تدريجي",
-                                                tint = Color(0xFFF59E0B),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .clickable { onPinToggle(clip) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PushPin,
-                                                contentDescription = "Pin",
-                                                tint = palette.text.copy(alpha = 0.5f),
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .clickable { onDelete(clip.id) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Delete Clip",
-                                                tint = palette.text.copy(alpha = 0.5f),
-                                                modifier = Modifier.size(13.dp)
-                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
+                                                    .clickable { onGradualPaste(clip.text) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Bolt,
+                                                    contentDescription = "لصق تدريجي",
+                                                    tint = Color(0xFFF59E0B),
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { onPinToggle(clip) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PushPin,
+                                                    contentDescription = "Pin",
+                                                    tint = palette.text.copy(alpha = 0.5f),
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { onDelete(clip.id) },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "Delete Clip",
+                                                    tint = palette.text.copy(alpha = 0.5f),
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }
