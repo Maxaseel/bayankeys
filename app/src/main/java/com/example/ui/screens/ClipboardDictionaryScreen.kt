@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +70,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.LayoutDirection
-import com.example.data.local.PinnedClipboardPlacement
 import android.net.Uri
 import com.example.data.local.ClipboardEntity
 import com.example.data.local.LearnedWordEntity
@@ -87,7 +89,6 @@ fun ClipboardDictionaryScreen(
     onDeleteClip: (Long) -> Unit,
     onMovePinnedClip: (ClipboardEntity, Int) -> Unit = { _, _ -> },
     onMovePinnedClipTo: (ClipboardEntity, Int) -> Unit = { _, _ -> },
-    onSavePinnedPlacements: (List<PinnedClipboardPlacement>) -> Unit = {},
     onClearUnpinned: () -> Unit,
     onAddCustomWord: (String, KeyboardLanguage) -> Unit,
     onDeleteLearnedWord: (String, String) -> Unit,
@@ -240,6 +241,7 @@ fun ClipboardDictionaryScreen(
     val clips = clipboardItems.filter { searchQuery.isBlank() || it.text.contains(searchQuery, ignoreCase = true) }
     val current = clips.filterNot { it.isPinned }
     val pinned = clips.filter { it.isPinned }
+    val allPinned = clipboardItems.filter { it.isPinned }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -335,20 +337,22 @@ fun ClipboardDictionaryScreen(
                 }
             }
         }
-        if (pinned.isEmpty()) {
-            item { EmptyStateCard(pick(isAr, "لا توجد نصوص مثبتة.", "No pinned items.")) }
-        } else {
-            item(key = "pinned_board") {
-                PinnedClipboardBoard(
-                    pinned = pinned,
-                    isAr = isAr,
-                    onPin = onTogglePinClip,
-                    onCopy = { clipboard.setText(AnnotatedString(it.text)) },
-                    onDelete = { onDeleteClip(it.id) },
-                    onSavePlacements = onSavePinnedPlacements,
-                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
-                )
-            }
+        if (pinned.isEmpty()) item { EmptyStateCard(pick(isAr, "لا توجد نصوص مثبتة.", "No pinned items.")) }
+        else items(pinned, key = { "pinned_${it.id}" }) { clip ->
+            val index = allPinned.indexOfFirst { it.id == clip.id }
+            ClipCard(
+                clip = clip,
+                isAr = isAr,
+                pinned = true,
+                onPin = { onTogglePinClip(clip) },
+                onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
+                onDelete = { onDeleteClip(clip.id) },
+                onMove = { direction -> onMovePinnedClip(clip, direction) },
+                onMoveTo = { target -> onMovePinnedClipTo(clip, target) },
+                startIndex = index,
+                itemCount = allPinned.size,
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
+            )
         }
     }
 }
@@ -394,14 +398,17 @@ private fun ClipCard(
     itemCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current.density
     var isDragging by remember(clip.id) { mutableStateOf(false) }
     var dragX by remember(clip.id) { mutableStateOf(0f) }
     var dragY by remember(clip.id) { mutableStateOf(0f) }
+    var expanded by remember(clip.id) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = if (pinned) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
         border = BorderStroke(if (pinned) 1.5.dp else 1.dp, if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
         modifier = modifier
+            .then(if (pinned) Modifier.height(if (expanded) 280.dp else 148.dp) else Modifier)
             .graphicsLayer {
                 translationX = if (isDragging) dragX else 0f
                 translationY = if (isDragging) dragY else 0f
@@ -422,9 +429,9 @@ private fun ClipCard(
                         dragY += amount.y
                     },
                     onDragEnd = {
-                        val horizontalShift = (dragX / 260f).roundToInt()
-                        val verticalShift = (dragY / 120f).roundToInt() * 2
-                        val target = (startIndex + horizontalShift + verticalShift)
+                        val cardStep = (if (expanded) 280f else 148f) * density + 14f * density
+                        val verticalShift = (dragY / cardStep).roundToInt()
+                        val target = (startIndex + verticalShift)
                             .coerceIn(0, (itemCount - 1).coerceAtLeast(0))
                         isDragging = false
                         dragX = 0f
@@ -442,22 +449,34 @@ private fun ClipCard(
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (pinned) Text(pick(isAr, "مثبت", "Pinned"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.CenterStart
+            ) {
                 Text(
                     text = clip.text,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 17.sp),
                     textAlign = TextAlign.Start,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = if (pinned && expanded) Int.MAX_VALUE else 3,
+                    overflow = if (pinned && !expanded) TextOverflow.Ellipsis else TextOverflow.Clip
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (pinned && clip.text.length > 120) {
+                    IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = pick(isAr, if (expanded) "طي النص" else "عرض النص كاملاً", if (expanded) "Collapse text" else "Expand text"),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 IconButton(onClick = onPin, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Rounded.PushPin, contentDescription = pick(isAr, if (pinned) "إلغاء التثبيت" else "تثبيت", if (pinned) "Unpin" else "Pin"), tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
                 if (pinned) {
-                    IconButton(onClick = { onMove(-1) }, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up", modifier = Modifier.size(18.dp)) }
-                    IconButton(onClick = { onMove(1) }, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down", modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = { onMove(-1) }, enabled = startIndex > 0, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up", modifier = Modifier.size(18.dp)) }
+                    IconButton(onClick = { onMove(1) }, enabled = startIndex in 0 until itemCount - 1, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down", modifier = Modifier.size(18.dp)) }
                 }
                 IconButton(onClick = onCopy, modifier = Modifier.size(34.dp)) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = pick(isAr, "نسخ", "Copy"), modifier = Modifier.size(18.dp))
