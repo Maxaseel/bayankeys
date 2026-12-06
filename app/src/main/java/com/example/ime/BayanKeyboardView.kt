@@ -2568,6 +2568,7 @@ private fun KeyboardPasswordsPanel(
                             )
                             ServiceBrandIcon(
                                 brand = entry.brand,
+                                localIconPath = entry.localIconPath,
                                 size = 30.dp
                             )
                         }
@@ -2605,7 +2606,11 @@ private fun KeyboardPasswordsPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            ServiceBrandIcon(brand = activeEntry.brand, size = 26.dp)
+                            ServiceBrandIcon(
+                                brand = activeEntry.brand,
+                                localIconPath = activeEntry.localIconPath,
+                                size = 26.dp
+                            )
                             Text(
                                 text = activeEntry.siteName,
                                 color = palette.text,
