@@ -1,19 +1,23 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
@@ -29,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AppStrings.pick
+import com.example.ui.TranscriptionUiState
 
 private data class ExtensionCard(
     val icon: ImageVector,
@@ -47,6 +52,15 @@ fun ExtensionsScreen(
     onOpenPasswords: () -> Unit,
     onOpenBots: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenTranscription: () -> Unit,
+    transcriptionState: TranscriptionUiState,
+    onSaveAudioApiKey: (String) -> Unit,
+    onTestAudioApiKey: (String) -> Unit,
+    onDeleteAudioApiKey: () -> Unit,
+    onSetAudioLanguage: (String?) -> Unit,
+    onSetAudioSmartFormat: (Boolean) -> Unit,
+    onSetAudioPunctuate: (Boolean) -> Unit,
+    onSetAudioParagraphs: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cards = listOf(
@@ -56,51 +70,64 @@ fun ExtensionsScreen(
         ExtensionCard(Icons.Rounded.CloudUpload, "النسخ الاحتياطي", "Backup & Restore", onOpenBackup),
         ExtensionCard(Icons.Rounded.Lock, "مدير كلمات المرور", "Password Manager", onOpenPasswords),
         ExtensionCard(Icons.Rounded.SmartToy, "المساعد والروبوتات", "Bots & Assistant", onOpenBots),
+        ExtensionCard(Icons.Rounded.Mic, "التفريغ الصوتي", "Audio Transcription", onOpenTranscription),
         ExtensionCard(Icons.Rounded.Info, "حول بيان", "About Bayan", onOpenAbout)
     )
-    androidx.compose.foundation.layout.Column(modifier = modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Text(
-            pick(isAr, "الإعدادات والملحقات", "Settings & Extensions"),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 4.dp)
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                pick(isAr, "الإعدادات والملحقات", "Settings & Extensions"),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                pick(isAr, "كل أدوات التطبيق في مكان واحد", "All app tools in one place"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp
+            )
+        }
+        AudioProviderSettingsCard(
+            isAr = isAr,
+            state = transcriptionState,
+            onSaveApiKey = onSaveAudioApiKey,
+            onTestApiKey = onTestAudioApiKey,
+            onDeleteApiKey = onDeleteAudioApiKey,
+            onSetLanguage = onSetAudioLanguage,
+            onSetSmartFormat = onSetAudioSmartFormat,
+            onSetPunctuate = onSetAudioPunctuate,
+            onSetParagraphs = onSetAudioParagraphs
         )
-        Text(
-            pick(isAr, "كل أدوات التطبيق في مكان واحد", "All app tools in one place"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 10.dp)
-        )
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(cards) { card ->
-                Surface(
-                    onClick = card.onClick,
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    tonalElevation = 2.dp,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    androidx.compose.foundation.layout.Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+        cards.chunked(2).forEach { rowCards ->
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rowCards.forEach { card ->
+                    Surface(
+                        onClick = card.onClick,
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.weight(1f).heightIn(min = 94.dp)
                     ) {
-                        Icon(card.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            pick(isAr, card.ar, card.en),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            maxLines = 2
-                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(card.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                pick(isAr, card.ar, card.en),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 2
+                            )
+                        }
                     }
                 }
+                if (rowCards.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
         }
+        Spacer(modifier = Modifier.height(12.dp))
     }
 }

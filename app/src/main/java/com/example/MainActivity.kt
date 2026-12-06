@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
@@ -72,6 +73,7 @@ import com.example.data.model.CustomBotItem
 import com.example.data.model.ThemeMode
 import com.example.ui.AppStrings.pick
 import com.example.ui.BayanViewModel
+import com.example.ui.TranscriptionViewModel
 import com.example.ui.components.ProvideSafeTextToolbar
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AiSettingsScreen
@@ -84,6 +86,7 @@ import com.example.ui.screens.ExtensionsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PasswordManagerScreen
 import com.example.ui.screens.ThemeStudioScreen
+import com.example.ui.screens.TranscriptionScreen
 import com.example.ui.theme.BayanTheme
 
 private object Routes {
@@ -98,6 +101,7 @@ private object Routes {
     const val BOTS = "bots"
     const val CREATE_BOT = "create_bot"
     const val ABOUT = "about"
+    const val TRANSCRIPTION = "transcription"
 }
 
 private data class NavDestination(
@@ -110,6 +114,7 @@ private data class NavDestination(
 private val destinations = listOf(
     NavDestination(Routes.HOME, "الرئيسية", "Home", Icons.Rounded.Home),
     NavDestination(Routes.CHAT, "الدردشة", "Chat", Icons.Rounded.ChatBubbleOutline),
+    NavDestination(Routes.TRANSCRIPTION, "التفريغ الصوتي", "Transcription", Icons.Rounded.Mic),
     NavDestination(Routes.EXTENSIONS, "الإعدادات والملحقات", "Settings & Extensions", Icons.Rounded.Apps)
 )
 
@@ -124,6 +129,9 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: BayanViewModel by viewModels {
         BayanViewModel.Factory(application as BayanApplication)
+    }
+    private val transcriptionViewModel: TranscriptionViewModel by viewModels {
+        TranscriptionViewModel.Factory(application as BayanApplication)
     }
 
     private val pendingMicRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -162,6 +170,7 @@ class MainActivity : ComponentActivity() {
                         BayanAppShell(
                             isAr = isAr,
                             viewModel = viewModel,
+                            transcriptionViewModel = transcriptionViewModel,
                             micPermissionGranted = micGranted,
                             pendingMicRequest = pendingMic,
                             pendingOpenPasswords = openPasswords,
@@ -232,6 +241,7 @@ class MainActivity : ComponentActivity() {
 private fun BayanAppShell(
     isAr: Boolean,
     viewModel: BayanViewModel,
+    transcriptionViewModel: TranscriptionViewModel,
     micPermissionGranted: Boolean,
     pendingMicRequest: Boolean,
     pendingOpenPasswords: Boolean,
@@ -301,6 +311,7 @@ private fun BayanAppShell(
     val chatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
     val activeChatSessionId by viewModel.activeChatSessionId.collectAsStateWithLifecycle()
     val temporaryChat by viewModel.temporaryChat.collectAsStateWithLifecycle()
+    val transcriptionState by transcriptionViewModel.uiState.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
@@ -352,7 +363,7 @@ private fun BayanAppShell(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 TopAppBar(
-                    navigationIcon = if (currentRoute !in setOf(Routes.HOME, Routes.CHAT, Routes.EXTENSIONS)) {
+                    navigationIcon = if (currentRoute !in setOf(Routes.HOME, Routes.CHAT, Routes.TRANSCRIPTION, Routes.EXTENSIONS)) {
                         {
                             IconButton(onClick = { navController.popBackStack() }) {
                                 Icon(
@@ -555,7 +566,16 @@ private fun BayanAppShell(
                             onOpenBackup = { navigateToChild(Routes.BACKUP) },
                             onOpenPasswords = { navigateToChild(Routes.PASSWORDS) },
                             onOpenBots = { navigateToChild(Routes.BOTS) },
+                            onOpenTranscription = { navigateTo(Routes.TRANSCRIPTION) },
                             onOpenAbout = { navigateToChild(Routes.ABOUT) },
+                            transcriptionState = transcriptionState,
+                            onSaveAudioApiKey = transcriptionViewModel::saveApiKey,
+                            onTestAudioApiKey = transcriptionViewModel::testApiKey,
+                            onDeleteAudioApiKey = transcriptionViewModel::deleteApiKey,
+                            onSetAudioLanguage = transcriptionViewModel::setLanguage,
+                            onSetAudioSmartFormat = transcriptionViewModel::setSmartFormatEnabled,
+                            onSetAudioPunctuate = transcriptionViewModel::setPunctuateEnabled,
+                            onSetAudioParagraphs = transcriptionViewModel::setParagraphsEnabled,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -653,6 +673,24 @@ private fun BayanAppShell(
                     composable(Routes.ABOUT) {
                         AboutScreen(
                             isAr = isAr,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    composable(Routes.TRANSCRIPTION) {
+                        TranscriptionScreen(
+                            isAr = isAr,
+                            state = transcriptionState,
+                            onSelectFile = transcriptionViewModel::selectFile,
+                            onTranscribe = transcriptionViewModel::transcribe,
+                            onDeleteHistory = transcriptionViewModel::deleteHistory,
+                            onSelectHistory = transcriptionViewModel::selectHistory,
+                            onSetMaxWordsPerLine = transcriptionViewModel::setMaxWordsPerLine,
+                            onOpenProviderSettings = { navigateTo(Routes.EXTENSIONS) },
+                            onChatWithTranscript = { name, transcript ->
+                                viewModel.startChatWithContext(name, transcript)
+                                navigateTo(Routes.CHAT)
+                            },
+                            onClearMessage = transcriptionViewModel::clearMessage,
                             modifier = Modifier.fillMaxSize()
                         )
                     }

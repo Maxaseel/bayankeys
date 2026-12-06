@@ -184,6 +184,19 @@ interface BayanDao {
     @Query("DELETE FROM password_entries WHERE id = :id")
     suspend fun deletePasswordEntry(id: Long)
 
+    // --- Transcription history ---
+    @Query("SELECT * FROM transcription_history ORDER BY createdAt DESC, id DESC")
+    fun observeTranscriptionHistory(): Flow<List<TranscriptionHistoryEntity>>
+
+    @Query("SELECT * FROM transcription_history WHERE id = :id LIMIT 1")
+    suspend fun getTranscriptionById(id: Long): TranscriptionHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTranscription(entity: TranscriptionHistoryEntity): Long
+
+    @Query("DELETE FROM transcription_history WHERE id = :id")
+    suspend fun deleteTranscription(id: Long)
+
     // --- Custom AI Bots ---
     @Query("SELECT * FROM custom_bots ORDER BY isPinnedToToolbar DESC, updatedAt DESC")
     fun observeCustomBots(): Flow<List<CustomBotEntity>>

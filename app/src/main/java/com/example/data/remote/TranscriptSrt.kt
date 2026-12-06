@@ -1,0 +1,63 @@
+package com.example.data.remote
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.roundToLong
+
+/** Convert Deepgram word-level results into SubRip captions. */
+fun buildTranscriptSrt(wordsJson: String, maxWordsPerLine: Int): String {
+    val words = parseDeepgramWords(wordsJson)
+    if (words.isEmpty()) return ""
+    val limit = maxWordsPerLine.coerceIn(1, 20)
+    val groups = mutableListOf<List<TranscriptWord>>()
+    var pending = mutableListOf<TranscriptWord>()
+    words.forEach { word ->
+        pending.add(word)
+        if (pending.size >= limit || hasStrongSentenceEnding(word.text)) {
+            groups.add(pending.toList())
+            pending = mutableListOf()
+        }
+    }
+    if (pending.isNotEmpty()) groups.add(pending)
+    return groups.mapIndexed { index, group ->
+        val start = formatSrtTime(group.first().start)
+        val end = formatSrtTime(group.last().end.coerceAtLeast(group.first().start))
+        "${index + 1}\n$start --> $end\n${group.joinToString(" ") { it.text }}"
+    }.joinToString("\n\n")
+}
+
+private data class TranscriptWord(val text: String, val start: Double, val end: Double)
+
+private fun parseDeepgramWords(raw: String): List<TranscriptWord> {
+    val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
+    val array = when {
+        root.has("words") -> root.optJSONArray("words")
+        root.optJSONObject("results")?.optJSONArray("words") != null -> root.optJSONObject("results")?.optJSONArray("words")
+        else -> root.optJSONObject("results")?.optJSONArray("channels")?.optJSONObject(0)
+            ?.optJSONArray("alternatives")?.optJSONObject(0)?.optJSONArray("words")
+            ?: root.optJSONArray("words")
+    } ?: return emptyList()
+    return (0 until array.length()).mapNotNull { i ->
+        val item = array.optJSONObject(i) ?: return@mapNotNull null
+        val text = item.optString("punctuated_word").takeIf { it.isNotBlank() && it != "null" }
+            ?: item.optString("word").takeIf { it.isNotBlank() && it != "null" }
+            ?: return@mapNotNull null
+        val start = item.optDouble("start", Double.NaN)
+        val end = item.optDouble("end", Double.NaN)
+        if (!start.isFinite() || !end.isFinite() || start < 0.0) null
+        else TranscriptWord(text, start, end.coerceAtLeast(start))
+    }
+}
+
+private fun hasStrongSentenceEnding(text: String): Boolean =
+    text.trimEnd().lastOrNull()?.let { it in setOf('.', '?', '!', '؟', '۔', '！', '？', '｡') } == true
+
+private fun formatSrtTime(seconds: Double): String {
+    val millis = (seconds.coerceAtLeast(0.0) * 1000.0).roundToLong().coerceAtLeast(0L)
+    val hours = millis / 3_600_000
+    val minutes = (millis % 3_600_000) / 60_000
+    val secs = (millis % 60_000) / 1_000
+    val remainder = millis % 1_000
+    return String.format(Locale.US, "%02d:%02d:%02d,%03d", hours, minutes, secs, remainder)
+}

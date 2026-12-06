@@ -1,0 +1,46 @@
+package com.example.data.remote
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class TranscriptSrtTest {
+    private fun words(vararg values: Triple<String, Double, Double>): String =
+        values.joinToString(prefix = "{\"words\":[", postfix = "]}") { (word, start, end) ->
+            "{\"word\":\"$word\",\"punctuated_word\":\"$word\",\"start\":$start,\"end\":$end}"
+        }
+
+    @Test fun groupsWordsAtConfiguredMaximum() {
+        val result = buildTranscriptSrt(words(
+            Triple("One", 0.0, 0.2), Triple("two", 0.2, 0.4), Triple("three.", 0.4, 0.7), Triple("Four", 0.8, 1.0)
+        ), 2)
+        assertEquals("1\n00:00:00,000 --> 00:00:00,200\nOne two\n\n2\n00:00:00,400 --> 00:00:00,700\nthree.\n\n3\n00:00:00,800 --> 00:00:01,000\nFour", result)
+    }
+
+    @Test fun punctuationEndsCaptionEarlyAndPreservesPunctuation() {
+        val result = buildTranscriptSrt(words(
+            Triple("Hello!", 0.1, 0.3), Triple("How", 0.4, 0.6), Triple("are", 0.6, 0.8), Triple("you؟", 0.8, 1.0)
+        ), 7)
+        assertEquals(2, result.split("\n\n").size)
+        assertEquals("Hello!", result.substringAfter("\n\n").substringBefore("\n"))
+        assertEquals("How are you؟", result.substringAfterLast("\n"))
+    }
+
+    @Test fun formatsMillisAndHours() {
+        val result = buildTranscriptSrt(words(Triple("time", 3661.234, 3661.999)), 1)
+        assertEquals("1\n01:01:01,234 --> 01:01:01,999\ntime", result)
+    }
+
+    @Test fun clampsMinimumAndMaximumWordLimits() {
+        val data = words(Triple("a", 0.0, 0.1), Triple("b", 0.1, 0.2), Triple("c", 0.2, 0.3))
+        assertEquals(3, buildTranscriptSrt(data, 0).split("\n\n").size)
+        assertEquals(1, buildTranscriptSrt(data, 100).split("\n\n").size)
+    }
+
+    @Test fun emptyOrMalformedWordsReturnEmptyString() {
+        assertEquals("", buildTranscriptSrt("{\"words\":[]}", 5))
+        assertEquals("", buildTranscriptSrt("not-json", 5))
+    }
+}
