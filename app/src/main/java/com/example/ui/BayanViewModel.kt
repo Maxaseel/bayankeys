@@ -205,12 +205,6 @@ class BayanViewModel(
     )
     val previewKeyboardState: StateFlow<KeyboardUiState> = _previewKeyboardState.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            settings.chatSessionsFlow.first().firstOrNull()?.let { openChatSession(it) }
-        }
-    }
-
     fun sendChatMessage(text: String, attachments: List<ChatAttachment>) {
         if (_chatBusy.value || (text.isBlank() && attachments.isEmpty())) return
         val userMessage = ChatMessage(++chatMessageId, text, isUser = true, attachments = attachments)
@@ -449,6 +443,15 @@ class BayanViewModel(
 
     fun saveCurrentChat() {
         persistActiveChat()
+    }
+
+    fun leaveChatAndStartFresh() {
+        if (_chatBusy.value) stopChatGeneration()
+        persistActiveChat()
+        _chatMessages.value = emptyList()
+        _chatError.value = null
+        _activeChatSessionId.value = null
+        _temporaryChat.value = false
     }
 
     fun openChatSession(session: ChatSession) {

@@ -109,6 +109,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -178,6 +179,7 @@ fun ChatScreen(
     onRegenerate: () -> Unit,
     onContinueResponse: () -> Unit,
     onClear: () -> Unit,
+    onLeaveChat: () -> Unit,
     onStartNewChat: (Boolean) -> Unit,
     onOpenSession: (ChatSession) -> Unit,
     onTogglePinSession: (ChatSession) -> Unit,
@@ -199,6 +201,9 @@ fun ChatScreen(
     var showDrawerOptions by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     var wasNearBottom by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) {
+        onDispose { onLeaveChat() }
+    }
     suspend fun animateToLatestMessage() {
         val lastIndex = listState.layoutInfo.totalItemsCount - 1
         if (lastIndex < 0) return

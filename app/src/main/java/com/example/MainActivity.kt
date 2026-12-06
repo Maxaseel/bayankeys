@@ -538,6 +538,7 @@ private fun BayanAppShell(
                             onRegenerate = viewModel::regenerateChatReply,
                             onContinueResponse = viewModel::continueChatResponse,
                             onClear = viewModel::clearChat,
+                            onLeaveChat = viewModel::leaveChatAndStartFresh,
                             onStartNewChat = viewModel::startNewChat,
                             onOpenSession = viewModel::openChatSession,
                             onTogglePinSession = viewModel::toggleChatSessionPinned,
