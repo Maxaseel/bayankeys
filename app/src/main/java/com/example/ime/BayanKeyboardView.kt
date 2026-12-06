@@ -85,7 +85,6 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -1075,7 +1074,7 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.PASSWORDS -> {
                         ToolbarIconButton(
-                            icon = Icons.Rounded.VpnKey,
+                            iconRes = com.example.R.drawable.ic_ks_password,
                             contentDescription = "Password Manager",
                             active = state.panel == KeyboardPanel.PASSWORDS,
                             palette = palette,
@@ -1284,7 +1283,8 @@ private fun ToolbarQuickToolButton(
 
 @Composable
 private fun ToolbarIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    iconRes: Int? = null,
     contentDescription: String,
     active: Boolean,
     palette: ResolvedKeyboardPalette,
@@ -1301,12 +1301,21 @@ private fun ToolbarIconButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (active) palette.accent else palette.text.copy(alpha = 0.85f),
-            modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
-        )
+        if (iconRes != null) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = contentDescription,
+                tint = Color.Unspecified,
+                modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
+            )
+        } else {
+            Icon(
+                imageVector = requireNotNull(icon),
+                contentDescription = contentDescription,
+                tint = if (active) palette.accent else palette.text.copy(alpha = 0.85f),
+                modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
+            )
+        }
     }
 }
 
@@ -2400,9 +2409,14 @@ private fun KeyboardPasswordsPanel(
     onOpenVaultManager: () -> Unit,
     onClose: () -> Unit
 ) {
-    var selectedEntry by remember { mutableStateOf<PasswordEntryItem?>(null) }
+    var selectedEntryId by remember { mutableStateOf<Long?>(null) }
     var revealPassword by remember { mutableStateOf(false) }
     var usernameInsertedBanner by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    fun copyCredential(label: String, value: String) {
+        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+    }
 
     Box(
         modifier = Modifier
@@ -2426,9 +2440,9 @@ private fun KeyboardPasswordsPanel(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.VpnKey,
+                        painter = painterResource(id = com.example.R.drawable.ic_ks_password_filter),
                         contentDescription = "Manage Passwords",
-                        tint = Color.White,
+                        tint = Color.Unspecified,
                         modifier = Modifier.size(17.dp)
                     )
                 }
@@ -2487,9 +2501,9 @@ private fun KeyboardPasswordsPanel(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.VpnKey,
+                        painter = painterResource(id = com.example.R.drawable.ic_ks_password),
                         contentDescription = null,
-                        tint = Color(0xFF3B82F6),
+                        tint = Color.Unspecified,
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -2528,7 +2542,7 @@ private fun KeyboardPasswordsPanel(
                                 .clickable {
                                     revealPassword = false
                                     usernameInsertedBanner = false
-                                    selectedEntry = entry
+                                    selectedEntryId = entry.id
                                 }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2562,13 +2576,13 @@ private fun KeyboardPasswordsPanel(
         }
 
         // Floating Credential Popup Overlay (Username + Masked Password rows) matching screenshot
-        val activeEntry = selectedEntry
+        val activeEntry = selectedEntryId?.let { id -> entries.firstOrNull { it.id == id } }
         if (activeEntry != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.48f))
-                    .clickable { selectedEntry = null },
+                    .clickable { selectedEntryId = null },
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
@@ -2605,7 +2619,7 @@ private fun KeyboardPasswordsPanel(
                                 modifier = Modifier
                                     .size(26.dp)
                                     .clip(CircleShape)
-                                    .clickable { selectedEntry = null },
+                                    .clickable { selectedEntryId = null },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -2650,6 +2664,9 @@ private fun KeyboardPasswordsPanel(
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.weight(1f)
                             )
+                            IconButton(onClick = { copyCredential("Username", activeEntry.username) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy username", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
+                            }
                             Icon(
                                 imageVector = Icons.Outlined.Person,
                                 contentDescription = "Insert Username",
@@ -2666,7 +2683,7 @@ private fun KeyboardPasswordsPanel(
                                 .background(palette.specialKey.copy(alpha = 0.6f))
                                 .clickable {
                                     onInsertCredential(activeEntry.password)
-                                    selectedEntry = null
+                                    selectedEntryId = null
                                 }
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2685,6 +2702,9 @@ private fun KeyboardPasswordsPanel(
                                     tint = palette.text.copy(alpha = 0.65f),
                                     modifier = Modifier.size(16.dp)
                                 )
+                            }
+                            IconButton(onClick = { copyCredential("Password", activeEntry.password) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy password", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
                             }
                             Text(
                                 text = if (revealPassword) activeEntry.password else "•".repeat(activeEntry.password.length.coerceIn(8, 14)),

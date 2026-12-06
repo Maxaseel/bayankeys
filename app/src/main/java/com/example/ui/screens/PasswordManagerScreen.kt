@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -78,6 +77,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -125,7 +125,7 @@ fun PasswordManagerScreen(
     var searchQuery by remember { mutableStateOf("") }
     var editingEntry by remember { mutableStateOf<PasswordEntryItem?>(null) }
     var showEditorDialog by remember { mutableStateOf(false) }
-    var inspectingEntry by remember { mutableStateOf<PasswordEntryItem?>(null) }
+    var inspectingEntryId by remember { mutableStateOf<Long?>(null) }
     var copiedNotice by remember { mutableStateOf<String?>(null) }
 
     val copyToSystemClipboard: (String, String) -> Unit = { label, secret ->
@@ -161,6 +161,7 @@ fun PasswordManagerScreen(
         )
     }
 
+    val inspectingEntry = inspectingEntryId?.let { id -> entries.firstOrNull { it.id == id } }
     inspectingEntry?.let { active ->
         CredentialPopupDialog(
             isAr = isAr,
@@ -168,15 +169,15 @@ fun PasswordManagerScreen(
             onCopyUsername = { copyToSystemClipboard(pick(isAr, "اسم المستخدم", "Username"), active.username) },
             onCopyPassword = { copyToSystemClipboard(pick(isAr, "كلمة المرور", "Password"), active.password) },
             onEdit = {
-                inspectingEntry = null
+                inspectingEntryId = null
                 editingEntry = active
                 showEditorDialog = true
             },
             onDelete = {
-                inspectingEntry = null
+                inspectingEntryId = null
                 onDeleteEntry(active.id)
             },
-            onDismiss = { inspectingEntry = null }
+            onDismiss = { inspectingEntryId = null }
         )
     }
 
@@ -263,10 +264,10 @@ fun PasswordManagerScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.VpnKey,
+                            painter = painterResource(com.example.R.drawable.ic_password_manager),
                             contentDescription = null,
-                            tint = Color(0xFF3B82F6),
-                            modifier = Modifier.size(36.dp)
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(40.dp)
                         )
                         Text(
                             text = pick(isAr, "خزنة كلمات المرور فارغة", "Your Password Vault is Empty"),
@@ -303,7 +304,7 @@ fun PasswordManagerScreen(
                             onClick = {
                                 textToolbar.hide()
                                 focusManager.clearFocus(force = true)
-                                inspectingEntry = entry
+                                inspectingEntryId = entry.id
                             },
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -400,7 +401,9 @@ private fun CredentialPopupDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy username", modifier = Modifier.size(16.dp))
+                        IconButton(onClick = onCopyUsername, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = pick(isAr, "نسخ اسم المستخدم", "Copy username"), modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
 
@@ -431,7 +434,9 @@ private fun CredentialPopupDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy password", modifier = Modifier.size(16.dp))
+                        IconButton(onClick = onCopyPassword, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = pick(isAr, "نسخ كلمة المرور", "Copy password"), modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
                 if (entry.notes.isNotBlank()) {

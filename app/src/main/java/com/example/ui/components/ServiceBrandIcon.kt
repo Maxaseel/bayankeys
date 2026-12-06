@@ -44,7 +44,14 @@ fun ServiceBrandIcon(
     localIconPath: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val customBitmap = produceState<android.graphics.Bitmap?>(initialValue = null, localIconPath) {
+    // An edited entry can point at the same local path after the file is replaced.
+    // Include file metadata so Compose reloads the bitmap instead of retaining the
+    // previous icon from the producer keyed only by the path.
+    val localIconVersion = localIconPath?.let { path ->
+        runCatching { File(path).let { file -> "${file.lastModified()}-${file.length()}" } }
+            .getOrDefault("")
+    }
+    val customBitmap = produceState<android.graphics.Bitmap?>(initialValue = null, localIconPath, localIconVersion) {
         value = withContext(Dispatchers.IO) {
             localIconPath?.let { path ->
                 runCatching {
