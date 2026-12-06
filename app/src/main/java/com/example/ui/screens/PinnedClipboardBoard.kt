@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -96,13 +97,14 @@ internal fun PinnedClipboardBoard(
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
     ) {
         val boardWidth = maxWidth.value
-        val defaultWidth = min(230f, max(124f, (boardWidth - 24f) / 2f))
+        val defaultWidth = min(360f, max(180f, boardWidth - 32f))
             .coerceAtMost(max(120f, boardWidth - 16f))
         val measuredHeights = pinned.mapNotNull { clip ->
             measuredSizes[clip.id]?.let { clip.id to (it.height / densityScale) }
         }.toMap()
-        val restaggerSavedLayout = shouldRestaggerSavedLayout(pinned, defaultWidth)
-        val baseRects = buildPinnedBoardLayout(pinned, boardWidth, defaultWidth, measuredHeights, restaggerSavedLayout)
+        // Normalize legacy two-column/free-position layouts into a single zig-zag tree.
+        // Pin order remains the source of truth; saved widths are kept only for long text.
+        val baseRects = buildPinnedBoardLayout(pinned, boardWidth, defaultWidth, measuredHeights, isRtl)
         val livePreview = draggingId?.let { id ->
             previewPinnedDrop(
                 cards = baseRects,
@@ -120,10 +122,11 @@ internal fun PinnedClipboardBoard(
             viewportHeight.value,
             (displayRects.maxOfOrNull { it.y + it.height } ?: viewportHeight.value) + 16f
         ).dp
+        val treeBranchColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
 
-        LaunchedEffect(pinned, measuredSizes.size, boardWidth, draggingId, restaggerSavedLayout) {
+        LaunchedEffect(pinned, measuredSizes.size, boardWidth, draggingId) {
             if (draggingId != null) return@LaunchedEffect
-            val needsInitialPlacement = if (restaggerSavedLayout) pinned else pinned.filter { it.pinXdp < 0f || it.pinYdp < 0f }
+            val needsInitialPlacement = pinned
             if (needsInitialPlacement.isEmpty() || needsInitialPlacement.any { measuredSizes[it.id] == null }) return@LaunchedEffect
             val pending = needsInitialPlacement.filterNot { it.id in initialLayoutSubmitted }
             if (pending.isNotEmpty()) {
@@ -156,6 +159,38 @@ internal fun PinnedClipboardBoard(
 
         Box(modifier = Modifier.fillMaxHeight().verticalScroll(scrollState)) {
             Box(modifier = Modifier.fillMaxWidth().height(contentHeight)) {
+                Canvas(modifier = Modifier.fillMaxWidth().height(contentHeight)) {
+                    val nodes = displayRects.sortedBy { it.y }
+                    if (nodes.isNotEmpty()) {
+                        val trunkX = size.width / 2f
+                        val nodeCentersY = nodes.map { (it.y + it.height / 2f) * densityScale }
+                        if (nodeCentersY.size > 1) {
+                            drawLine(
+                                color = treeBranchColor,
+                                start = Offset(trunkX, nodeCentersY.first()),
+                                end = Offset(trunkX, nodeCentersY.last()),
+                                strokeWidth = with(density) { 1.5.dp.toPx() }
+                            )
+                        }
+                        nodes.forEachIndexed { index, rect ->
+                            val centerY = nodeCentersY[index]
+                            val cardLeft = rect.x * densityScale
+                            val cardRight = (rect.x + rect.width) * densityScale
+                            val branchEnd = if (cardLeft + cardRight < size.width) cardRight else cardLeft
+                            drawLine(
+                                color = treeBranchColor,
+                                start = Offset(trunkX, centerY),
+                                end = Offset(branchEnd, centerY),
+                                strokeWidth = with(density) { 1.5.dp.toPx() }
+                            )
+                            drawCircle(
+                                color = treeBranchColor,
+                                radius = with(density) { 3.dp.toPx() },
+                                center = Offset(trunkX, centerY)
+                            )
+                        }
+                    }
+                }
                 draggingId?.let { id ->
                     displayById[id]?.let { rect ->
                         Box(
@@ -339,53 +374,37 @@ private fun buildPinnedBoardLayout(
     boardWidth: Float,
     defaultWidth: Float,
     measuredHeights: Map<Long, Float>,
-    restaggerSavedLayout: Boolean
+    isRtl: Boolean
 ): List<PinnedCardRect> {
-    fun widthFor(clip: ClipboardEntity) =
-        (clip.pinWidthDp.takeIf { it > 0f } ?: defaultWidth).coerceAtMost(max(120f, boardWidth - 16f))
+    val maxWidth = max(120f, boardWidth - 16f)
+    fun widthFor(clip: ClipboardEntity): Float {
+        val textLength = clip.text.trim().length
+        return if (textLength <= 48) {
+            (textLength * 6.2f + 72f).coerceIn(136f, min(defaultWidth, maxWidth))
+        } else {
+            (clip.pinWidthDp.takeIf { it > 0f } ?: defaultWidth).coerceAtMost(maxWidth)
+        }
+    }
 
     val sorted = pinned.sortedWith(compareBy<ClipboardEntity> { it.pinOrder }.thenByDescending { it.timestamp })
     val result = mutableListOf<PinnedCardRect>()
-    val laneBottoms = mutableListOf(8f, 8f)
-    val saved = if (restaggerSavedLayout) emptyList() else sorted.filter { it.pinXdp >= 0f && it.pinYdp >= 0f }
-
-    saved.forEach { clip ->
+    var nextY = 8f
+    sorted.forEachIndexed { index, clip ->
         val width = widthFor(clip)
         val height = measuredHeights[clip.id] ?: estimatePinnedCardHeight(clip.text, width)
-        val x = clip.pinXdp.coerceIn(0f, max(0f, boardWidth - width))
-        result += PinnedCardRect(clip.id, x, clip.pinYdp, width, height)
-        val lane = if (x + width / 2f < boardWidth / 2f) 0 else 1
-        laneBottoms[lane] = max(laneBottoms[lane], clip.pinYdp + height + 8f)
-    }
-
-    val unplaced = if (restaggerSavedLayout) sorted else sorted.filter { it.pinXdp < 0f || it.pinYdp < 0f }
-    unplaced.forEach { clip ->
-        val width = widthFor(clip)
-        val height = measuredHeights[clip.id] ?: estimatePinnedCardHeight(clip.text, width)
-        val lane = if (laneBottoms[0] <= laneBottoms[1]) 0 else 1
-        val x = if (lane == 0) {
-            8f.coerceAtMost(max(0f, boardWidth - width))
-        } else {
-            max(8f, boardWidth - width - 8f).coerceAtMost(max(0f, boardWidth - width))
-        }
-        val y = laneBottoms[lane]
-        result += PinnedCardRect(clip.id, x, y, width, height)
-        laneBottoms[lane] = y + height + 8f
+        val maxX = max(0f, boardWidth - width)
+        val margin = 8f.coerceAtMost(maxX)
+        val alternateSide = index % 2 == 1
+        val alignRight = alternateSide.xor(isRtl)
+        val x = if (alignRight) (boardWidth - width - margin).coerceIn(0f, maxX) else margin
+        result += PinnedCardRect(clip.id, x, nextY, width, height)
+        nextY += height + 12f
     }
     return result
 }
 
-private fun shouldRestaggerSavedLayout(pinned: List<ClipboardEntity>, defaultWidth: Float): Boolean {
-    if (pinned.size < 2 || pinned.any { it.pinXdp < 0f || it.pinYdp < 0f }) return false
-    val oldDefaultStack = pinned.all { clip ->
-        clip.pinXdp <= 16f && (clip.pinWidthDp <= 0f || abs(clip.pinWidthDp - defaultWidth) < 1f)
-    }
-    if (!oldDefaultStack) return false
-    return pinned.sortedBy { it.pinOrder }.zipWithNext().all { (first, second) -> second.pinYdp > first.pinYdp }
-}
-
 private fun estimatePinnedCardHeight(text: String, width: Float): Float {
-    val approximateCharsPerLine = ((width - 24f) / 7.5f).toInt().coerceAtLeast(8)
+    val approximateCharsPerLine = ((width - 24f) / 7.0f).toInt().coerceAtLeast(8)
     val lines = ((text.length + approximateCharsPerLine - 1) / approximateCharsPerLine).coerceAtLeast(1)
-    return (84f + lines * 20f).coerceAtMost(356f)
+    return (72f + lines * 20f).coerceAtMost(356f)
 }
