@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.local.BayanDao
 import com.example.data.local.ClipboardEntity
+import com.example.data.local.PinnedClipboardPlacement
 import com.example.data.local.CustomBotEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.LearnedWordEntity
@@ -131,6 +132,10 @@ class BayanRepository(
         }
     }
 
+    suspend fun savePinnedClipboardPlacements(placements: List<PinnedClipboardPlacement>) = withContext(Dispatchers.IO) {
+        if (placements.isNotEmpty()) dao.savePinnedClipboardPlacements(placements)
+    }
+
     suspend fun deleteClipboard(id: Long) = withContext(Dispatchers.IO) {
         dao.deleteClipboardItem(id)
     }
@@ -171,6 +176,9 @@ class BayanRepository(
                     put("timestamp", clip.timestamp)
                     // The array order is the canonical user-visible order.
                     put("pinOrder", index.toLong())
+                    put("pinXdp", clip.pinXdp)
+                    put("pinYdp", clip.pinYdp)
+                    put("pinWidthDp", clip.pinWidthDp)
                 })
             }
         }
@@ -188,7 +196,7 @@ class BayanRepository(
             }
         }
         JSONObject().apply {
-            put("backupVersion", 4)
+            put("backupVersion", 5)
             put("createdAt", System.currentTimeMillis())
             put("learnedWords", wordsJson)
             put("wordBigrams", bigramsJson)
@@ -241,7 +249,17 @@ class BayanRepository(
                     if (text.isNotBlank()) {
                         // Do not trust stored pinOrder values: older backups could contain
                         // values written in the opposite direction. JSON order is canonical.
-                        add(ClipboardEntity(text = text, timestamp = item.optLong("timestamp", System.currentTimeMillis()), isPinned = true, pinOrder = index.toLong()))
+                        add(
+                            ClipboardEntity(
+                                text = text,
+                                timestamp = item.optLong("timestamp", System.currentTimeMillis()),
+                                isPinned = true,
+                                pinOrder = index.toLong(),
+                                pinXdp = item.optDouble("pinXdp", -1.0).toFloat(),
+                                pinYdp = item.optDouble("pinYdp", -1.0).toFloat(),
+                                pinWidthDp = item.optDouble("pinWidthDp", 0.0).toFloat()
+                            )
+                        )
                     }
                 }
             }

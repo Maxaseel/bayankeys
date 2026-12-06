@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PasswordEntryEntity::class,
         CustomBotEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class BayanDatabase : RoomDatabase() {
@@ -94,6 +94,14 @@ abstract class BayanDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE clipboard_items ADD COLUMN pinXdp REAL NOT NULL DEFAULT -1.0")
+                db.execSQL("ALTER TABLE clipboard_items ADD COLUMN pinYdp REAL NOT NULL DEFAULT -1.0")
+                db.execSQL("ALTER TABLE clipboard_items ADD COLUMN pinWidthDp REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         fun getInstance(context: Context): BayanDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -101,7 +109,7 @@ abstract class BayanDatabase : RoomDatabase() {
                     BayanDatabase::class.java,
                     "bayan_keyboard.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                     .also { INSTANCE = it }
             }

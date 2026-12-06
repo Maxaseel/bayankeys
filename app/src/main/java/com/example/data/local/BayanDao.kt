@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -27,6 +28,22 @@ interface BayanDao {
 
     @Query("UPDATE clipboard_items SET pinOrder = :pinOrder WHERE id = :id")
     suspend fun updateClipboardPinOrder(id: Long, pinOrder: Long)
+
+    @Query("UPDATE clipboard_items SET pinXdp = :xDp, pinYdp = :yDp, pinWidthDp = :widthDp, pinOrder = :order WHERE id = :id AND isPinned = 1")
+    suspend fun updatePinnedClipboardPlacement(id: Long, xDp: Float, yDp: Float, widthDp: Float, order: Long)
+
+    @Transaction
+    suspend fun savePinnedClipboardPlacements(placements: List<PinnedClipboardPlacement>) {
+        placements.forEach { placement ->
+            updatePinnedClipboardPlacement(
+                id = placement.id,
+                xDp = placement.xDp,
+                yDp = placement.yDp,
+                widthDp = placement.widthDp,
+                order = placement.order
+            )
+        }
+    }
 
     @Query("UPDATE clipboard_items SET timestamp = :timestamp WHERE id = :id")
     suspend fun touchClipboardTimestamp(id: Long, timestamp: Long = System.currentTimeMillis())

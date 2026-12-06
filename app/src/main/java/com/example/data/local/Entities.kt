@@ -3,6 +3,7 @@ package com.example.data.local
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.ColumnInfo
 
 @Entity(
     tableName = "clipboard_items",
@@ -13,7 +14,18 @@ data class ClipboardEntity(
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
     val isPinned: Boolean = false,
-    val pinOrder: Long = 0L
+    val pinOrder: Long = 0L,
+    @ColumnInfo(defaultValue = "-1.0") val pinXdp: Float = -1f,
+    @ColumnInfo(defaultValue = "-1.0") val pinYdp: Float = -1f,
+    @ColumnInfo(defaultValue = "0.0") val pinWidthDp: Float = 0f
+)
+
+data class PinnedClipboardPlacement(
+    val id: Long,
+    val xDp: Float,
+    val yDp: Float,
+    val widthDp: Float,
+    val order: Long
 )
 
 @Entity(

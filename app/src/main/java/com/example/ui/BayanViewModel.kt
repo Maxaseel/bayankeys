@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.BayanApplication
 import com.example.data.local.ClipboardEntity
+import com.example.data.local.PinnedClipboardPlacement
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.LearnedWordEntity
 import com.example.data.local.SettingsRepository
@@ -884,6 +885,10 @@ class BayanViewModel(
 
     fun movePinnedClipboardTo(item: ClipboardEntity, targetIndex: Int) {
         viewModelScope.launch { repository.movePinnedClipboardTo(item, targetIndex) }
+    }
+
+    fun savePinnedClipboardPlacements(placements: List<PinnedClipboardPlacement>) {
+        viewModelScope.launch { repository.savePinnedClipboardPlacements(placements) }
     }
 
     fun deleteClipboard(id: Long) {

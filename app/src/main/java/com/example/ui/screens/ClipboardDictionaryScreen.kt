@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -66,12 +65,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
+import com.example.data.local.PinnedClipboardPlacement
 import android.net.Uri
 import com.example.data.local.ClipboardEntity
 import com.example.data.local.LearnedWordEntity
 import com.example.data.model.KeyboardLanguage
 import com.example.ui.AppStrings.pick
 import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Composable
 fun ClipboardDictionaryScreen(
@@ -83,6 +85,7 @@ fun ClipboardDictionaryScreen(
     onDeleteClip: (Long) -> Unit,
     onMovePinnedClip: (ClipboardEntity, Int) -> Unit = { _, _ -> },
     onMovePinnedClipTo: (ClipboardEntity, Int) -> Unit = { _, _ -> },
+    onSavePinnedPlacements: (List<PinnedClipboardPlacement>) -> Unit = {},
     onClearUnpinned: () -> Unit,
     onAddCustomWord: (String, KeyboardLanguage) -> Unit,
     onDeleteLearnedWord: (String, String) -> Unit,
@@ -333,29 +336,16 @@ fun ClipboardDictionaryScreen(
         if (pinned.isEmpty()) {
             item { EmptyStateCard(pick(isAr, "لا توجد نصوص مثبتة.", "No pinned items.")) }
         } else {
-            items(pinned.chunked(2).size, key = { "pinned_row_$it" }) { index ->
-                val pair = pinned.chunked(2)[index]
-                Row(
-                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEach { clip ->
-                        ClipCard(
-                            clip = clip,
-                            isAr = isAr,
-                            pinned = true,
-                            onPin = { onTogglePinClip(clip) },
-                            onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
-                            onDelete = { onDeleteClip(clip.id) },
-                            onMove = { direction -> onMovePinnedClip(clip, direction) },
-                            onMoveTo = { target -> onMovePinnedClipTo(clip, target) },
-                            startIndex = pinned.indexOfFirst { it.id == clip.id },
-                            itemCount = pinned.size,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                }
+            item(key = "pinned_board") {
+                PinnedClipboardBoard(
+                    pinned = pinned,
+                    isAr = isAr,
+                    onPin = onTogglePinClip,
+                    onCopy = { clipboard.setText(AnnotatedString(it.text)) },
+                    onDelete = { onDeleteClip(it.id) },
+                    onSavePlacements = onSavePinnedPlacements,
+                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                )
             }
         }
     }
