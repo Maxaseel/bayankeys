@@ -643,6 +643,10 @@ private fun BayanAppShell(
                             onSaveEntryWithIcon = { id, site, url, user, pass, brand, localIconPath ->
                                 viewModel.savePasswordEntry(id, site, url, user, pass, brand, localIconPath)
                             },
+                            onSaveEntryWithNotes = { id, site, url, user, pass, brand, localIconPath, notes ->
+                                viewModel.savePasswordEntry(id, site, url, user, pass, brand, localIconPath, notes)
+                            },
+                            onBack = { navController.popBackStack() },
                             onDeleteEntry = viewModel::deletePasswordEntry
                         )
                     }

@@ -21,20 +21,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack as AutoMirroredArrowBack
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -58,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,14 +75,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.PasswordEntryItem
 import com.example.data.model.PasswordServiceBrand
 import com.example.ui.AppStrings.pick
@@ -86,6 +97,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import java.security.SecureRandom
 import com.example.ui.components.ServiceBrandIcon
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -103,7 +115,9 @@ fun PasswordManagerScreen(
     ) -> Unit,
     onDeleteEntry: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    onSaveEntryWithIcon: ((Long, String, String, String, String, PasswordServiceBrand, String?) -> Unit)? = null
+    onSaveEntryWithIcon: ((Long, String, String, String, String, PasswordServiceBrand, String?) -> Unit)? = null,
+    onSaveEntryWithNotes: ((Long, String, String, String, String, PasswordServiceBrand, String?, String) -> Unit)? = null,
+    onBack: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -128,8 +142,10 @@ fun PasswordManagerScreen(
                 showEditorDialog = false
                 editingEntry = null
             },
-            onSave = { siteName, siteUrl, username, password, brand, localIconPath ->
-                onSaveEntryWithIcon?.invoke(
+            onSave = { siteName, siteUrl, username, password, brand, localIconPath, notes ->
+                onSaveEntryWithNotes?.invoke(
+                    editingEntry?.id ?: 0L, siteName, siteUrl, username, password, brand, localIconPath, notes
+                ) ?: onSaveEntryWithIcon?.invoke(
                     editingEntry?.id ?: 0L, siteName, siteUrl, username, password, brand, localIconPath
                 ) ?: onSaveEntry(
                     editingEntry?.id ?: 0L,
@@ -169,10 +185,10 @@ fun PasswordManagerScreen(
         else entries.filter {
             it.siteName.contains(searchQuery, ignoreCase = true) ||
                 it.username.contains(searchQuery, ignoreCase = true) ||
-                it.siteUrl.contains(searchQuery, ignoreCase = true)
+                it.siteUrl.contains(searchQuery, ignoreCase = true) ||
+                it.notes.contains(searchQuery, ignoreCase = true)
         }
     }
-    val rows = remember(filtered) { filtered.chunked(2) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -183,97 +199,53 @@ fun PasswordManagerScreen(
         item {
             Column(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                // Header card matching the screenshot's aesthetic
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF3B82F6)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.VpnKey,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("password_back_button")) {
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = pick(isAr, "رجوع", "Back"))
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = pick(isAr, "مدير كلمات المرور", "Password Manager"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = pick(
-                                    isAr,
-                                    "محفوظة ومشفرة محلياً للوصول السريع من شريط لوحة المفاتيح",
-                                    "Encrypted locally on-device for instant access from the keyboard bar"
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                textToolbar.hide()
-                                focusManager.clearFocus(force = true)
-                                editingEntry = null
-                                showEditorDialog = true
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.testTag("add_password_button")
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(pick(isAr, "إضافة", "Add"))
-                        }
+                        Spacer(Modifier.weight(1f))
+                        Text(pick(isAr, "مدير كلمات المرور", "Password Manager"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-
-                if (copiedNotice != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF10B981).copy(alpha = 0.14f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = copiedNotice.orEmpty(),
-                            color = Color(0xFF10B981),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    placeholder = { Text(pick(isAr, "بحث في المواقع أو الحسابات...", "Search sites or accounts...")) },
+                    placeholder = { Text(pick(isAr, "بحث", "Search"), fontSize = 14.sp) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Button(
+                    onClick = {
+                        textToolbar.hide()
+                        focusManager.clearFocus(force = true)
+                        editingEntry = null
+                        showEditorDialog = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp).testTag("add_password_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(pick(isAr, "حساب جديد", "New Account"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                copiedNotice?.let { notice ->
+                    Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF10B981).copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
+                        Text(notice, color = Color(0xFF10B981), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                }
             }
         }
 
-        if (rows.isEmpty()) {
+        if (filtered.isEmpty()) {
             item {
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -325,65 +297,56 @@ fun PasswordManagerScreen(
                 }
             }
         } else {
-            items(rows.size, key = { "pw_row_$it" }) { rowIdx ->
-                val pair = rows[rowIdx]
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    pair.forEach { entry ->
-                        Surface(
+            items(filtered.size, key = { "pw_${filtered[it].id}" }) { entryIndex ->
+                val entry = filtered[entryIndex]
+                Surface(
                             onClick = {
                                 textToolbar.hide()
                                 focusManager.clearFocus(force = true)
                                 inspectingEntry = entry
                             },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier
-                                .weight(1f)
+                                .widthIn(max = 680.dp)
+                                .fillMaxWidth()
                                 .testTag("password_card_${entry.id}")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ServiceBrandIcon(brand = entry.brand, localIconPath = entry.localIconPath, size = 38.dp)
-                                Column(modifier = Modifier.weight(1f)) {
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    ServiceBrandIcon(brand = entry.brand, localIconPath = entry.localIconPath, size = 38.dp)
+                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                                     Text(
                                         text = entry.siteName,
-                                        style = MaterialTheme.typography.labelLarge,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.End,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (entry.username.isNotBlank() && entry.username != entry.siteName) {
+                                    if (entry.siteUrl.isNotBlank()) {
                                         Text(
-                                            text = entry.username,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = entry.siteUrl,
+                                            fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.End,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                        if (entry.username.isNotBlank() && entry.username != entry.siteName) {
+                                            Text(entry.username, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Inspect credentials", tint = Color(0xFF3B82F6), modifier = Modifier.size(20.dp))
                                 }
-                                Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                                    contentDescription = "Inspect credentials",
-                                    tint = Color(0xFF3B82F6),
-                                    modifier = Modifier.size(20.dp)
-                                )
                             }
                         }
-                    }
-                    if (pair.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
             }
         }
     }
@@ -471,6 +434,11 @@ private fun CredentialPopupDialog(
                         Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy password", modifier = Modifier.size(16.dp))
                     }
                 }
+                if (entry.notes.isNotBlank()) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                        Text(entry.notes, style = MaterialTheme.typography.bodySmall, textAlign = if (isAr) TextAlign.End else TextAlign.Start, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                    }
+                }
             }
         },
         confirmButton = {
@@ -501,12 +469,13 @@ private fun PasswordEntryEditorDialog(
     isAr: Boolean,
     initial: PasswordEntryItem?,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, PasswordServiceBrand, String?) -> Unit
+    onSave: (String, String, String, String, PasswordServiceBrand, String?, String) -> Unit
 ) {
     var siteName by remember(initial) { mutableStateOf(initial?.siteName.orEmpty()) }
     var siteUrl by remember(initial) { mutableStateOf(initial?.siteUrl.orEmpty()) }
     var username by remember(initial) { mutableStateOf(initial?.username.orEmpty()) }
     var password by remember(initial) { mutableStateOf(initial?.password.orEmpty()) }
+    var notes by remember(initial) { mutableStateOf(initial?.notes.orEmpty()) }
     var selectedBrand by remember(initial) { mutableStateOf(initial?.brand ?: PasswordServiceBrand.GOOGLE) }
     var localIconPath by remember(initial) { mutableStateOf(initial?.localIconPath) }
     var iconBusy by remember { mutableStateOf(false) }
@@ -646,44 +615,183 @@ private fun PasswordEntryEditorDialog(
         confirmButton = { TextButton(onClick = { showGallery = false }) { Text(pick(isAr, "إغلاق", "Close")) } }
     )
 
-    if (!showGallery && !showFolderName) AlertDialog(
+    if (!showGallery && !showFolderName) Dialog(
         onDismissRequest = { dialogToolbarRef?.hide(); onDismiss() },
-        title = { Text(if (initial == null) pick(isAr, "إضافة كلمة مرور جديدة", "Add New Password") else pick(isAr, "تعديل الحساب", "Edit Account")) },
-        text = {
-            ProvideSafeTextToolbar {
-                val dialogToolbar = LocalTextToolbar.current
-                dialogToolbarRef = dialogToolbar
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(pick(isAr, "أيقونة الموقع / التطبيق", "Site / App Icon"), style = MaterialTheme.typography.labelMedium)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ServiceBrandIcon(brand = selectedBrand, localIconPath = localIconPath, size = 42.dp)
-                        OutlinedButton(onClick = { dialogToolbar.hide(); imagePicker.launch(arrayOf("image/*")) }) { Text(pick(isAr, "اختيار صورة", "Choose image")) }
-                        OutlinedButton(onClick = { dialogToolbar.hide(); openedFolder = null; showGallery = true; refreshGallery(null) }) { Text(pick(isAr, "المكتبة", "Gallery")) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { batchPicker.launch(arrayOf("image/*")) }) { Text(pick(isAr, "استيراد عدة صور", "Import multiple")) }
-                        if (localIconPath != null) TextButton(onClick = { localIconPath = null }) { Text(pick(isAr, "إزالة", "Remove")) }
-                        if (iconBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                    iconError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PasswordServiceBrand.entries.forEach { brand ->
-                            FilterChip(selected = selectedBrand == brand, onClick = {
-                                dialogToolbar.hide(); selectedBrand = brand
-                                if (siteName.isBlank() && brand != PasswordServiceBrand.CUSTOM) siteName = brand.labelEn
-                            }, leadingIcon = { ServiceBrandIcon(brand = brand, size = 18.dp) }, label = { Text(if (isAr) brand.labelAr else brand.labelEn, style = MaterialTheme.typography.labelSmall) })
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            shape = RoundedCornerShape(0.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            TextButton(
+                                onClick = {
+                                    dialogToolbarRef?.hide()
+                                    onSave(siteName, siteUrl, username, password, selectedBrand, localIconPath, notes)
+                                },
+                                enabled = username.isNotBlank() && password.isNotBlank() && !iconBusy,
+                                modifier = Modifier.testTag("pw_save_button")
+                            ) { Text(pick(isAr, "حفظ", "Save"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                        Text(
+                            if (initial == null) pick(isAr, "حساب جديد", "New Account") else pick(isAr, "تعديل الحساب", "Edit Account"),
+                            modifier = Modifier.weight(2f),
+                            textAlign = TextAlign.Center,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            IconButton(onClick = { dialogToolbarRef?.hide(); onDismiss() }) {
+                                CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                                    Icon(AutoMirroredArrowBack, contentDescription = pick(isAr, "رجوع", "Back"))
+                                }
+                            }
                         }
                     }
-                    OutlinedTextField(value = siteName, onValueChange = { siteName = it; if (initial == null) { val detected = PasswordServiceBrand.detectFrom(it, siteUrl); if (detected != PasswordServiceBrand.CUSTOM) selectedBrand = detected } }, label = { Text(pick(isAr, "اسم الموقع أو الخدمة (مثال: Google, X)", "Site / App Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("pw_site_input"))
-                    OutlinedTextField(value = siteUrl, onValueChange = { siteUrl = it }, label = { Text(pick(isAr, "الرابط (اختياري)", "Website URL (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(pick(isAr, "اسم المستخدم أو البريد", "Username / Email")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("pw_user_input"))
-                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text(pick(isAr, "كلمة المرور", "Password")) }, singleLine = true, visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(), trailingIcon = {
-                        IconButton(onClick = { dialogToolbar.hide(); showPassword = !showPassword }) { Icon(imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = "Toggle password") }
-                    }, modifier = Modifier.fillMaxWidth().testTag("pw_secret_input"))
+                }
+                ProvideSafeTextToolbar {
+                    val dialogToolbar = LocalTextToolbar.current
+                    dialogToolbarRef = dialogToolbar
+                    CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(11.dp)
+                        ) {
+                            Text(pick(isAr, "الاسم *", "Name *"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    ServiceBrandIcon(brand = selectedBrand, localIconPath = localIconPath, size = 42.dp)
+                                    CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                                        OutlinedTextField(
+                                            value = siteName,
+                                            onValueChange = {
+                                                siteName = it
+                                                if (initial == null) {
+                                                    val detected = PasswordServiceBrand.detectFrom(it, siteUrl)
+                                                    if (detected != PasswordServiceBrand.CUSTOM) selectedBrand = detected
+                                                }
+                                            },
+                                            placeholder = { Text(pick(isAr, "اسم الموقع أو الخدمة", "Site or service name"), fontSize = 14.sp) },
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f).testTag("pw_site_input")
+                                        )
+                                    }
+                                }
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(onClick = { dialogToolbar.hide(); imagePicker.launch(arrayOf("image/*")) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) { Text(pick(isAr, "اختيار صورة", "Choose icon"), fontSize = 12.sp) }
+                                OutlinedButton(onClick = { dialogToolbar.hide(); openedFolder = null; showGallery = true; refreshGallery(null) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) { Text(pick(isAr, "المكتبة", "Library"), fontSize = 12.sp) }
+                                TextButton(onClick = { batchPicker.launch(arrayOf("image/*")) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) { Text(pick(isAr, "استيراد عدة صور", "Import images"), fontSize = 12.sp) }
+                                if (localIconPath != null) TextButton(onClick = { localIconPath = null }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)) { Text(pick(isAr, "إزالة", "Remove"), fontSize = 12.sp) }
+                                if (iconBusy) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
+                            iconError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PasswordServiceBrand.entries.forEach { brand ->
+                                    FilterChip(
+                                        selected = selectedBrand == brand,
+                                        onClick = {
+                                            dialogToolbar.hide()
+                                            selectedBrand = brand
+                                            if (siteName.isBlank() && brand != PasswordServiceBrand.CUSTOM) siteName = brand.labelEn
+                                        },
+                                        leadingIcon = { ServiceBrandIcon(brand = brand, size = 18.dp) },
+                                        label = { Text(if (isAr) brand.labelAr else brand.labelEn, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                label = { Text(pick(isAr, "اسم المستخدم *", "Username *"), fontSize = 13.sp) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().testTag("pw_user_input")
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = password,
+                                    onValueChange = { password = it },
+                                    label = { Text(pick(isAr, "كلمة المرور *", "Password *"), fontSize = 13.sp) },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { dialogToolbar.hide(); showPassword = !showPassword }) {
+                                            Icon(imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = pick(isAr, "إظهار كلمة المرور", "Show password"))
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(0.62f).testTag("pw_secret_input")
+                                )
+                                Surface(
+                                    onClick = { dialogToolbar.hide(); password = generatePassword(); showPassword = false },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.weight(0.38f).heightIn(min = 56.dp).testTag("pw_generate_button")
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+                                        Text(pick(isAr, "مولّد كلمة المرور", "Password generator"), fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
+                                        Text(pick(isAr, "توليد", "Generate"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = siteUrl,
+                                onValueChange = { siteUrl = it },
+                                label = { Text(pick(isAr, "الرابط", "Website URL"), fontSize = 13.sp) },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = notes,
+                                onValueChange = { notes = it },
+                                label = { Text(pick(isAr, "ملاحظات", "Notes"), fontSize = 13.sp) },
+                                minLines = 4,
+                                maxLines = 6,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, textAlign = if (isAr) TextAlign.End else TextAlign.Start),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 116.dp)
+                            )
+                        }
+                    }
                 }
             }
-        },
-        confirmButton = { Button(onClick = { dialogToolbarRef?.hide(); onSave(siteName, siteUrl, username, password, selectedBrand, localIconPath) }, enabled = username.isNotBlank() && password.isNotBlank() && !iconBusy, modifier = Modifier.testTag("pw_save_button")) { Text(pick(isAr, "حفظ", "Save")) } },
-        dismissButton = { TextButton(onClick = { dialogToolbarRef?.hide(); onDismiss() }) { Text(pick(isAr, "إلغاء", "Cancel")) } }
-    )
+        }
+    }
+}
+
+private fun generatePassword(length: Int = 18): String {
+    val random = SecureRandom()
+    val upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    val lower = "abcdefghijkmnopqrstuvwxyz"
+    val digits = "23456789"
+    val symbols = "!@#$%&*+-_?"
+    val alphabet = upper + lower + digits + symbols
+    val chars = CharArray(length.coerceAtLeast(12))
+    chars[0] = upper[random.nextInt(upper.length)]
+    chars[1] = lower[random.nextInt(lower.length)]
+    chars[2] = digits[random.nextInt(digits.length)]
+    chars[3] = symbols[random.nextInt(symbols.length)]
+    for (index in 4 until chars.size) chars[index] = alphabet[random.nextInt(alphabet.length)]
+    for (index in chars.lastIndex downTo 1) {
+        val swapIndex = random.nextInt(index + 1)
+        val value = chars[index]
+        chars[index] = chars[swapIndex]
+        chars[swapIndex] = value
+    }
+    return String(chars)
 }

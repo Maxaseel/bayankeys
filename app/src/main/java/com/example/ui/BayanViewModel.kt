@@ -929,7 +929,8 @@ class BayanViewModel(
         username: String,
         password: String,
         brand: PasswordServiceBrand? = null,
-        localIconPath: String? = null
+        localIconPath: String? = null,
+        notes: String = ""
     ) {
         viewModelScope.launch {
             repository.savePasswordEntry(
@@ -939,7 +940,8 @@ class BayanViewModel(
                 username = username,
                 password = password,
                 brand = brand,
-                localIconPath = localIconPath
+                localIconPath = localIconPath,
+                notes = notes
             )
         }
     }

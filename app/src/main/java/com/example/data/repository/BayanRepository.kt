@@ -65,6 +65,7 @@ class BayanRepository(
                 password = VaultCryptoHelper.decrypt(entity.encryptedPassword),
                 brand = PasswordServiceBrand.fromId(entity.brandId),
                 localIconPath = entity.localIconPath,
+                notes = entity.notes,
                 updatedAt = entity.updatedAt
             )
         }
@@ -191,6 +192,7 @@ class BayanRepository(
                     put("password", VaultCryptoHelper.decrypt(entry.encryptedPassword))
                     put("brandId", entry.brandId)
                     put("localIconPath", entry.localIconPath ?: JSONObject.NULL)
+                    put("notes", entry.notes)
                     put("updatedAt", entry.updatedAt)
                 })
             }
@@ -269,7 +271,7 @@ class BayanRepository(
                     val item = passwordsJson.optJSONObject(index) ?: continue
                     val siteName = item.optString("siteName").trim()
                     val username = item.optString("username")
-                    if (siteName.isNotBlank()) add(PasswordEntryEntity(siteName = siteName, siteUrl = item.optString("siteUrl"), username = username, encryptedPassword = VaultCryptoHelper.encrypt(item.optString("password")), brandId = item.optString("brandId", "custom"), localIconPath = item.optString("localIconPath").takeIf { it.isNotBlank() && it != "null" }, updatedAt = item.optLong("updatedAt", System.currentTimeMillis())))
+                    if (siteName.isNotBlank()) add(PasswordEntryEntity(siteName = siteName, siteUrl = item.optString("siteUrl"), username = username, encryptedPassword = VaultCryptoHelper.encrypt(item.optString("password")), brandId = item.optString("brandId", "custom"), localIconPath = item.optString("localIconPath").takeIf { it.isNotBlank() && it != "null" }, notes = item.optString("notes"), updatedAt = item.optLong("updatedAt", System.currentTimeMillis())))
                 }
             }
             dao.clearAllLearnedWords()
@@ -463,7 +465,8 @@ class BayanRepository(
         username: String,
         password: String,
         brand: PasswordServiceBrand? = null,
-        localIconPath: String? = null
+        localIconPath: String? = null,
+        notes: String = ""
     ): Long = withContext(Dispatchers.IO) {
         val cleanSite = siteName.trim()
         val cleanUrl = siteUrl.trim()
@@ -479,6 +482,7 @@ class BayanRepository(
                 encryptedPassword = encrypted,
                 brandId = resolvedBrand.id,
                 localIconPath = localIconPath,
+                notes = notes.trim(),
                 updatedAt = System.currentTimeMillis()
             )
         )

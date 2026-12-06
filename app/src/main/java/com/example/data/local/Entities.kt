@@ -76,6 +76,7 @@ data class PasswordEntryEntity(
     val encryptedPassword: String,
     val brandId: String = "custom",
     val localIconPath: String? = null,
+    @ColumnInfo(defaultValue = "''") val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
 

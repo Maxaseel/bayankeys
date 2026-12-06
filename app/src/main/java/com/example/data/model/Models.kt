@@ -158,7 +158,7 @@ enum class TargetTranslateLanguage(
     val labelEn: String,
     val labelAr: String
 ) {
-    ARABIC("ar", "AR", "🇸🇦", "Arabic", "العربية"),
+    ARABIC("ar", "AR", "🇾🇪", "Arabic", "العربية"),
     ENGLISH("en", "EN", "🇺🇸", "English", "الإنجليزية"),
     FRENCH("fr", "FR", "🇫🇷", "French", "الفرنسية"),
     SPANISH("es", "ES", "🇪🇸", "Spanish", "الإسبانية"),
@@ -921,6 +921,7 @@ data class PasswordEntryItem(
     val password: String,
     val brand: PasswordServiceBrand = PasswordServiceBrand.CUSTOM,
     val localIconPath: String? = null,
+    val notes: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
 
