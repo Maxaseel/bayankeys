@@ -18,7 +18,7 @@ class TranscriptSrtTest {
         val result = buildTranscriptSrt(words(
             Triple("One", 0.0, 0.2), Triple("two", 0.2, 0.4), Triple("three.", 0.4, 0.7), Triple("Four", 0.8, 1.0)
         ), 2)
-        assertEquals("1\n00:00:00,000 --> 00:00:00,200\nOne two\n\n2\n00:00:00,400 --> 00:00:00,700\nthree.\n\n3\n00:00:00,800 --> 00:00:01,000\nFour", result)
+        assertEquals("1\n00:00:00,000 --> 00:00:00,400\nOne two\n\n2\n00:00:00,400 --> 00:00:00,700\nthree.\n\n3\n00:00:00,800 --> 00:00:01,000\nFour", result)
     }
 
     @Test fun punctuationEndsCaptionEarlyAndPreservesPunctuation() {
@@ -26,7 +26,7 @@ class TranscriptSrtTest {
             Triple("Hello!", 0.1, 0.3), Triple("How", 0.4, 0.6), Triple("are", 0.6, 0.8), Triple("you؟", 0.8, 1.0)
         ), 7)
         assertEquals(2, result.split("\n\n").size)
-        assertEquals("Hello!", result.substringAfter("\n\n").substringBefore("\n"))
+        assertEquals("Hello!", result.substringBefore("\n\n").substringAfterLast("\n"))
         assertEquals("How are you؟", result.substringAfterLast("\n"))
     }
 
