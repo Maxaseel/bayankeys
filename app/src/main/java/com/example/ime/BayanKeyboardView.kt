@@ -106,6 +106,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -1272,8 +1273,8 @@ private fun ToolbarQuickToolButton(
             .background(palette.specialKey).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = quickToolIcon(tool),
+        QuickInputToolIcon(
+            tool = tool,
             contentDescription = tool.labelEn,
             tint = palette.text.copy(alpha = 0.85f),
             modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
@@ -1510,11 +1511,11 @@ private fun QuickActionsPopupBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Children are deliberately declared in RTL reading order: rightmost to leftmost.
-                QuickActionIconButton(Icons.Rounded.Language, "تبديل اللغة", palette, selectedIndex == 0, onSwitchLanguage)
-                QuickActionIconButton(Icons.Rounded.ContentPaste, "الحافظة", palette, selectedIndex == 1, onClipboard)
-                QuickActionIconButton(Icons.Rounded.EmojiEmotions, "الإيموجي", palette, selectedIndex == 2, onEmoji)
-                QuickActionIconButton(Icons.Rounded.BackHand, "وضع اليد الواحدة", palette, selectedIndex == 3, onOneHanded)
-                QuickActionIconButton(Icons.Rounded.Settings, "الإعدادات", palette, selectedIndex == 4, onSettings)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_language, "تبديل اللغة", palette, selectedIndex == 0, onSwitchLanguage, preserveOriginalColors = true)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_clipboard, "الحافظة", palette, selectedIndex == 1, onClipboard)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_emoji, "الإيموجي", palette, selectedIndex == 2, onEmoji)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_one_handed, "وضع اليد الواحدة", palette, selectedIndex == 3, onOneHanded)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_settings, "الإعدادات", palette, selectedIndex == 4, onSettings)
             }
         }
     }
@@ -1522,11 +1523,12 @@ private fun QuickActionsPopupBar(
 
 @Composable
 private fun QuickActionIconButton(
-    icon: ImageVector,
+    iconRes: Int,
     description: String,
     palette: ResolvedKeyboardPalette,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    preserveOriginalColors: Boolean = false
 ) {
     val backgroundColor by animateColorAsState(
         targetValue = if (selected) palette.accent.copy(alpha = 0.25f) else palette.specialKey,
@@ -1542,9 +1544,9 @@ private fun QuickActionIconButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = icon,
+            painter = painterResource(id = iconRes),
             contentDescription = description,
-            tint = palette.accent,
+            tint = if (preserveOriginalColors) Color.Unspecified else palette.accent,
             modifier = Modifier.size(21.dp)
         )
     }
@@ -4137,8 +4139,8 @@ private fun KeyboardQuickToolsPanel(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = quickToolIcon(tool),
+                            QuickInputToolIcon(
+                                tool = tool,
                                 contentDescription = if (isAr) tool.labelAr else tool.labelEn,
                                 tint = if (isActiveToggle || tool == QuickInputTool.CLEAR_CLIPBOARD) tileTint else palette.text,
                                 modifier = Modifier.size(16.dp)
@@ -4158,6 +4160,45 @@ private fun KeyboardQuickToolsPanel(
                 }
             }
         }
+    }
+}
+
+private fun quickToolDrawable(tool: QuickInputTool): Int? = when (tool) {
+    QuickInputTool.COPY -> com.example.R.drawable.ic_archive_copy
+    QuickInputTool.PASTE -> com.example.R.drawable.ic_archive_clipboard
+    QuickInputTool.UNDO -> com.example.R.drawable.ic_archive_undo
+    QuickInputTool.REDO -> com.example.R.drawable.ic_archive_redo
+    QuickInputTool.CLEAR_CLIPBOARD -> com.example.R.drawable.ic_archive_clear_clipboard
+    QuickInputTool.NUMPAD -> com.example.R.drawable.ic_archive_numpad
+    QuickInputTool.ONE_HANDED -> com.example.R.drawable.ic_archive_one_handed
+    QuickInputTool.INCOGNITO -> com.example.R.drawable.ic_archive_incognito
+    QuickInputTool.AUTO_CORRECT -> com.example.R.drawable.ic_archive_grammar
+    QuickInputTool.VOICE_INPUT -> com.example.R.drawable.ic_archive_voice
+    else -> null
+}
+
+@Composable
+private fun QuickInputToolIcon(
+    tool: QuickInputTool,
+    contentDescription: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    val drawable = quickToolDrawable(tool)
+    if (drawable != null) {
+        Icon(
+            painter = painterResource(id = drawable),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier
+        )
+    } else {
+        Icon(
+            imageVector = quickToolIcon(tool),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier
+        )
     }
 }
 

@@ -30,9 +30,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -57,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -175,9 +174,9 @@ fun AiSettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.SmartToy,
+                                painter = painterResource(id = com.example.R.drawable.ic_archive_chat),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = androidx.compose.ui.graphics.Color.Unspecified
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -626,7 +625,7 @@ fun AiSettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Translate,
+                                painter = painterResource(id = com.example.R.drawable.ic_archive_translate),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.tertiary
                             )

@@ -27,6 +27,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.AnimatedVisibility
@@ -925,7 +926,14 @@ private fun ChatMessageBubble(
         Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = androidx.compose.ui.Modifier.size(28.dp)) {
-                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(16.dp)) }
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(id = com.example.R.drawable.ic_archive_chat),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = androidx.compose.ui.Modifier.size(16.dp)
+                        )
+                    }
                 }
                 Text("Bayan · AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -975,7 +983,12 @@ private fun ChatMessageBubble(
                                     Text(thought, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 20.sp)
                                 }
                                 TextButton(onClick = { copyText(thought) }, modifier = androidx.compose.ui.Modifier.align(Alignment.End)) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = androidx.compose.ui.Modifier.size(15.dp))
+                                    Icon(
+                                        painter = painterResource(id = com.example.R.drawable.ic_archive_output_copy),
+                                        contentDescription = null,
+                                        tint = Color.Unspecified,
+                                        modifier = androidx.compose.ui.Modifier.size(15.dp)
+                                    )
                                     Text(pick(isAr, "نسخ التفكير", "Copy reasoning"), modifier = androidx.compose.ui.Modifier.padding(start = 4.dp))
                                 }
                             }
@@ -986,10 +999,22 @@ private fun ChatMessageBubble(
             MarkdownContent(body, isAr, copyText)
             message.attachments.forEach { AttachmentRow(it, isAr) }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { copyText(body.trim()) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ الرد", "Copy response"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
+                IconButton(onClick = { copyText(body.trim()) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) {
+                    Icon(
+                        painter = painterResource(id = com.example.R.drawable.ic_archive_output_copy),
+                        contentDescription = pick(isAr, "نسخ الرد", "Copy response"),
+                        tint = Color.Unspecified,
+                        modifier = androidx.compose.ui.Modifier.size(18.dp)
+                    )
+                }
                 if (message.responseIncomplete && isLastAssistant) {
                     TextButton(onClick = onContinue, enabled = canContinue) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = androidx.compose.ui.Modifier.size(17.dp))
+                        Icon(
+                            painter = painterResource(id = com.example.R.drawable.ic_archive_continue),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = androidx.compose.ui.Modifier.size(17.dp)
+                        )
                         Text(pick(isAr, "متابعة الرد", "Continue response"), modifier = androidx.compose.ui.Modifier.padding(start = 5.dp))
                     }
                 }
