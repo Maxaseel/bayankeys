@@ -35,7 +35,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack as AutoMirroredArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
@@ -651,7 +651,7 @@ private fun PasswordEntryEditorDialog(
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                             IconButton(onClick = { dialogToolbarRef?.hide(); onDismiss() }) {
                                 CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                                    Icon(AutoMirroredArrowBack, contentDescription = pick(isAr, "رجوع", "Back"))
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = pick(isAr, "رجوع", "Back"))
                                 }
                             }
                         }
