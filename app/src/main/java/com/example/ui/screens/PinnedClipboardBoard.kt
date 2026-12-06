@@ -48,10 +48,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.ClipboardEntity
 import com.example.data.local.PinnedClipboardPlacement
 import com.example.ui.AppStrings.pick
@@ -99,7 +101,8 @@ internal fun PinnedClipboardBoard(
         val measuredHeights = pinned.mapNotNull { clip ->
             measuredSizes[clip.id]?.let { clip.id to (it.height / densityScale) }
         }.toMap()
-        val baseRects = buildPinnedBoardLayout(pinned, boardWidth, defaultWidth, measuredHeights)
+        val restaggerSavedLayout = shouldRestaggerSavedLayout(pinned, defaultWidth)
+        val baseRects = buildPinnedBoardLayout(pinned, boardWidth, defaultWidth, measuredHeights, restaggerSavedLayout)
         val livePreview = draggingId?.let { id ->
             previewPinnedDrop(
                 cards = baseRects,
@@ -118,11 +121,11 @@ internal fun PinnedClipboardBoard(
             (displayRects.maxOfOrNull { it.y + it.height } ?: viewportHeight.value) + 16f
         ).dp
 
-        LaunchedEffect(pinned, measuredSizes.size, boardWidth, draggingId) {
+        LaunchedEffect(pinned, measuredSizes.size, boardWidth, draggingId, restaggerSavedLayout) {
             if (draggingId != null) return@LaunchedEffect
-            val missing = pinned.filter { it.pinXdp < 0f || it.pinYdp < 0f }
-            if (missing.isEmpty() || missing.any { measuredSizes[it.id] == null }) return@LaunchedEffect
-            val pending = missing.filterNot { it.id in initialLayoutSubmitted }
+            val needsInitialPlacement = if (restaggerSavedLayout) pinned else pinned.filter { it.pinXdp < 0f || it.pinYdp < 0f }
+            if (needsInitialPlacement.isEmpty() || needsInitialPlacement.any { measuredSizes[it.id] == null }) return@LaunchedEffect
+            val pending = needsInitialPlacement.filterNot { it.id in initialLayoutSubmitted }
             if (pending.isNotEmpty()) {
                 pending.forEach { initialLayoutSubmitted += it.id }
                 onSavePlacements(pending.mapNotNull { clip ->
@@ -303,7 +306,7 @@ private fun PinnedClipCard(
                 )
             }
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 pick(isAr, "مثبت • اضغط مطولاً للتحريك", "Pinned • long-press to move"),
                 color = MaterialTheme.colorScheme.primary,
@@ -312,7 +315,8 @@ private fun PinnedClipCard(
             )
             Text(
                 text = clip.text,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                textAlign = TextAlign.Start,
                 modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -334,27 +338,50 @@ private fun buildPinnedBoardLayout(
     pinned: List<ClipboardEntity>,
     boardWidth: Float,
     defaultWidth: Float,
-    measuredHeights: Map<Long, Float>
+    measuredHeights: Map<Long, Float>,
+    restaggerSavedLayout: Boolean
 ): List<PinnedCardRect> {
     fun widthFor(clip: ClipboardEntity) =
         (clip.pinWidthDp.takeIf { it > 0f } ?: defaultWidth).coerceAtMost(max(120f, boardWidth - 16f))
 
     val sorted = pinned.sortedWith(compareBy<ClipboardEntity> { it.pinOrder }.thenByDescending { it.timestamp })
     val result = mutableListOf<PinnedCardRect>()
-    sorted.filter { it.pinXdp >= 0f && it.pinYdp >= 0f }.forEach { clip ->
+    val laneBottoms = mutableListOf(8f, 8f)
+    val saved = if (restaggerSavedLayout) emptyList() else sorted.filter { it.pinXdp >= 0f && it.pinYdp >= 0f }
+
+    saved.forEach { clip ->
         val width = widthFor(clip)
         val height = measuredHeights[clip.id] ?: estimatePinnedCardHeight(clip.text, width)
         val x = clip.pinXdp.coerceIn(0f, max(0f, boardWidth - width))
         result += PinnedCardRect(clip.id, x, clip.pinYdp, width, height)
+        val lane = if (x + width / 2f < boardWidth / 2f) 0 else 1
+        laneBottoms[lane] = max(laneBottoms[lane], clip.pinYdp + height + 8f)
     }
-    var nextY = (result.maxOfOrNull { it.y + it.height } ?: 8f) + 8f
-    sorted.filter { it.pinXdp < 0f || it.pinYdp < 0f }.forEach { clip ->
+
+    val unplaced = if (restaggerSavedLayout) sorted else sorted.filter { it.pinXdp < 0f || it.pinYdp < 0f }
+    unplaced.forEach { clip ->
         val width = widthFor(clip)
         val height = measuredHeights[clip.id] ?: estimatePinnedCardHeight(clip.text, width)
-        result += PinnedCardRect(clip.id, 8f.coerceAtMost(max(0f, boardWidth - width)), nextY, width, height)
-        nextY += height + 8f
+        val lane = if (laneBottoms[0] <= laneBottoms[1]) 0 else 1
+        val x = if (lane == 0) {
+            8f.coerceAtMost(max(0f, boardWidth - width))
+        } else {
+            max(8f, boardWidth - width - 8f).coerceAtMost(max(0f, boardWidth - width))
+        }
+        val y = laneBottoms[lane]
+        result += PinnedCardRect(clip.id, x, y, width, height)
+        laneBottoms[lane] = y + height + 8f
     }
     return result
+}
+
+private fun shouldRestaggerSavedLayout(pinned: List<ClipboardEntity>, defaultWidth: Float): Boolean {
+    if (pinned.size < 2 || pinned.any { it.pinXdp < 0f || it.pinYdp < 0f }) return false
+    val oldDefaultStack = pinned.all { clip ->
+        clip.pinXdp <= 16f && (clip.pinWidthDp <= 0f || abs(clip.pinWidthDp - defaultWidth) < 1f)
+    }
+    if (!oldDefaultStack) return false
+    return pinned.sortedBy { it.pinOrder }.zipWithNext().all { (first, second) -> second.pinYdp > first.pinYdp }
 }
 
 private fun estimatePinnedCardHeight(text: String, width: Float): Float {
