@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -27,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,14 +81,31 @@ fun AudioProviderSettingsCard(
         AudioLanguageOption("zh", "الصينية", "Chinese")
     )
     val selectedLanguage = languages.firstOrNull { it.code == state.selectedLanguageCode } ?: languages.first()
+    val latestMessage = state.apiKeyTestMessage
+    val keyVerified = latestMessage?.equals("Deepgram API key is valid.", ignoreCase = true) == true
+    val messageSucceeded = keyVerified || latestMessage?.contains("saved securely", ignoreCase = true) == true || latestMessage?.contains("deleted", ignoreCase = true) == true
+    val statusFailed = latestMessage != null && !messageSucceeded
     val keyStatus = when {
-        state.apiKeyTestMessage?.contains("is valid", ignoreCase = true) == true -> pick(isAr, "المفتاح مفعّل", "Key active")
-        state.hasSavedApiKey -> pick(isAr, "المفتاح محفوظ وجاهز للاختبار", "Key saved; ready to test")
-        else -> pick(isAr, "المفتاح غير مفعّل", "Key not set")
+        statusFailed -> pick(isAr, "تعذّر التحقق من المفتاح", "Key check failed")
+        keyVerified -> pick(isAr, "المفتاح متصل", "Key connected")
+        state.hasSavedApiKey -> pick(isAr, "المفتاح محفوظ", "Key saved")
+        else -> pick(isAr, "أضف مفتاح Deepgram", "Add a Deepgram key")
+    }
+    val statusBackground = when {
+        statusFailed -> MaterialTheme.colorScheme.errorContainer
+        keyVerified -> MaterialTheme.colorScheme.primaryContainer
+        state.hasSavedApiKey -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val statusForeground = when {
+        statusFailed -> MaterialTheme.colorScheme.onErrorContainer
+        keyVerified -> MaterialTheme.colorScheme.onPrimaryContainer
+        state.hasSavedApiKey -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().animateContentSize(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -96,18 +116,19 @@ fun AudioProviderSettingsCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Rounded.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Icon(Icons.Rounded.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(9.dp).size(22.dp))
+                }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(pick(isAr, "المزود الصوتي", "Audio provider"), fontWeight = FontWeight.Bold)
-                    Text(
-                        pick(
-                            isAr,
-                            "Deepgram · nova-3 · $keyStatus",
-                            "Deepgram · nova-3 · $keyStatus"
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text(pick(isAr, "المزود الصوتي", "Audio provider"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Deepgram · nova-3", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                Surface(shape = RoundedCornerShape(50), color = statusBackground) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (keyVerified) Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = statusForeground, modifier = Modifier.size(16.dp))
+                        else Icon(Icons.Rounded.Lock, contentDescription = null, tint = statusForeground, modifier = Modifier.size(16.dp))
+                        Text(keyStatus, color = statusForeground, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, contentDescription = null)
             }
