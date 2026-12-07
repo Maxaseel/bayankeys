@@ -6,11 +6,18 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 /** Convert Deepgram word-level results into SubRip captions. */
-fun buildTranscriptSrt(wordsJson: String, maxWordsPerLine: Int, transcriptOverride: String? = null): String {
+fun buildTranscriptSrt(
+    wordsJson: String,
+    maxWordsPerLine: Int,
+    transcriptOverride: String? = null,
+    fallbackDurationMs: Long? = null
+): String {
     val timedWords = parseDeepgramWords(wordsJson)
-    val editedWords = transcriptOverride?.trim()?.takeIf { it.isNotEmpty() }
-        ?.let { alignTextToWordTimings(it, timedWords) }
-    val words = editedWords ?: timedWords
+    val text = transcriptOverride?.trim()?.takeIf { it.isNotEmpty() }
+    val words = if (text != null) {
+        if (timedWords.isNotEmpty()) alignTextToWordTimings(text, timedWords)
+        else distributeFallbackTimings(text, fallbackDurationMs)
+    } else timedWords
     if (words.isEmpty()) return ""
     val limit = maxWordsPerLine.coerceIn(1, 20)
     val groups = mutableListOf<List<TranscriptWord>>()
@@ -40,6 +47,19 @@ private fun alignTextToWordTimings(text: String, timedWords: List<TranscriptWord
         val nextTimingBoundary = ((index + 1L) * timedWords.size / tokens.size).toInt()
         val lastTimingIndex = (nextTimingBoundary - 1).coerceAtLeast(firstTimingIndex).coerceIn(timedWords.indices)
         TranscriptWord(token, timedWords[firstTimingIndex].start, timedWords[lastTimingIndex].end)
+    }
+}
+
+/** Estimate monotonically increasing word spans when an API response omits detailed word timings. */
+private fun distributeFallbackTimings(text: String, durationMs: Long?): List<TranscriptWord> {
+    val tokens = Regex("\\S+").findAll(text).map { it.value }.toList()
+    if (tokens.isEmpty()) return emptyList()
+    val durationSeconds = durationMs?.takeIf { it > 0L }?.div(1000.0)
+        ?: (tokens.size * 0.38)
+    return tokens.mapIndexed { index, token ->
+        val start = durationSeconds * index / tokens.size
+        val end = durationSeconds * (index + 1) / tokens.size
+        TranscriptWord(token, start, end)
     }
 }
 

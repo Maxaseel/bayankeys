@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -314,7 +313,6 @@ private fun BayanAppShell(
     val activeChatSessionId by viewModel.activeChatSessionId.collectAsStateWithLifecycle()
     val temporaryChat by viewModel.temporaryChat.collectAsStateWithLifecycle()
     val transcriptionState by transcriptionViewModel.uiState.collectAsStateWithLifecycle()
-    var showTranscriptionHistory by remember { mutableStateOf(false) }
     var pendingProofreadHistoryId by remember { mutableStateOf<Long?>(null) }
 
     val focusManager = LocalFocusManager.current
@@ -399,11 +397,6 @@ private fun BayanAppShell(
                         containerColor = MaterialTheme.colorScheme.background
                     ),
                     actions = {
-                        if (currentRoute == Routes.TRANSCRIPTION) {
-                            IconButton(onClick = { showTranscriptionHistory = true }) {
-                                Icon(Icons.Rounded.Menu, contentDescription = pick(isAr, "سجل التفريغ", "Transcription history"))
-                            }
-                        }
                         IconButton(
                             onClick = {
                                 textToolbar.hide()
@@ -699,22 +692,18 @@ private fun BayanAppShell(
                         TranscriptionScreen(
                             isAr = isAr,
                             state = transcriptionState,
-                            showHistoryDialog = showTranscriptionHistory,
-                            onDismissHistoryDialog = { showTranscriptionHistory = false },
                             onSelectFile = transcriptionViewModel::selectFile,
                             onTranscribe = transcriptionViewModel::transcribe,
                             onDeleteHistory = transcriptionViewModel::deleteHistory,
-                            onSelectHistory = { id -> transcriptionViewModel.selectHistory(id); showTranscriptionHistory = false },
+                            onSelectHistory = transcriptionViewModel::selectHistory,
                             onSetMaxWordsPerLine = transcriptionViewModel::setMaxWordsPerLine,
                             onSaveEditedTranscript = transcriptionViewModel::saveEditedTranscript,
                             onOpenProviderSettings = { navigateTo(Routes.EXTENSIONS) },
                             onChatWithTranscript = { name, transcript ->
-                                showTranscriptionHistory = false
                                 viewModel.startChatWithContext(name, transcript)
                                 navigateTo(Routes.CHAT)
                             },
                             onProofreadTranscript = { sourceId, instructions, attachment ->
-                                showTranscriptionHistory = false
                                 pendingProofreadHistoryId = sourceId
                                 viewModel.startNewChat(temporary = false)
                                 viewModel.sendChatMessage(instructions, listOf(attachment))

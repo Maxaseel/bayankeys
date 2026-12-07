@@ -50,6 +50,22 @@ class TranscriptSrtTest {
         assertEquals(1, buildTranscriptSrt(data, 100).split("\n\n").size)
     }
 
+
+    @Test fun createsFallbackCaptionsWhenWordTimingsAreMissing() {
+        val result = buildTranscriptSrt("{}", 2, "One two three four", fallbackDurationMs = 4000)
+        assertEquals(
+            "1\n00:00:00,000 --> 00:00:02,000\nOne two\n\n2\n00:00:02,000 --> 00:00:04,000\nthree four",
+            result
+        )
+    }
+
+    @Test fun fallbackUsesEstimatedDurationAndHonorsLineLimit() {
+        val result = buildTranscriptSrt("not-json", 1, "alpha beta")
+        assertEquals(2, result.split("\n\n").size)
+        assertEquals("00:00:00,000 --> 00:00:00,380", result.lines()[1])
+        assertEquals("00:00:00,380 --> 00:00:00,760", result.substringAfter("\n\n").lines()[1])
+    }
+
     @Test fun emptyOrMalformedWordsReturnEmptyString() {
         assertEquals("", buildTranscriptSrt("{\"words\":[]}", 5))
         assertEquals("", buildTranscriptSrt("not-json", 5))

@@ -8,6 +8,7 @@ import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,7 +32,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -93,8 +94,6 @@ import kotlinx.coroutines.withContext
 fun TranscriptionScreen(
     isAr: Boolean,
     state: TranscriptionUiState,
-    showHistoryDialog: Boolean,
-    onDismissHistoryDialog: () -> Unit,
     onSelectFile: (android.net.Uri, String, Long, Long?) -> Unit,
     onTranscribe: () -> Unit,
     onDeleteHistory: (Long) -> Unit,
@@ -120,6 +119,8 @@ fun TranscriptionScreen(
     var activeMatchIndex by remember(current?.id) { mutableStateOf(0) }
     var isEditing by remember(current?.id) { mutableStateOf(false) }
     var editedText by remember(current?.id, transcript) { mutableStateOf(transcript) }
+    var showHistoryDialog by remember { mutableStateOf(false) }
+    var showSrtOptions by remember(current?.id) { mutableStateOf(false) }
     val matches = remember(transcript, searchQuery) {
         if (searchQuery.isBlank()) emptyList() else Regex(Regex.escape(searchQuery), RegexOption.IGNORE_CASE).findAll(transcript).toList()
     }
@@ -191,6 +192,7 @@ fun TranscriptionScreen(
     }
     val saveSrt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
         if (uri != null) {
+            showSrtOptions = false
             val saved = runCatching {
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(srt) }
                     ?: error("Unable to open output")
@@ -208,12 +210,15 @@ fun TranscriptionScreen(
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                     Icon(Icons.Rounded.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(13.dp).size(30.dp))
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(pick(isAr, "التفريغ الصوتي", "Audio transcription"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text(pick(isAr, "حوّل التسجيلات إلى نص واضح، واحفظ التفريغ أو تابع الحوار معه.", "Turn recordings into clear text, save your transcript, or chat with it."), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                IconButton(onClick = { showHistoryDialog = true }) {
+                    Icon(Icons.Rounded.Menu, pick(isAr, "فتح سجل التفريغ", "Open transcription history"), tint = MaterialTheme.colorScheme.primary)
+                }
             }
-            ElevatedCard(shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            ElevatedCard(modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)), shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(pick(isAr, "ملف الصوت أو الفيديو", "Audio or video file"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(pick(isAr, "لن يُرفع الملف إلى Deepgram إلا بعد ضغط «ابدأ التفريغ». الحفظ والمشاركة لا يحدثان إلا بطلبك.", "Your media is uploaded to Deepgram only after you tap Start transcription. Saving and sharing are always user-triggered."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -258,7 +263,7 @@ fun TranscriptionScreen(
                 }
             }
             if (transcript.isNotBlank()) {
-                ElevatedCard(shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                ElevatedCard(modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)), shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(pick(isAr, "نتيجة التفريغ", "Transcript"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -323,11 +328,13 @@ fun TranscriptionScreen(
                                 }
                             }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(pick(isAr, "الحد الأقصى للكلمات في السطر: ${state.maxWordsPerLine}", "Maximum words per line: ${state.maxWordsPerLine}"), style = MaterialTheme.typography.labelLarge)
-                            Slider(value = state.maxWordsPerLine.toFloat().coerceIn(1f, 20f), onValueChange = { onSetMaxWordsPerLine(it.toInt().coerceIn(1, 20)) }, valueRange = 1f..20f, steps = 18)
+                        if (showSrtOptions) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(pick(isAr, "الحد الأقصى لكلمات سطر SRT: ${state.maxWordsPerLine}", "Maximum words per SRT line: ${state.maxWordsPerLine}"), style = MaterialTheme.typography.labelLarge)
+                                Slider(value = state.maxWordsPerLine.toFloat().coerceIn(1f, 20f), onValueChange = { onSetMaxWordsPerLine(it.toInt().coerceIn(1, 20)) }, valueRange = 1f..20f, steps = 18)
+                            }
                         }
-                        if (srt.isNotBlank()) {
+                        if (showSrtOptions && srt.isNotBlank()) {
                             Text(pick(isAr, "معاينة SRT", "SRT preview"), style = MaterialTheme.typography.titleMedium)
                             Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                 Text(srt.take(1400), Modifier.fillMaxWidth().height(120.dp).verticalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodySmall)
@@ -340,7 +347,7 @@ fun TranscriptionScreen(
                             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(transcript)); scope.launch { snackbar.showSnackbar(pick(isAr, "تم نسخ النص", "Transcript copied")) } }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "نسخ", "Copy")) }
                             OutlinedButton(onClick = { saveTxt.launch("$baseName.txt") }) { Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(6.dp)); Text("TXT") }
                             OutlinedButton(onClick = { val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, transcript); context.startActivity(Intent.createChooser(intent, pick(isAr, "مشاركة التفريغ", "Share transcript"))) }) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "مشاركة", "Share")) }
-                            if (srt.isNotBlank()) OutlinedButton(onClick = { saveSrt.launch("$baseName.srt") }) { Icon(Icons.Rounded.Subtitles, null); Spacer(Modifier.width(6.dp)); Text("SRT") }
+                            OutlinedButton(onClick = { showSrtOptions = true }) { Icon(Icons.Rounded.Subtitles, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "تنزيل SRT", "Download SRT")) }
                             Button(onClick = { onChatWithTranscript(current?.originalName ?: fileName, transcript) }) { Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "دردشة مع النص", "Chat with transcript")) }
                             OutlinedButton(onClick = {
                                 scope.launch {
@@ -360,24 +367,11 @@ fun TranscriptionScreen(
                                 }
                             }) { Text(pick(isAr, "تصحيح القواعد", "Fix grammar")) }
                         }
-                    }
-                }
-            }
-            ElevatedCard(shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(pick(isAr, "سجل التفريغ", "Transcription history"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    }
-                    if (state.history.isEmpty()) Text(pick(isAr, "لا توجد تفريغات سابقة بعد.", "Your previous transcripts will appear here."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else state.history.sortedWith(compareByDescending<TranscriptionHistoryEntity> { it.createdAt }.thenByDescending { it.id }).forEach { item ->
-                        HistoryRow(
-                            item = item,
-                            isAr = isAr,
-                            onSelect = { onSelectHistory(item.id) },
-                            onDelete = { onDeleteHistory(item.id) },
-                            onChat = { onChatWithTranscript(item.originalName, item.transcript) }
-                        )
+                        if (showSrtOptions) {
+                            Button(onClick = { saveSrt.launch("$baseName.srt") }, enabled = srt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(8.dp)); Text(pick(isAr, "تأكيد تنزيل ملف SRT", "Confirm SRT download"))
+                            }
+                        }
                     }
                 }
             }
@@ -386,7 +380,7 @@ fun TranscriptionScreen(
     }
     if (showHistoryDialog) {
         AlertDialog(
-            onDismissRequest = onDismissHistoryDialog,
+            onDismissRequest = { showHistoryDialog = false },
             title = { Text(pick(isAr, "سجل التفريغ", "Transcription history")) },
             text = {
                 if (state.history.isEmpty()) Text(pick(isAr, "لا توجد تفريغات سابقة بعد.", "Your previous transcripts will appear here."))
@@ -395,14 +389,14 @@ fun TranscriptionScreen(
                         HistoryRow(
                             item = item,
                             isAr = isAr,
-                            onSelect = { onSelectHistory(item.id) },
+                            onSelect = { onSelectHistory(item.id); showHistoryDialog = false },
                             onDelete = { onDeleteHistory(item.id) },
-                            onChat = { onChatWithTranscript(item.originalName, item.transcript) }
+                            onChat = { onChatWithTranscript(item.originalName, item.transcript); showHistoryDialog = false }
                         )
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = onDismissHistoryDialog) { Text(pick(isAr, "إغلاق", "Close")) } }
+            confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text(pick(isAr, "إغلاق", "Close")) } }
         )
     }
 }

@@ -155,7 +155,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
                 )
                 val id = withContext(Dispatchers.IO) { dao.upsertTranscription(record) }
                 val saved = record.copy(id = id)
-                mutableState.value = mutableState.value.copy(currentTranscript = saved, currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript))
+                mutableState.value = mutableState.value.copy(currentTranscript = saved, currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript, before.selectedDurationMs))
             } catch (e: Exception) {
                 val savedKey = runCatching { keyStore.read() }.getOrNull()?.takeIf { it.isNotBlank() }
                 val safeMessage = e.message?.let { message -> savedKey?.let { message.replace(it, "[redacted]") } ?: message }
@@ -186,7 +186,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
                 selectedFileSizeBytes = null,
                 selectedDurationMs = null,
                 currentTranscript = item,
-                currentSrt = buildTranscriptSrt(item.wordsJson, mutableState.value.maxWordsPerLine, item.transcript),
+                currentSrt = buildTranscriptSrt(item.wordsJson, mutableState.value.maxWordsPerLine, item.transcript, null),
                 errorMessage = null
             )
         }
@@ -202,7 +202,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
             } ?: return@launch
             mutableState.value = mutableState.value.copy(
                 currentTranscript = saved,
-                currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript),
+                currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript, mutableState.value.selectedDurationMs),
                 errorMessage = null
             )
         }
@@ -259,7 +259,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
 
     private fun refreshSrt() {
         val state = mutableState.value
-        mutableState.value = state.copy(currentSrt = state.currentTranscript?.let { buildTranscriptSrt(it.wordsJson, state.maxWordsPerLine, it.transcript) })
+        mutableState.value = state.copy(currentSrt = state.currentTranscript?.let { buildTranscriptSrt(it.wordsJson, state.maxWordsPerLine, it.transcript, state.selectedDurationMs) })
     }
 
     class Factory(private val app: BayanApplication) : ViewModelProvider.Factory {
