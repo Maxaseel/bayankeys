@@ -274,6 +274,31 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `selecting a saved custom provider configures chat without changing keyboard settings`() = runBlocking {
+        val settings = SettingsRepository(context)
+        settings.updateAiCredentials(AiProviderType.OPENAI, "keyboard-secret", "gpt-4o-mini")
+
+        settings.activateChatCustomProvider(
+            customId = 42L,
+            name = "My saved endpoint",
+            baseUrl = "https://oai.aihorde.net/v1",
+            apiKey = "saved-provider-secret",
+            model = "qwen/qwen3.8-flash-next"
+        )
+
+        val chatConfig = settings.chatAiConfigFlow.first()
+        val keyboardConfig = settings.aiConfigFlow.first()
+        assertEquals(AiProviderType.CUSTOM, chatConfig.aiProvider)
+        assertEquals(42L, chatConfig.activeCustomProviderId)
+        assertEquals("My saved endpoint", chatConfig.activeCustomProviderName)
+        assertEquals("https://oai.aihorde.net/v1", chatConfig.aiCustomBaseUrl)
+        assertEquals("saved-provider-secret", chatConfig.aiApiKey)
+        assertEquals("qwen/qwen3.8-flash-next", chatConfig.aiModel)
+        assertEquals(AiProviderType.OPENAI, keyboardConfig.aiProvider)
+        assertEquals("keyboard-secret", keyboardConfig.aiApiKey)
+    }
+
+    @Test
     fun `Models dev pricing and capabilities are matched by provider and exact model id`() {
         val catalog = """{"openai":{"models":{"gpt-free":{"cost":{"input":0,"output":0},"reasoning":false,"tool_call":true,"modalities":{"input":["text"],"output":["text"]}},"gpt-vision":{"cost":{"input":0.4,"output":1.6},"reasoning":true,"tool_call":true,"modalities":{"input":["text","image/jpeg","application/pdf","audio"],"output":["text"]}}}},"groq":{"models":{"gpt-free":{"cost":{"input":3,"output":4}}}}}"""
         val prices = parseModelsDevPricing(catalog, AiProviderType.OPENAI, listOf("gpt-free", "gpt-vision", "missing"))

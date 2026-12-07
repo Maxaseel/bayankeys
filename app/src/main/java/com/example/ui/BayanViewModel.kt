@@ -381,6 +381,26 @@ class BayanViewModel(
         viewModelScope.launch { settings.selectChatAiProvider(provider) }
     }
 
+    fun activateSavedChatCustomProvider(entity: CustomProviderEntity) {
+        val savedModels = entity.fetchedModelsList()
+        _chatModelPricing.value = emptyMap()
+        _chatModelCapabilities.value = emptyMap()
+        _chatFetchedModelsState.value = if (savedModels.isNotEmpty()) {
+            FetchedModelsState.Success(savedModels)
+        } else {
+            FetchedModelsState.Idle
+        }
+        viewModelScope.launch {
+            settings.activateChatCustomProvider(
+                customId = entity.id,
+                name = entity.name,
+                baseUrl = entity.baseUrl,
+                apiKey = entity.apiKey,
+                model = entity.selectedModel
+            )
+        }
+    }
+
     fun setChatWebSearchEnabled(enabled: Boolean) {
         _chatWebSearchEnabled.value = enabled && chatAiConfig.value.aiProvider == AiProviderType.GROKCLOUD
     }

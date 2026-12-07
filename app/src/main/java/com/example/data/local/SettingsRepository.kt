@@ -432,6 +432,24 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun activateChatCustomProvider(
+        customId: Long,
+        name: String,
+        baseUrl: String,
+        apiKey: String,
+        model: String
+    ) {
+        context.bayanDataStore.edit { prefs ->
+            prefs[Keys.CHAT_AI_PROVIDER] = AiProviderType.CUSTOM.id
+            prefs[Keys.CHAT_CUSTOM_ID] = customId
+            prefs[Keys.CHAT_CUSTOM_NAME] = name.trim()
+            prefs[Keys.CHAT_CUSTOM_BASE_URL] = baseUrl.trim()
+            prefs[Keys.CHAT_CUSTOM_API_KEY] = apiKey.trim()
+            prefs[Keys.chatAiKeyFor(AiProviderType.CUSTOM.id)] = apiKey.trim()
+            prefs[Keys.chatAiModelFor(AiProviderType.CUSTOM.id)] = model.trim().ifBlank { AiProviderType.CUSTOM.defaultModel }
+        }
+    }
+
     suspend fun selectChatAiModel(provider: AiProviderType, model: String) {
         context.bayanDataStore.edit {
             it[Keys.chatAiModelFor(provider.id)] = model.trim().ifBlank { provider.defaultModel }

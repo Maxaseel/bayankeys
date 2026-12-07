@@ -144,6 +144,7 @@ import com.example.ui.ThinkingParser
 import com.example.ui.ChatMessage
 import com.example.ui.ChatSession
 import com.example.ui.FetchedModelsState
+import com.example.data.local.CustomProviderEntity
 import com.example.data.model.AiModelCapabilities
 import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
@@ -170,7 +171,9 @@ fun ChatScreen(
     chatModelsState: FetchedModelsState,
     chatModelPricing: Map<String, AiModelPricing>,
     chatModelCapabilities: Map<String, AiModelCapabilities>,
+    customProviders: List<CustomProviderEntity>,
     onSelectChatAiProvider: (AiProviderType) -> Unit,
+    onSelectSavedChatCustomProvider: (CustomProviderEntity) -> Unit,
     onSelectChatAiModel: (String) -> Unit,
     onSaveChatAiCredentials: (String, String?) -> Unit,
     onFetchChatModels: () -> Unit,
@@ -416,7 +419,9 @@ fun ChatScreen(
                 ChatModelPickerDialog(
                     isAr = isAr, config = chatAiConfig, modelsState = chatModelsState,
                     pricing = chatModelPricing, capabilities = chatModelCapabilities,
+                    customProviders = customProviders,
                     onProviderSelected = onSelectChatAiProvider,
+                    onSavedCustomProviderSelected = onSelectSavedChatCustomProvider,
                     onModelSelected = { onSelectChatAiModel(it); showModelDialog = false },
                     onSaveCredentials = onSaveChatAiCredentials, onFetchModels = onFetchChatModels,
                     onDismiss = { showModelDialog = false }
@@ -586,7 +591,9 @@ private fun ChatModelPickerDialog(
     modelsState: FetchedModelsState,
     pricing: Map<String, AiModelPricing>,
     capabilities: Map<String, AiModelCapabilities>,
+    customProviders: List<CustomProviderEntity>,
     onProviderSelected: (AiProviderType) -> Unit,
+    onSavedCustomProviderSelected: (CustomProviderEntity) -> Unit,
     onModelSelected: (String) -> Unit,
     onSaveCredentials: (String, String?) -> Unit,
     onFetchModels: () -> Unit,
@@ -636,12 +643,9 @@ private fun ChatModelPickerDialog(
                 contentPadding = PaddingValues(horizontal = 2.dp)
             ) {
                 items(AiProviderType.entries, key = { it.id }) { provider ->
-                    val selected = provider == config.aiProvider
-                    val name = if (provider == AiProviderType.CUSTOM) {
-                        config.activeCustomProviderName.orEmpty()
-                    } else {
-                        provider.displayNameEn
-                    }
+                    val selected = provider == config.aiProvider &&
+                        (provider != AiProviderType.CUSTOM || customProviders.none { it.id == config.activeCustomProviderId })
+                    val name = if (provider == AiProviderType.CUSTOM) "Custom" else provider.displayNameEn
                     Surface(
                         onClick = { onProviderSelected(provider) },
                         shape = RoundedCornerShape(14.dp),
@@ -662,12 +666,49 @@ private fun ChatModelPickerDialog(
                         ) {
                             ProviderBrandIcon(
                                 providerId = provider.id,
-                                providerName = name,
+                                providerName = name.ifBlank { provider.displayNameEn },
                                 providerType = provider.name,
                                 size = 34.dp
                             )
                             Text(
                                 if (isAr) provider.displayNameAr else provider.displayNameEn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                items(customProviders, key = { "saved-custom-${it.id}" }) { savedProvider ->
+                    val selected = config.aiProvider == AiProviderType.CUSTOM &&
+                        config.activeCustomProviderId == savedProvider.id
+                    Surface(
+                        onClick = { onSavedCustomProviderSelected(savedProvider) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+                        modifier = androidx.compose.ui.Modifier
+                            .widthIn(min = 90.dp, max = 160.dp)
+                            .border(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(14.dp)
+                            )
+                    ) {
+                        Column(
+                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ProviderBrandIcon(
+                                providerId = AiProviderType.CUSTOM.id,
+                                providerName = savedProvider.name,
+                                providerType = "CUSTOM",
+                                size = 34.dp
+                            )
+                            Text(
+                                savedProvider.name,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
