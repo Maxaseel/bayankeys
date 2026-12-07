@@ -121,6 +121,8 @@ fun TranscriptionScreen(
     var editedText by remember(current?.id, transcript) { mutableStateOf(transcript) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var showSrtOptions by remember(current?.id) { mutableStateOf(false) }
+    var openedHistoryId by remember { mutableStateOf<Long?>(null) }
+    val showingHistoryResult = openedHistoryId != null && current?.id == openedHistoryId
     val matches = remember(transcript, searchQuery) {
         if (searchQuery.isBlank()) emptyList() else Regex(Regex.escape(searchQuery), RegexOption.IGNORE_CASE).findAll(transcript).toList()
     }
@@ -218,7 +220,7 @@ fun TranscriptionScreen(
                     Icon(Icons.Rounded.Menu, pick(isAr, "فتح سجل التفريغ", "Open transcription history"), tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            ElevatedCard(modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)), shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            if (!showingHistoryResult) ElevatedCard(modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)), shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(pick(isAr, "ملف الصوت أو الفيديو", "Audio or video file"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(pick(isAr, "لن يُرفع الملف إلى Deepgram إلا بعد ضغط «ابدأ التفريغ». الحفظ والمشاركة لا يحدثان إلا بطلبك.", "Your media is uploaded to Deepgram only after you tap Start transcription. Saving and sharing are always user-triggered."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -262,10 +264,15 @@ fun TranscriptionScreen(
                     }
                 }
             }
-            if (transcript.isNotBlank()) {
+            if (showingHistoryResult && transcript.isNotBlank()) {
                 ElevatedCard(modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)), shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(pick(isAr, "نتيجة التفريغ", "Transcript"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(pick(isAr, "نتيجة التفريغ", "Transcript"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { openedHistoryId = null }) {
+                                Icon(Icons.Rounded.Close, pick(isAr, "العودة لاختيار ملف", "Back to file selection"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             val language = current?.language?.takeIf { it.isNotBlank() } ?: "—"
                             Text(pick(isAr, "اللغة: $language", "Language: $language"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -389,7 +396,7 @@ fun TranscriptionScreen(
                         HistoryRow(
                             item = item,
                             isAr = isAr,
-                            onSelect = { onSelectHistory(item.id); showHistoryDialog = false },
+                            onSelect = { openedHistoryId = item.id; onSelectHistory(item.id); showHistoryDialog = false },
                             onDelete = { onDeleteHistory(item.id) },
                             onChat = { onChatWithTranscript(item.originalName, item.transcript); showHistoryDialog = false }
                         )

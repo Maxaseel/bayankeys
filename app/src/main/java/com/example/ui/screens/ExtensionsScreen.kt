@@ -21,11 +21,17 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,7 +45,8 @@ private data class ExtensionCard(
     val icon: ImageVector,
     val ar: String,
     val en: String,
-    val onClick: () -> Unit
+    val onClick: () -> Unit,
+    val opensAudioSettings: Boolean = false
 )
 
 @Composable
@@ -63,6 +70,7 @@ fun ExtensionsScreen(
     onSetAudioParagraphs: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showAudioSettings by rememberSaveable { mutableStateOf(false) }
     val cards = listOf(
         ExtensionCard(Icons.Rounded.Settings, "الإعدادات والذكاء", "Settings & AI", onOpenAiSettings),
         ExtensionCard(Icons.Rounded.Palette, "المظهر واللوحة", "Appearance & Keyboard", onOpenTheme),
@@ -70,7 +78,7 @@ fun ExtensionsScreen(
         ExtensionCard(Icons.Rounded.CloudUpload, "النسخ الاحتياطي", "Backup & Restore", onOpenBackup),
         ExtensionCard(Icons.Rounded.Lock, "مدير كلمات المرور", "Password Manager", onOpenPasswords),
         ExtensionCard(Icons.Rounded.SmartToy, "المساعد والروبوتات", "Bots & Assistant", onOpenBots),
-        ExtensionCard(Icons.Rounded.Mic, "التفريغ الصوتي", "Audio Transcription", onOpenTranscription),
+        ExtensionCard(Icons.Rounded.Mic, "التفريغ الصوتي", "Audio Transcription", { showAudioSettings = !showAudioSettings }, opensAudioSettings = true),
         ExtensionCard(Icons.Rounded.Info, "حول بيان", "About Bayan", onOpenAbout)
     )
     Column(
@@ -89,17 +97,6 @@ fun ExtensionsScreen(
                 fontSize = 13.sp
             )
         }
-        AudioProviderSettingsCard(
-            isAr = isAr,
-            state = transcriptionState,
-            onSaveApiKey = onSaveAudioApiKey,
-            onTestApiKey = onTestAudioApiKey,
-            onDeleteApiKey = onDeleteAudioApiKey,
-            onSetLanguage = onSetAudioLanguage,
-            onSetSmartFormat = onSetAudioSmartFormat,
-            onSetPunctuate = onSetAudioPunctuate,
-            onSetParagraphs = onSetAudioParagraphs
-        )
         cards.chunked(2).forEach { rowCards ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowCards.forEach { card ->
@@ -122,10 +119,34 @@ fun ExtensionsScreen(
                                 fontSize = 13.sp,
                                 maxLines = 2
                             )
+                            if (card.opensAudioSettings) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(pick(isAr, "إعدادات المزود", "Provider settings"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                    Icon(
+                                        if (showAudioSettings) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 if (rowCards.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+            if (showAudioSettings && rowCards.any { it.opensAudioSettings }) {
+                AudioProviderSettingsCard(
+                    isAr = isAr,
+                    state = transcriptionState,
+                    onSaveApiKey = onSaveAudioApiKey,
+                    onTestApiKey = onTestAudioApiKey,
+                    onDeleteApiKey = onDeleteAudioApiKey,
+                    onSetLanguage = onSetAudioLanguage,
+                    onSetSmartFormat = onSetAudioSmartFormat,
+                    onSetPunctuate = onSetAudioPunctuate,
+                    onSetParagraphs = onSetAudioParagraphs,
+                    onOpenTranscription = onOpenTranscription
+                )
             }
         }
         Spacer(modifier = Modifier.height(12.dp))

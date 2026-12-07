@@ -60,6 +60,7 @@ fun AudioProviderSettingsCard(
     onSetSmartFormat: (Boolean) -> Unit,
     onSetPunctuate: (Boolean) -> Unit,
     onSetParagraphs: (Boolean) -> Unit,
+    onOpenTranscription: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expanded by rememberSaveable { mutableStateOf(true) }
@@ -218,6 +219,11 @@ fun AudioProviderSettingsCard(
                     FormatOption(isAr, "تنسيق ذكي", "Smart formatting", state.smartFormatEnabled, onSetSmartFormat)
                     FormatOption(isAr, "علامات الترقيم", "Punctuation", state.punctuateEnabled, onSetPunctuate)
                     FormatOption(isAr, "تقسيم الفقرات", "Paragraphs", state.paragraphsEnabled, onSetParagraphs)
+                }
+                Button(onClick = onOpenTranscription, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Mic, contentDescription = null)
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                    Text(pick(isAr, "فتح شاشة التفريغ الصوتي", "Open transcription"))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
