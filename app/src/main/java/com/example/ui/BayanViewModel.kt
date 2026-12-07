@@ -265,9 +265,13 @@ class BayanViewModel(
         continuationSourceId: Long? = null
     ) {
         chatRequestJob?.cancel()
-        val responseId = ++chatMessageId
-        val placeholder = ChatMessage(responseId, "", isUser = false)
-        _chatMessages.value = _chatMessages.value + placeholder
+        val responseId = continuationSourceId ?: ++chatMessageId
+        val originalResponse = continuationSourceId?.let { id ->
+            _chatMessages.value.firstOrNull { it.id == id && !it.isUser }?.text
+        }.orEmpty()
+        if (continuationSourceId == null) {
+            _chatMessages.value = _chatMessages.value + ChatMessage(responseId, "", isUser = false)
+        }
         lateinit var requestJob: Job
         requestJob = viewModelScope.launch {
             var reachedGenerationLimit = false
@@ -308,19 +312,30 @@ class BayanViewModel(
                         streamEndedUnexpectedly = true
                     } else {
                         streamed.append(chunk)
+                        val mergedText = if (continuationSourceId != null) {
+                            mergeChatContinuation(originalResponse, streamed.toString())
+                        } else streamed.toString()
                         _chatMessages.value = _chatMessages.value.map { message ->
-                            if (message.id == responseId) message.copy(text = streamed.toString()) else message
+                            if (message.id == responseId) message.copy(text = mergedText) else message
                         }
                     }
                 }
                 if (streamed.isEmpty()) {
-                    _chatMessages.value = _chatMessages.value.filterNot { it.id == responseId }
+                    if (continuationSourceId == null) {
+                        _chatMessages.value = _chatMessages.value.filterNot { it.id == responseId }
+                    } else {
+                        _chatMessages.value = _chatMessages.value.map {
+                            if (it.id == responseId) it.copy(responseIncomplete = true) else it
+                        }
+                    }
                     _chatError.value = if (reachedGenerationLimit) "انتهى حد التوليد قبل وصول نص؛ جرّب تقليل التفكير أو تغيير النموذج." else "أعاد النموذج رداً فارغاً"
                 } else {
                     _chatMessages.value = _chatMessages.value.map { message ->
                         when (message.id) {
-                            responseId -> message.copy(responseIncomplete = reachedGenerationLimit || streamEndedUnexpectedly)
-                            continuationSourceId -> message.copy(responseIncomplete = false)
+                            responseId -> message.copy(
+                                text = if (continuationSourceId != null) mergeChatContinuation(originalResponse, streamed.toString()) else streamed.toString(),
+                                responseIncomplete = reachedGenerationLimit || streamEndedUnexpectedly
+                            )
                             else -> message
                         }
                     }
@@ -335,19 +350,15 @@ class BayanViewModel(
                 // Explicit stop already marks the received partial reply as resumable.
             } catch (error: Exception) {
                 if (chatRequestJob === requestJob) {
-                    val partial = _chatMessages.value.firstOrNull { it.id == responseId }
-                    if (partial == null || partial.text.isBlank()) {
+                    val response = _chatMessages.value.firstOrNull { it.id == responseId }
+                    if (response == null || (continuationSourceId == null && response.text.isBlank())) {
                         _chatMessages.value = _chatMessages.value.filterNot { it.id == responseId }
                     } else {
                         _chatMessages.value = _chatMessages.value.map { message ->
-                            when (message.id) {
-                                responseId -> message.copy(responseIncomplete = true)
-                                continuationSourceId -> message.copy(responseIncomplete = false)
-                                else -> message
-                            }
+                            if (message.id == responseId) message.copy(responseIncomplete = true) else message
                         }
                     }
-                    _chatError.value = if (partial?.text?.isNotBlank() == true) {
+                    _chatError.value = if (response?.text?.isNotBlank() == true) {
                         "انقطع الاتصال قبل اكتمال الرد؛ يمكنك الضغط على «متابعة الرد». ${error.message.orEmpty()}"
                     } else error.message ?: "تعذر تنفيذ طلب الدردشة"
                     persistActiveChat()

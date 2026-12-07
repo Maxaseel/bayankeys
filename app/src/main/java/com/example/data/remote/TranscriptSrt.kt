@@ -6,8 +6,11 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 /** Convert Deepgram word-level results into SubRip captions. */
-fun buildTranscriptSrt(wordsJson: String, maxWordsPerLine: Int): String {
-    val words = parseDeepgramWords(wordsJson)
+fun buildTranscriptSrt(wordsJson: String, maxWordsPerLine: Int, transcriptOverride: String? = null): String {
+    val timedWords = parseDeepgramWords(wordsJson)
+    val editedWords = transcriptOverride?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { alignTextToWordTimings(it, timedWords) }
+    val words = editedWords ?: timedWords
     if (words.isEmpty()) return ""
     val limit = maxWordsPerLine.coerceIn(1, 20)
     val groups = mutableListOf<List<TranscriptWord>>()
@@ -25,6 +28,19 @@ fun buildTranscriptSrt(wordsJson: String, maxWordsPerLine: Int): String {
         val end = formatSrtTime(group.last().end.coerceAtLeast(group.first().start))
         "${index + 1}\n$start --> $end\n${group.joinToString(" ") { it.text }}"
     }.joinToString("\n\n")
+}
+
+/** Keeps the original word-level time span order while exporting the saved edited wording. */
+private fun alignTextToWordTimings(text: String, timedWords: List<TranscriptWord>): List<TranscriptWord> {
+    if (timedWords.isEmpty()) return emptyList()
+    val tokens = Regex("\\S+").findAll(text).map { it.value }.toList()
+    if (tokens.isEmpty()) return emptyList()
+    return tokens.mapIndexed { index, token ->
+        val firstTimingIndex = (index.toLong() * timedWords.size / tokens.size).toInt().coerceIn(timedWords.indices)
+        val nextTimingBoundary = ((index + 1L) * timedWords.size / tokens.size).toInt()
+        val lastTimingIndex = (nextTimingBoundary - 1).coerceAtLeast(firstTimingIndex).coerceIn(timedWords.indices)
+        TranscriptWord(token, timedWords[firstTimingIndex].start, timedWords[lastTimingIndex].end)
+    }
 }
 
 private data class TranscriptWord(val text: String, val start: Double, val end: Double)

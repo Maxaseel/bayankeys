@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="camera_images" path="camera/" />
     <cache-path name="drawing_images" path="drawings/" />
+    <cache-path name="transcription_corrections" path="transcription-corrections/" />
 </paths>

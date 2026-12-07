@@ -35,6 +35,15 @@ class TranscriptSrtTest {
         assertEquals("1\n01:01:01,234 --> 01:01:01,999\ntime", result)
     }
 
+    @Test fun usesEditedTextWithOriginalWordTimingWindows() {
+        val result = buildTranscriptSrt(
+            words(Triple("Old", 0.0, 0.2), Triple("words", 0.2, 0.4)),
+            2,
+            "Edited phrase now"
+        )
+        assertEquals("1\n00:00:00,000 --> 00:00:00,200\nEdited phrase\n\n2\n00:00:00,200 --> 00:00:00,400\nnow", result)
+    }
+
     @Test fun clampsMinimumAndMaximumWordLimits() {
         val data = words(Triple("a", 0.0, 0.1), Triple("b", 0.1, 0.2), Triple("c", 0.2, 0.3))
         assertEquals(3, buildTranscriptSrt(data, 0).split("\n\n").size)

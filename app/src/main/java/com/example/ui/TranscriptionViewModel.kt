@@ -155,7 +155,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
                 )
                 val id = withContext(Dispatchers.IO) { dao.upsertTranscription(record) }
                 val saved = record.copy(id = id)
-                mutableState.value = mutableState.value.copy(currentTranscript = saved, currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine))
+                mutableState.value = mutableState.value.copy(currentTranscript = saved, currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript))
             } catch (e: Exception) {
                 val savedKey = runCatching { keyStore.read() }.getOrNull()?.takeIf { it.isNotBlank() }
                 val safeMessage = e.message?.let { message -> savedKey?.let { message.replace(it, "[redacted]") } ?: message }
@@ -186,9 +186,43 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
                 selectedFileSizeBytes = null,
                 selectedDurationMs = null,
                 currentTranscript = item,
-                currentSrt = buildTranscriptSrt(item.wordsJson, mutableState.value.maxWordsPerLine),
+                currentSrt = buildTranscriptSrt(item.wordsJson, mutableState.value.maxWordsPerLine, item.transcript),
                 errorMessage = null
             )
+        }
+    }
+
+    fun saveEditedTranscript(id: Long, editedText: String) {
+        if (editedText.isBlank()) return
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                dao.getTranscriptionById(id)?.copy(transcript = editedText, createdAt = System.currentTimeMillis())?.also {
+                    dao.upsertTranscription(it)
+                }
+            } ?: return@launch
+            mutableState.value = mutableState.value.copy(
+                currentTranscript = saved,
+                currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript),
+                errorMessage = null
+            )
+        }
+    }
+
+    fun saveCorrectedAlternative(sourceId: Long, correctedText: String) {
+        if (correctedText.isBlank()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val source = dao.getTranscriptionById(sourceId) ?: return@withContext
+                dao.upsertTranscription(
+                    source.copy(
+                        id = 0,
+                        originalName = "${source.originalName} — نسخة مصححة",
+                        createdAt = System.currentTimeMillis(),
+                        transcript = correctedText,
+                        wordsJson = "[]"
+                    )
+                )
+            }
         }
     }
 
@@ -225,7 +259,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
 
     private fun refreshSrt() {
         val state = mutableState.value
-        mutableState.value = state.copy(currentSrt = state.currentTranscript?.let { buildTranscriptSrt(it.wordsJson, state.maxWordsPerLine) })
+        mutableState.value = state.copy(currentSrt = state.currentTranscript?.let { buildTranscriptSrt(it.wordsJson, state.maxWordsPerLine, it.transcript) })
     }
 
     class Factory(private val app: BayanApplication) : ViewModelProvider.Factory {

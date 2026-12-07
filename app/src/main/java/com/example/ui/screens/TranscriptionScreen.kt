@@ -4,6 +4,7 @@ import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,12 +32,18 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -49,23 +57,34 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.TranscriptionHistoryEntity
 import com.example.ui.AppStrings.pick
 import com.example.ui.TranscriptionUiState
+import com.example.ui.ChatAttachment
 import java.text.DateFormat
 import java.util.Date
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,13 +93,17 @@ import kotlinx.coroutines.withContext
 fun TranscriptionScreen(
     isAr: Boolean,
     state: TranscriptionUiState,
+    showHistoryDialog: Boolean,
+    onDismissHistoryDialog: () -> Unit,
     onSelectFile: (android.net.Uri, String, Long, Long?) -> Unit,
     onTranscribe: () -> Unit,
     onDeleteHistory: (Long) -> Unit,
     onSelectHistory: (Long) -> Unit,
     onSetMaxWordsPerLine: (Int) -> Unit,
+    onSaveEditedTranscript: (Long, String) -> Unit,
     onOpenProviderSettings: () -> Unit,
     onChatWithTranscript: (String, String) -> Unit,
+    onProofreadTranscript: (Long, String, ChatAttachment) -> Unit,
     onClearMessage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -93,6 +116,35 @@ fun TranscriptionScreen(
     val srt = state.currentSrt.orEmpty()
     val fileName = current?.originalName ?: state.selectedFileName.orEmpty()
     val baseName = fileName.substringBeforeLast('.', fileName).ifBlank { "transcript" }
+    var searchQuery by remember(current?.id) { mutableStateOf("") }
+    var activeMatchIndex by remember(current?.id) { mutableStateOf(0) }
+    var isEditing by remember(current?.id) { mutableStateOf(false) }
+    var editedText by remember(current?.id, transcript) { mutableStateOf(transcript) }
+    val matches = remember(transcript, searchQuery) {
+        if (searchQuery.isBlank()) emptyList() else Regex(Regex.escape(searchQuery), RegexOption.IGNORE_CASE).findAll(transcript).toList()
+    }
+    val transcriptScrollState = rememberScrollState()
+    var transcriptLayout by remember(current?.id) { mutableStateOf<TextLayoutResult?>(null) }
+    LaunchedEffect(matches, activeMatchIndex, transcriptLayout) {
+        val match = matches.getOrNull(activeMatchIndex)
+        val layout = transcriptLayout
+        if (match != null && layout != null) {
+            val line = layout.getLineForOffset(match.range.first)
+            transcriptScrollState.animateScrollTo(layout.getLineTop(line).toInt().coerceAtLeast(0))
+        }
+    }
+    if (activeMatchIndex >= matches.size) activeMatchIndex = (matches.size - 1).coerceAtLeast(0)
+    val highlightedTranscript = buildAnnotatedString {
+        var cursor = 0
+        matches.forEachIndexed { index, match ->
+            append(transcript.substring(cursor, match.range.first))
+            withStyle(SpanStyle(background = if (index == activeMatchIndex) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer)) {
+                append(transcript.substring(match.range))
+            }
+            cursor = match.range.last + 1
+        }
+        append(transcript.substring(cursor))
+    }
 
     val openAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -214,8 +266,62 @@ fun TranscriptionScreen(
                             Text(pick(isAr, "اللغة: $language", "Language: $language"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(current?.createdAt ?: System.currentTimeMillis())), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                            SelectionContainer { Text(transcript, Modifier.fillMaxWidth().height(220.dp).verticalScroll(rememberScrollState()).padding(14.dp), style = MaterialTheme.typography.bodyLarge) }
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it; activeMatchIndex = 0 },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            placeholder = { Text(pick(isAr, "ابحث في النص المفرغ", "Search transcript")) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) IconButton(onClick = { searchQuery = ""; activeMatchIndex = 0 }) {
+                                    Icon(Icons.Rounded.Close, pick(isAr, "مسح البحث", "Clear search"))
+                                }
+                            }
+                        )
+                        if (searchQuery.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    if (matches.isEmpty()) pick(isAr, "لا توجد نتائج", "No matches")
+                                    else pick(isAr, "${activeMatchIndex + 1} من ${matches.size}", "${activeMatchIndex + 1} of ${matches.size}"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { if (matches.isNotEmpty()) activeMatchIndex = (activeMatchIndex - 1 + matches.size) % matches.size }, enabled = matches.isNotEmpty()) {
+                                    Icon(Icons.Rounded.ArrowBack, pick(isAr, "النتيجة السابقة", "Previous match"))
+                                }
+                                IconButton(onClick = { if (matches.isNotEmpty()) activeMatchIndex = (activeMatchIndex + 1) % matches.size }, enabled = matches.isNotEmpty()) {
+                                    Icon(Icons.Rounded.ArrowForward, pick(isAr, "النتيجة التالية", "Next match"))
+                                }
+                            }
+                        }
+                        if (isEditing) {
+                            OutlinedTextField(
+                                value = editedText,
+                                onValueChange = { editedText = it },
+                                modifier = Modifier.fillMaxWidth().height(220.dp),
+                                label = { Text(pick(isAr, "تحرير النص المفرغ", "Edit transcript")) }
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    current?.let { onSaveEditedTranscript(it.id, editedText) }
+                                    isEditing = false
+                                }, enabled = current != null) {
+                                    Icon(Icons.Rounded.Save, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "حفظ النسخة", "Save edited version"))
+                                }
+                                TextButton(onClick = { editedText = transcript; isEditing = false }) { Text(pick(isAr, "إلغاء", "Cancel")) }
+                            }
+                        } else {
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                SelectionContainer {
+                                    Text(
+                                        highlightedTranscript,
+                                        Modifier.fillMaxWidth().height(220.dp).verticalScroll(transcriptScrollState).padding(14.dp),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        onTextLayout = { transcriptLayout = it }
+                                    )
+                                }
+                            }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(pick(isAr, "الحد الأقصى للكلمات في السطر: ${state.maxWordsPerLine}", "Maximum words per line: ${state.maxWordsPerLine}"), style = MaterialTheme.typography.labelLarge)
@@ -228,11 +334,31 @@ fun TranscriptionScreen(
                             }
                         }
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!isEditing) OutlinedButton(onClick = { editedText = transcript; isEditing = true }) {
+                                Icon(Icons.Rounded.Edit, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "تحرير", "Edit"))
+                            }
                             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(transcript)); scope.launch { snackbar.showSnackbar(pick(isAr, "تم نسخ النص", "Transcript copied")) } }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "نسخ", "Copy")) }
                             OutlinedButton(onClick = { saveTxt.launch("$baseName.txt") }) { Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(6.dp)); Text("TXT") }
                             OutlinedButton(onClick = { val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, transcript); context.startActivity(Intent.createChooser(intent, pick(isAr, "مشاركة التفريغ", "Share transcript"))) }) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "مشاركة", "Share")) }
                             if (srt.isNotBlank()) OutlinedButton(onClick = { saveSrt.launch("$baseName.srt") }) { Icon(Icons.Rounded.Subtitles, null); Spacer(Modifier.width(6.dp)); Text("SRT") }
                             Button(onClick = { onChatWithTranscript(current?.originalName ?: fileName, transcript) }) { Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "دردشة مع النص", "Chat with transcript")) }
+                            OutlinedButton(onClick = {
+                                scope.launch {
+                                    val prepared = runCatching {
+                                        withContext(Dispatchers.IO) {
+                                            val folder = File(context.cacheDir, "transcription-corrections").apply { mkdirs() }
+                                            val safeName = "${baseName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_")}.txt"
+                                            val file = File(folder, safeName).apply { writeText(transcript, Charsets.UTF_8) }
+                                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                            ChatAttachment(uri, safeName, "text/plain", file.length(), transcript)
+                                        }
+                                    }
+                                    prepared.fold(
+                                        onSuccess = { attachment -> current?.let { onProofreadTranscript(it.id, GRAMMAR_CORRECTION_PROMPT, attachment) } },
+                                        onFailure = { Toast.makeText(context, pick(isAr, "تعذر تجهيز ملف النص", "Could not prepare the text file"), Toast.LENGTH_LONG).show() }
+                                    )
+                                }
+                            }) { Text(pick(isAr, "تصحيح القواعد", "Fix grammar")) }
                         }
                     }
                 }
@@ -244,7 +370,7 @@ fun TranscriptionScreen(
                         Text(pick(isAr, "سجل التفريغ", "Transcription history"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     }
                     if (state.history.isEmpty()) Text(pick(isAr, "لا توجد تفريغات سابقة بعد.", "Your previous transcripts will appear here."), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else state.history.sortedByDescending { it.createdAt }.forEach { item ->
+                    else state.history.sortedWith(compareByDescending<TranscriptionHistoryEntity> { it.createdAt }.thenByDescending { it.id }).forEach { item ->
                         HistoryRow(
                             item = item,
                             isAr = isAr,
@@ -258,7 +384,33 @@ fun TranscriptionScreen(
             SnackbarHost(snackbar)
         }
     }
+    if (showHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = onDismissHistoryDialog,
+            title = { Text(pick(isAr, "سجل التفريغ", "Transcription history")) },
+            text = {
+                if (state.history.isEmpty()) Text(pick(isAr, "لا توجد تفريغات سابقة بعد.", "Your previous transcripts will appear here."))
+                else Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.history.sortedWith(compareByDescending<TranscriptionHistoryEntity> { it.createdAt }.thenByDescending { it.id }).forEach { item ->
+                        HistoryRow(
+                            item = item,
+                            isAr = isAr,
+                            onSelect = { onSelectHistory(item.id) },
+                            onDelete = { onDeleteHistory(item.id) },
+                            onChat = { onChatWithTranscript(item.originalName, item.transcript) }
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismissHistoryDialog) { Text(pick(isAr, "إغلاق", "Close")) } }
+        )
+    }
 }
+
+private const val GRAMMAR_CORRECTION_PROMPT = """أعد تنسيق النص ليظهر بفقرات منفصلة، مع وضع سطر فارغ بين كل فقرة، وتصحيح جميع الأخطاء الإملائية والنحوية، وإضافة علامات الترقيم المناسبة، واحتفظ بالنص كاملًا دون حذف أو اختصار.
+
+لا تقم بحذف أو اقتصاص أي جزء من النص إطلاقًا.
+وإذا وجدت في النص تعدادًا لنقاط فقم بتمييزها، وأيضًا قم بترقيمها وترتيبها."""
 
 @Composable
 private fun HistoryRow(item: TranscriptionHistoryEntity, isAr: Boolean, onSelect: () -> Unit, onDelete: () -> Unit, onChat: () -> Unit) {

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -74,6 +75,7 @@ import com.example.data.model.ThemeMode
 import com.example.ui.AppStrings.pick
 import com.example.ui.BayanViewModel
 import com.example.ui.TranscriptionViewModel
+import com.example.ui.ThinkingParser
 import com.example.ui.components.ProvideSafeTextToolbar
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AiSettingsScreen
@@ -312,6 +314,8 @@ private fun BayanAppShell(
     val activeChatSessionId by viewModel.activeChatSessionId.collectAsStateWithLifecycle()
     val temporaryChat by viewModel.temporaryChat.collectAsStateWithLifecycle()
     val transcriptionState by transcriptionViewModel.uiState.collectAsStateWithLifecycle()
+    var showTranscriptionHistory by remember { mutableStateOf(false) }
+    var pendingProofreadHistoryId by remember { mutableStateOf<Long?>(null) }
 
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
@@ -332,6 +336,16 @@ private fun BayanAppShell(
         textToolbar.hide()
         focusManager.clearFocus(force = true)
         navController.navigate(route) { launchSingleTop = true }
+    }
+
+    LaunchedEffect(chatMessages, chatBusy, pendingProofreadHistoryId) {
+        val sourceId = pendingProofreadHistoryId
+        val finalMessage = chatMessages.lastOrNull()
+        if (sourceId != null && !chatBusy && finalMessage != null && !finalMessage.isUser && !finalMessage.responseIncomplete && finalMessage.text.isNotBlank()) {
+            val corrected = ThinkingParser.parse(finalMessage.text).answer.trim()
+            if (corrected.isNotBlank()) transcriptionViewModel.saveCorrectedAlternative(sourceId, corrected)
+            pendingProofreadHistoryId = null
+        }
     }
 
     LaunchedEffect(pendingOpenPasswords) {
@@ -385,6 +399,11 @@ private fun BayanAppShell(
                         containerColor = MaterialTheme.colorScheme.background
                     ),
                     actions = {
+                        if (currentRoute == Routes.TRANSCRIPTION) {
+                            IconButton(onClick = { showTranscriptionHistory = true }) {
+                                Icon(Icons.Rounded.Menu, contentDescription = pick(isAr, "سجل التفريغ", "Transcription history"))
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 textToolbar.hide()
@@ -680,14 +699,25 @@ private fun BayanAppShell(
                         TranscriptionScreen(
                             isAr = isAr,
                             state = transcriptionState,
+                            showHistoryDialog = showTranscriptionHistory,
+                            onDismissHistoryDialog = { showTranscriptionHistory = false },
                             onSelectFile = transcriptionViewModel::selectFile,
                             onTranscribe = transcriptionViewModel::transcribe,
                             onDeleteHistory = transcriptionViewModel::deleteHistory,
-                            onSelectHistory = transcriptionViewModel::selectHistory,
+                            onSelectHistory = { id -> transcriptionViewModel.selectHistory(id); showTranscriptionHistory = false },
                             onSetMaxWordsPerLine = transcriptionViewModel::setMaxWordsPerLine,
+                            onSaveEditedTranscript = transcriptionViewModel::saveEditedTranscript,
                             onOpenProviderSettings = { navigateTo(Routes.EXTENSIONS) },
                             onChatWithTranscript = { name, transcript ->
+                                showTranscriptionHistory = false
                                 viewModel.startChatWithContext(name, transcript)
+                                navigateTo(Routes.CHAT)
+                            },
+                            onProofreadTranscript = { sourceId, instructions, attachment ->
+                                showTranscriptionHistory = false
+                                pendingProofreadHistoryId = sourceId
+                                viewModel.startNewChat(temporary = false)
+                                viewModel.sendChatMessage(instructions, listOf(attachment))
                                 navigateTo(Routes.CHAT)
                             },
                             onClearMessage = transcriptionViewModel::clearMessage,
