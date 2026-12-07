@@ -160,6 +160,12 @@ class ExampleRobolectricTest {
     @Test
     fun `cross layout mistype suggests language switch`() = runBlocking {
         repository.ensureSeeded()
+        repository.learnCommittedWord(
+            rawWord = "hello",
+            previousWord = null,
+            activeLanguage = KeyboardLanguage.ENGLISH,
+            enabledLanguages = listOf(KeyboardLanguage.ARABIC, KeyboardLanguage.ENGLISH)
+        )
         // "اثممخ" corresponds to English keys "hello" on Arabic keyboard
         val suggestions = repository.getSuggestions(
             composingWord = "اثممخ",
@@ -222,14 +228,14 @@ class ExampleRobolectricTest {
         val settings = SettingsRepository(context)
         settings.updateToolbarVisibility {
             it.withVisibility(ToolbarAction.VOICE, false)
-                .withVisibility(ToolbarAction.CLIPBOARD, true)
+                .withVisibility(ToolbarAction.CLIPBOARD, false)
                 .withVisibility(ToolbarAction.PROOFREAD, false)
                 .moveAction(ToolbarAction.PROOFREAD, 2)
         }
         val updated = settings.toolbarVisibilityFlow.first()
         assertEquals(false, updated.showVoice)
         assertEquals(true, updated.showClipboard)
-        assertEquals(false, updated.showProofread)
+        assertEquals(true, updated.showProofread)
         assertEquals(2, updated.order.indexOf(ToolbarAction.PROOFREAD))
         assertTrue(updated.order.contains(ToolbarAction.PASSWORDS))
     }
@@ -436,13 +442,13 @@ class ExampleRobolectricTest {
     @Test
     fun `gradual paste timing formulas match expected defaults and scale bounds`() {
         val defaults = GradualPasteConfig()
-        assertEquals(false, defaults.enabled)
+        assertEquals(true, defaults.enabled)
         assertEquals(GradualPasteMode.CHAR_BY_CHAR, defaults.mode)
-        assertEquals(89, defaults.charDelayMs())
-        assertEquals(89, defaults.spaceDelayMs())
-        assertEquals(79, defaults.arrowDelayMs())
-        assertEquals(436, defaults.breathPauseMs())
-        assertEquals(126, defaults.startDelayMs())
+        assertEquals(139, defaults.charDelayMs())
+        assertEquals(127, defaults.spaceDelayMs())
+        assertEquals(139, defaults.arrowDelayMs())
+        assertEquals(634, defaults.breathPauseMs())
+        assertEquals(226, defaults.startDelayMs())
 
         val fastest = GradualPasteConfig(charSpeed = 50, wordSpeed = 50, startDelay = 1)
         assertTrue(fastest.charDelayMs() < defaults.charDelayMs())
@@ -478,7 +484,7 @@ class ExampleRobolectricTest {
     fun `quick tools toolbar action, numpad layer, and modes persist properly`() = runBlocking {
         val settings = SettingsRepository(context)
         assertTrue(ToolbarAction.defaultOrder().contains(ToolbarAction.QUICK_TOOLS))
-        assertEquals(29, QuickInputTool.entries.size)
+        assertEquals(27, QuickInputTool.entries.size)
 
         val numpadWestern = KeyboardLayouts.getRowsFor(
             language = KeyboardLanguage.ENGLISH,

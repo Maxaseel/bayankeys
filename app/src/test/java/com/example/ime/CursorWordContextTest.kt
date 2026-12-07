@@ -8,8 +8,8 @@ class CursorWordContextTest {
     @Test
     fun `joins word fragments around a cursor in the middle of a word`() {
         val context = CursorWordContext.from(
-            beforeCursor = "مرحبا يا يح",
-            afterCursor = "يى في البيت",
+            beforeCursor = "مرحبا يا يحي",
+            afterCursor = "ى في البيت",
         )
 
         assertEquals("يحيى", context.currentWord)

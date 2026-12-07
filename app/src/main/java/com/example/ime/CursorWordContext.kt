@@ -23,7 +23,8 @@ data class CursorWordContext(
             while (suffixEnd < afterCursor.length && isTokenChar(afterCursor[suffixEnd])) {
                 suffixEnd++
             }
-            val suffix = afterCursor.substring(0, suffixEnd)
+            val cursorFollowsSeparator = beforeCursor.lastOrNull()?.let { !isTokenChar(it) } == true
+            val suffix = if (cursorFollowsSeparator) "" else afterCursor.substring(0, suffixEnd)
             val sentenceBeforeWord = beforeCursor.substring(0, prefixStart)
             val wordsBefore = tokenRegex.findAll(sentenceBeforeWord).map { it.value }.toList()
             return CursorWordContext(prefix, suffix, wordsBefore)
