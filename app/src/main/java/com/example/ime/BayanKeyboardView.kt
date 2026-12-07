@@ -694,20 +694,24 @@ fun BayanKeyboardView(
                 }
 
                 KeyboardPanel.PASSWORDS -> {
-                    KeyboardPasswordsPanel(
-                        entries = passwordEntries,
-                        palette = palette,
-                        height = panelHeight,
-                        onInsertCredential = { value ->
-                            performHaptic()
-                            onInsertPasswordCredential(value)
-                        },
-                        onOpenVaultManager = {
-                            performHaptic()
-                            onOpenPasswordVault()
-                        },
-                        onClose = { onPanelChange(KeyboardPanel.KEYS) }
-                    )
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr
+                    ) {
+                        KeyboardPasswordsPanel(
+                            entries = passwordEntries,
+                            palette = palette,
+                            height = panelHeight,
+                            onInsertCredential = { value ->
+                                performHaptic()
+                                onInsertPasswordCredential(value)
+                            },
+                            onOpenVaultManager = {
+                                performHaptic()
+                                onOpenPasswordVault()
+                            },
+                            onClose = { onPanelChange(KeyboardPanel.KEYS) }
+                        )
+                    }
                 }
 
                 KeyboardPanel.EMOJI -> {
@@ -2660,6 +2664,12 @@ private fun KeyboardPasswordsPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Person,
+                                contentDescription = "Insert Username",
+                                tint = Color(0xFF3B82F6),
+                                modifier = Modifier.size(20.dp)
+                            )
                             Text(
                                 text = activeEntry.username,
                                 color = palette.text,
@@ -2673,12 +2683,6 @@ private fun KeyboardPasswordsPanel(
                             IconButton(onClick = { copyCredential("Username", activeEntry.username) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy username", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.Person,
-                                contentDescription = "Insert Username",
-                                tint = Color(0xFF3B82F6),
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
 
                         // Password row (Tap to insert and stay in Password Manager panel, eye icon to reveal/hide)
