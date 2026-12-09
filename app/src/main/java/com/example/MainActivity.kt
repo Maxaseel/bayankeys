@@ -694,7 +694,7 @@ private fun BayanAppShell(
                         TranscriptionScreen(
                             isAr = isAr,
                             state = transcriptionState,
-                            onSelectFile = transcriptionViewModel::selectFile,
+                            onSelectFiles = transcriptionViewModel::selectFiles,
                             onTranscribe = transcriptionViewModel::transcribe,
                             onDeleteHistory = transcriptionViewModel::deleteHistory,
                             onSelectHistory = transcriptionViewModel::selectHistory,

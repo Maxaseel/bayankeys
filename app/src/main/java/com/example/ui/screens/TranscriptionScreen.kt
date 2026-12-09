@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.media.MediaMetadataRetriever
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -47,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.TranscriptionHistoryEntity
 import com.example.ui.AppStrings.pick
 import com.example.ui.TranscriptionUiState
+import com.example.ui.TranscriptionInputFile
 import com.example.ui.ChatAttachment
 import java.text.DateFormat
 import java.util.Date
@@ -94,7 +97,7 @@ import kotlinx.coroutines.withContext
 fun TranscriptionScreen(
     isAr: Boolean,
     state: TranscriptionUiState,
-    onSelectFile: (android.net.Uri, String, Long, Long?) -> Unit,
+    onSelectFiles: (List<TranscriptionInputFile>) -> Unit,
     onTranscribe: () -> Unit,
     onDeleteHistory: (Long) -> Unit,
     onSelectHistory: (Long) -> Unit,
@@ -121,6 +124,8 @@ fun TranscriptionScreen(
     var isEditing by remember(current?.id) { mutableStateOf(false) }
     var editedText by remember(current?.id, transcript) { mutableStateOf(transcript) }
     var showHistoryDialog by remember { mutableStateOf(false) }
+    var historyExportSelectionMode by remember { mutableStateOf(false) }
+    var selectedHistoryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showSrtOptions by remember(current?.id) { mutableStateOf(false) }
     var openedHistoryId by remember { mutableStateOf<Long?>(null) }
     val showingHistoryResult = openedHistoryId != null && current?.id == openedHistoryId
@@ -129,7 +134,13 @@ fun TranscriptionScreen(
         openedHistoryId = completedId
         Toast.makeText(
             context,
-            pick(isAr, "اكتمل التفريغ وحُفظ في السجل", "Transcription complete and saved to history"),
+            if (state.completedTranscriptCount < state.completedFileCount) {
+                pick(isAr, "اكتمل تفريغ ${state.completedTranscriptCount} من ${state.completedFileCount} ملفات؛ حُفظت النتائج في السجل", "Transcribed ${state.completedTranscriptCount} of ${state.completedFileCount} files; results were saved to history")
+            } else if (state.completedTranscriptCount > 1) {
+                pick(isAr, "اكتملت الملفات وحُفظت ${state.completedTranscriptCount} نتائج في السجل", "Transcribed ${state.completedTranscriptCount} files and saved them to history")
+            } else {
+                pick(isAr, "اكتمل التفريغ وحُفظ في السجل", "Transcription complete and saved to history")
+            },
             Toast.LENGTH_SHORT
         ).show()
         onCompletionNoticeConsumed()
@@ -160,36 +171,43 @@ fun TranscriptionScreen(
         append(transcript.substring(cursor))
     }
 
-    val openAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+    val openAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
                 try {
-                    val metadata = withContext(Dispatchers.IO) {
-                        val resolver = context.contentResolver
-                        var name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "audio"
-                        var size = -1L
-                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                            if (cursor.moveToFirst()) {
-                                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                                if (nameIndex >= 0) cursor.getString(nameIndex)?.takeIf(String::isNotBlank)?.let { name = it }
-                                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+                    val files = withContext(Dispatchers.IO) {
+                        uris.mapNotNull { uri ->
+                            runCatching {
+                                val resolver = context.contentResolver
+                                var name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "audio"
+                                var size = -1L
+                                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                                    if (cursor.moveToFirst()) {
+                                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                        if (nameIndex >= 0) cursor.getString(nameIndex)?.takeIf(String::isNotBlank)?.let { name = it }
+                                        if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+                                    }
+                                }
+                                val duration = runCatching {
+                                    MediaMetadataRetriever().let { retriever ->
+                                        try {
+                                            retriever.setDataSource(context, uri)
+                                            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                                        } finally { retriever.release() }
+                                    }
+                                }.getOrNull()
+                                TranscriptionInputFile(uri, name, size, duration)
                             }
                         }
-                        val duration = runCatching {
-                            MediaMetadataRetriever().let { retriever ->
-                                try {
-                                    retriever.setDataSource(context, uri)
-                                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                                } finally { retriever.release() }
-                            }
-                        }.getOrNull()
-                        Triple(name, size, duration)
                     }
-                    runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                    onSelectFile(uri, metadata.first, metadata.second, metadata.third)
+                    files.forEach { file ->
+                        runCatching { context.contentResolver.takePersistableUriPermission(file.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    }
+                    if (files.isNotEmpty()) onSelectFiles(files)
+                    else Toast.makeText(context, pick(isAr, "تعذر قراءة الملفات المحددة", "Could not read the selected files"), Toast.LENGTH_LONG).show()
                 } catch (_: Exception) {
-                    Toast.makeText(context, pick(isAr, "تعذر قراءة الملف المحدد", "Could not read the selected file"), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, pick(isAr, "تعذر قراءة الملفات المحددة", "Could not read the selected files"), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -211,6 +229,60 @@ fun TranscriptionScreen(
                     ?: error("Unable to open output")
             }.isSuccess
             Toast.makeText(context, pick(isAr, if (saved) "تم حفظ ملف الترجمة" else "تعذر حفظ ملف الترجمة", if (saved) "Subtitle saved" else "Could not save subtitle"), Toast.LENGTH_LONG).show()
+        }
+    }
+    val exportTextFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
+        if (treeUri != null) {
+            val selected = state.history.filter { it.id in selectedHistoryIds }
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        runCatching {
+                            context.contentResolver.takePersistableUriPermission(
+                                treeUri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            )
+                        }
+                        val parent = DocumentsContract.buildDocumentUriUsingTree(
+                            treeUri,
+                            DocumentsContract.getTreeDocumentId(treeUri)
+                        )
+                        val usedNames = mutableSetOf<String>()
+                        var written = 0
+                        var failed = 0
+                        selected.forEach { item ->
+                            val base = item.originalName.substringBeforeLast('.', item.originalName)
+                                .replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
+                                .ifBlank { "transcript" }
+                            var name = "$base.txt"
+                            if (!usedNames.add(name.lowercase())) {
+                                name = "${base}_${item.id}.txt"
+                                usedNames.add(name.lowercase())
+                            }
+                            val saved = runCatching {
+                                val document = DocumentsContract.createDocument(context.contentResolver, parent, "text/plain", name)
+                                    ?: error("Could not create $name")
+                                context.contentResolver.openOutputStream(document, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
+                                    it.write(item.transcript)
+                                } ?: error("Could not write $name")
+                            }.isSuccess
+                            if (saved) written++ else failed++
+                        }
+                        written to failed
+                    }.getOrElse { 0 to selected.size }
+                }
+                val message = if (result.second == 0) {
+                    pick(isAr, "تم حفظ ${result.first} ملفات TXT", "Saved ${result.first} TXT files")
+                } else {
+                    pick(isAr, "تم حفظ ${result.first} وتعذر حفظ ${result.second} ملفات", "Saved ${result.first}; failed to save ${result.second} files")
+                }
+                Toast.makeText(context, message, if (result.second == 0) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+                if (result.second == 0) {
+                    selectedHistoryIds = emptySet()
+                    historyExportSelectionMode = false
+                    showHistoryDialog = false
+                }
+            }
         }
     }
 
@@ -238,13 +310,19 @@ fun TranscriptionScreen(
                     OutlinedButton(onClick = { openAudio.launch(arrayOf("audio/*", "video/*")) }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.AudioFile, null); Spacer(Modifier.width(8.dp)); Text(pick(isAr, "اختيار ملف", "Choose a file"))
                     }
-                    if (state.selectedUri != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Icon(Icons.Rounded.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
-                            Column(Modifier.weight(1f)) {
-                                Text(state.selectedFileName.orEmpty(), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(listOf(state.selectedFileSizeBytes?.let(::formatBytes), state.selectedDurationMs?.let(::formatDuration)).filterNotNull().joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (state.selectedFiles.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(pick(isAr, "الملفات المحددة (${state.selectedFiles.size})", "Selected files (${state.selectedFiles.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            state.selectedFiles.take(6).forEach { file ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Rounded.InsertDriveFile, null, tint = MaterialTheme.colorScheme.primary)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(listOf(file.sizeBytes.takeIf { it >= 0 }?.let(::formatBytes), file.durationMs?.let(::formatDuration)).filterNotNull().joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
+                            if (state.selectedFiles.size > 6) Text(pick(isAr, "و ${state.selectedFiles.size - 6} ملفات أخرى", "and ${state.selectedFiles.size - 6} more"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     if (!state.hasSavedApiKey) {
@@ -255,15 +333,19 @@ fun TranscriptionScreen(
                             }
                         }
                     }
-                    Button(onClick = onTranscribe, enabled = state.selectedUri != null && state.hasSavedApiKey && !state.isTranscribing, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = onTranscribe, enabled = (state.selectedFiles.isNotEmpty() || state.selectedUri != null) && state.hasSavedApiKey && !state.isTranscribing, modifier = Modifier.fillMaxWidth()) {
                         if (state.isTranscribing) LinearProgressIndicator(Modifier.width(26.dp)) else Icon(Icons.Rounded.PlayArrow, null)
                         Spacer(Modifier.width(8.dp)); Text(pick(isAr, "ابدأ التفريغ", "Start transcription"))
                     }
                     if (state.isTranscribing) {
                         if (state.uploadProgress != null) LinearProgressIndicator(progress = { state.uploadProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        if (state.uploadProgress != null && state.uploadProgress >= 1f) {
-                            Text(pick(isAr, "اكتمل الرفع؛ جارٍ تحليل الصوت…", "Upload complete; processing audio…"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        }
+                        Text(
+                            if (state.batchFileCount > 1) pick(isAr, "الملف ${state.batchFileIndex} من ${state.batchFileCount}: ${state.activeTranscriptionFileName.orEmpty()}", "File ${state.batchFileIndex} of ${state.batchFileCount}: ${state.activeTranscriptionFileName.orEmpty()}")
+                            else if (state.uploadProgress != null && state.uploadProgress >= 1f) pick(isAr, "اكتمل الرفع؛ جارٍ تحليل الصوت…", "Upload complete; processing audio…")
+                            else pick(isAr, "جارٍ تفريغ الملف…", "Transcribing file…"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                     state.errorMessage?.takeIf(String::isNotBlank)?.let { error ->
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
@@ -398,23 +480,66 @@ fun TranscriptionScreen(
     }
     if (showHistoryDialog) {
         AlertDialog(
-            onDismissRequest = { showHistoryDialog = false },
+            onDismissRequest = {
+                showHistoryDialog = false
+                historyExportSelectionMode = false
+                selectedHistoryIds = emptySet()
+            },
             title = { Text(pick(isAr, "سجل التفريغ", "Transcription history")) },
             text = {
                 if (state.history.isEmpty()) Text(pick(isAr, "لا توجد تفريغات سابقة بعد.", "Your previous transcripts will appear here."))
                 else Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            historyExportSelectionMode = !historyExportSelectionMode
+                            selectedHistoryIds = emptySet()
+                        }) {
+                            Text(if (historyExportSelectionMode) pick(isAr, "إلغاء التحديد", "Cancel selection") else pick(isAr, "تحديد للتصدير", "Select to export"))
+                        }
+                    }
+                    if (historyExportSelectionMode) {
+                        val allIds = state.history.map { it.id }.toSet()
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                selectedHistoryIds = if (selectedHistoryIds.containsAll(allIds)) emptySet() else allIds
+                            }) {
+                                Text(if (selectedHistoryIds.containsAll(allIds)) pick(isAr, "إلغاء الكل", "Select none") else pick(isAr, "تحديد الكل", "Select all"))
+                            }
+                            Button(onClick = { exportTextFiles.launch(null) }, enabled = selectedHistoryIds.isNotEmpty()) {
+                                Icon(Icons.Rounded.Download, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(pick(isAr, "حفظ TXT (${selectedHistoryIds.size})", "Export TXT (${selectedHistoryIds.size})"))
+                            }
+                        }
+                    }
                     state.history.sortedWith(compareByDescending<TranscriptionHistoryEntity> { it.createdAt }.thenByDescending { it.id }).forEach { item ->
                         HistoryRow(
                             item = item,
                             isAr = isAr,
-                            onSelect = { openedHistoryId = item.id; onSelectHistory(item.id); showHistoryDialog = false },
+                            selectionMode = historyExportSelectionMode,
+                            selected = item.id in selectedHistoryIds,
+                            onSelect = {
+                                if (historyExportSelectionMode) {
+                                    selectedHistoryIds = if (item.id in selectedHistoryIds) selectedHistoryIds - item.id else selectedHistoryIds + item.id
+                                } else {
+                                    openedHistoryId = item.id
+                                    onSelectHistory(item.id)
+                                    showHistoryDialog = false
+                                }
+                            },
                             onDelete = { onDeleteHistory(item.id) },
                             onChat = { onChatWithTranscript(item.originalName, item.transcript); showHistoryDialog = false }
                         )
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text(pick(isAr, "إغلاق", "Close")) } }
+            confirmButton = {
+                TextButton(onClick = {
+                    showHistoryDialog = false
+                    historyExportSelectionMode = false
+                    selectedHistoryIds = emptySet()
+                }) { Text(pick(isAr, "إغلاق", "Close")) }
+            }
         )
     }
 }
@@ -425,7 +550,15 @@ private const val GRAMMAR_CORRECTION_PROMPT = """أعد تنسيق النص لي
 وإذا وجدت في النص تعدادًا لنقاط فقم بتمييزها، وأيضًا قم بترقيمها وترتيبها."""
 
 @Composable
-private fun HistoryRow(item: TranscriptionHistoryEntity, isAr: Boolean, onSelect: () -> Unit, onDelete: () -> Unit, onChat: () -> Unit) {
+private fun HistoryRow(
+    item: TranscriptionHistoryEntity,
+    isAr: Boolean,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+    onChat: () -> Unit
+) {
     Card(onClick = onSelect, shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -434,8 +567,12 @@ private fun HistoryRow(item: TranscriptionHistoryEntity, isAr: Boolean, onSelect
                 Text("$language · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.createdAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(item.transcript.take(100), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = onChat) { Icon(Icons.Rounded.ChatBubbleOutline, pick(isAr, "دردشة مع النص", "Chat with transcript"), tint = MaterialTheme.colorScheme.primary) }
-            IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, pick(isAr, "حذف", "Delete"), tint = MaterialTheme.colorScheme.error) }
+            if (selectionMode) {
+                Checkbox(checked = selected, onCheckedChange = { onSelect() })
+            } else {
+                IconButton(onClick = onChat) { Icon(Icons.Rounded.ChatBubbleOutline, pick(isAr, "دردشة مع النص", "Chat with transcript"), tint = MaterialTheme.colorScheme.primary) }
+                IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, pick(isAr, "حذف", "Delete"), tint = MaterialTheme.colorScheme.error) }
+            }
         }
     }
 }
