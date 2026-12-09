@@ -235,9 +235,10 @@ class BayanViewModel(
         val partial = conversation.lastOrNull() ?: return
         if (partial.isUser || !partial.responseIncomplete || partial.text.isBlank()) return
         val lastUser = conversation.take(conversation.lastIndex).lastOrNull { it.isUser } ?: return
+        val visibleAnswer = ThinkingParser.parse(partial.text).answer.ifBlank { partial.text }
         _chatError.value = null
         _chatBusy.value = true
-        runChatRequest(conversation, lastUser.attachments, continuationFrom = partial.text, continuationSourceId = partial.id)
+        runChatRequest(conversation, lastUser.attachments, continuationFrom = visibleAnswer, continuationSourceId = partial.id)
     }
 
     fun stopChatGeneration() {
@@ -278,7 +279,9 @@ class BayanViewModel(
             var streamEndedUnexpectedly = false
             try {
                 val currentUserText = conversation.lastOrNull { it.isUser }?.text.orEmpty()
-                val contextMessages = if (attachments.isNotEmpty()) emptyList() else conversation.takeLast(8)
+                val contextMessages = if (attachments.isNotEmpty()) emptyList() else conversation
+                    .filterNot { continuationSourceId != null && it.id == continuationSourceId }
+                    .takeLast(8)
                 val contextParts = ArrayDeque<String>()
                 var contextLength = 0
                 for (message in contextMessages.asReversed()) {
@@ -294,14 +297,11 @@ class BayanViewModel(
                 }
                 val context = contextParts.joinToString("\n\n")
                 // Requests with attachments exclude unrelated previous turns; their current file text
-                // is appended in AiTranslationService. Continuations include only the prior answer tail.
+                // is appended in AiTranslationService. A continuation's prior answer is deliberately
+                // excluded from history and supplied exactly once as a cutoff reference below.
                 val basePrompt = if (attachments.isNotEmpty()) currentUserText else context.ifBlank { currentUserText }
-                val prompt = if (continuationFrom.isNullOrBlank()) basePrompt else buildString {
-                    append(basePrompt)
-                    append("\n\nتعليمات المتابعة: أكمل ردك السابق من حيث توقف دون تكرار ما سبق، وحافظ على صلته بطلب المستخدم والملف المرفق إن وجد.")
-                    append("\nالجزء الأخير من الرد السابق:\n")
-                    append(continuationFrom.takeLast(8_000))
-                }
+                val prompt = if (continuationFrom.isNullOrBlank()) basePrompt
+                    else buildChatContinuationPrompt(basePrompt, continuationFrom)
                 val streamed = StringBuilder()
                 val webSearchEnabled = _chatWebSearchEnabled.value &&
                     chatAiConfig.value.aiProvider == AiProviderType.GROKCLOUD
