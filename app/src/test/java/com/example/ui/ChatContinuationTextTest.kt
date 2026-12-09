@@ -52,6 +52,14 @@ class ChatContinuationTextTest {
     }
 
     @Test
+    fun preservesLongPriorResponseWhenRemovingRepeatedBoundary() {
+        val original = "Earlier content. ".repeat(50_000) + "Final answer"
+        val merged = mergeChatContinuation(original, "answer continues here")
+
+        assertEquals(original + " continues here", merged)
+    }
+
+    @Test
     fun removesRepeatedMarkdownFenceWithoutAddingAnotherOpeningFence() {
         assertEquals("```kotlin\nprintln(1)\n```", mergeChatContinuation("```kotlin", "```kotlin\nprintln(1)\n```"))
     }

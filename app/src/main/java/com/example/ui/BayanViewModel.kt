@@ -45,6 +45,7 @@ import com.example.ime.KeyboardLayer
 import com.example.ime.KeyboardPanel
 import com.example.ime.KeyboardUiState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface ConnectionTestState {
     data object Idle : ConnectionTestState
@@ -239,12 +241,18 @@ class BayanViewModel(
         if (_chatBusy.value) return
         val conversation = _chatMessages.value
         val partial = conversation.lastOrNull() ?: return
-        if (partial.isUser || !partial.responseIncomplete || partial.text.isBlank()) return
-        val lastUser = conversation.take(conversation.lastIndex).lastOrNull { it.isUser } ?: return
-        val visibleAnswer = ThinkingParser.parse(partial.text).answer.ifBlank { partial.text }
+        if (partial.isUser || !partial.responseIncomplete || partial.text.isEmpty()) return
+        var lastUser: ChatMessage? = null
+        for (index in conversation.lastIndex - 1 downTo 0) {
+            if (conversation[index].isUser) {
+                lastUser = conversation[index]
+                break
+            }
+        }
+        val userMessage = lastUser ?: return
         _chatError.value = null
         _chatBusy.value = true
-        runChatRequest(conversation, lastUser.attachments, continuationFrom = visibleAnswer, continuationSourceId = partial.id)
+        runChatRequest(conversation, userMessage.attachments, continuationFrom = partial.text, continuationSourceId = partial.id)
     }
 
     fun stopChatGeneration() {
@@ -274,8 +282,9 @@ class BayanViewModel(
         chatRequestJob?.cancel()
         val responseId = continuationSourceId ?: ++chatMessageId
         val originalResponse = continuationSourceId?.let { id ->
-            _chatMessages.value.firstOrNull { it.id == id && !it.isUser }?.text
+            conversation.lastOrNull()?.takeIf { it.id == id && !it.isUser }?.text
         }.orEmpty()
+        val uiUpdateIntervalNanos = 100_000_000L
         if (continuationSourceId == null) {
             _chatMessages.value = _chatMessages.value + ChatMessage(responseId, "", isUser = false)
         }
@@ -284,31 +293,36 @@ class BayanViewModel(
             var reachedGenerationLimit = false
             var streamEndedUnexpectedly = false
             try {
-                val currentUserText = conversation.lastOrNull { it.isUser }?.text.orEmpty()
-                val contextMessages = if (attachments.isNotEmpty()) emptyList() else conversation
-                    .filterNot { continuationSourceId != null && it.id == continuationSourceId }
-                    .takeLast(8)
-                val contextParts = ArrayDeque<String>()
-                var contextLength = 0
-                for (message in contextMessages.asReversed()) {
-                    val safeText = if (message.isUser) message.text else ThinkingParser.parse(message.text).answer
-                    if (safeText.isBlank()) continue
-                    val formatted = if (message.isUser) "المستخدم: $safeText" else "المساعد: $safeText"
-                    if (contextLength + formatted.length > 24000) {
-                        if (contextParts.isEmpty()) contextParts.addFirst(formatted.takeLast(24000))
-                        break
+                val prompt = withContext(Dispatchers.Default) {
+                    val currentUserText = conversation.lastOrNull { it.isUser }?.text.orEmpty()
+                    val contextMessages = if (attachments.isNotEmpty()) emptyList() else conversation
+                        .filterNot { continuationSourceId != null && it.id == continuationSourceId }
+                        .takeLast(8)
+                    val contextParts = ArrayDeque<String>()
+                    var contextLength = 0
+                    for (message in contextMessages.asReversed()) {
+                        val safeText = if (message.isUser) message.text else ThinkingParser.parse(message.text).answer
+                        if (safeText.isBlank()) continue
+                        val formatted = if (message.isUser) "المستخدم: $safeText" else "المساعد: $safeText"
+                        if (contextLength + formatted.length > 24000) {
+                            if (contextParts.isEmpty()) contextParts.addFirst(formatted.takeLast(24000))
+                            break
+                        }
+                        contextParts.addFirst(formatted)
+                        contextLength += formatted.length + 2
                     }
-                    contextParts.addFirst(formatted)
-                    contextLength += formatted.length + 2
+                    val context = contextParts.joinToString("\n\n")
+                    // Attachment turns exclude unrelated history. A continuation's prior answer is
+                    // supplied exactly once as a cutoff reference, after hiding any reasoning block.
+                    val basePrompt = if (attachments.isNotEmpty()) currentUserText else context.ifBlank { currentUserText }
+                    val visibleContinuation = continuationFrom?.let { raw ->
+                        ThinkingParser.parse(raw).answer.ifBlank { raw }
+                    }
+                    if (visibleContinuation.isNullOrBlank()) basePrompt
+                    else buildChatContinuationPrompt(basePrompt, visibleContinuation)
                 }
-                val context = contextParts.joinToString("\n\n")
-                // Requests with attachments exclude unrelated previous turns; their current file text
-                // is appended in AiTranslationService. A continuation's prior answer is deliberately
-                // excluded from history and supplied exactly once as a cutoff reference below.
-                val basePrompt = if (attachments.isNotEmpty()) currentUserText else context.ifBlank { currentUserText }
-                val prompt = if (continuationFrom.isNullOrBlank()) basePrompt
-                    else buildChatContinuationPrompt(basePrompt, continuationFrom)
                 val streamed = StringBuilder()
+                var lastUiUpdateNanos = 0L
                 val webSearchEnabled = _chatWebSearchEnabled.value &&
                     chatAiConfig.value.aiProvider == AiProviderType.GROKCLOUD
                 aiService.chatStream(prompt, attachments, chatAiConfig.value, webSearchEnabled).collect { chunk ->
@@ -318,11 +332,18 @@ class BayanViewModel(
                         streamEndedUnexpectedly = true
                     } else {
                         streamed.append(chunk)
-                        val mergedText = if (continuationSourceId != null) {
-                            mergeChatContinuation(originalResponse, streamed.toString())
-                        } else streamed.toString()
-                        _chatMessages.value = _chatMessages.value.map { message ->
-                            if (message.id == responseId) message.copy(text = mergedText) else message
+                        val now = System.nanoTime()
+                        val updateInterval = if (streamed.length > 24_000) 250_000_000L else uiUpdateIntervalNanos
+                        if (now - lastUiUpdateNanos >= updateInterval) {
+                            val mergedText = withContext(Dispatchers.Default) {
+                                val currentStream = streamed.toString()
+                                if (continuationSourceId != null) mergeChatContinuation(originalResponse, currentStream)
+                                else currentStream
+                            }
+                            _chatMessages.value = _chatMessages.value.map { message ->
+                                if (message.id == responseId) message.copy(text = mergedText) else message
+                            }
+                            lastUiUpdateNanos = System.nanoTime()
                         }
                     }
                 }
@@ -336,10 +357,15 @@ class BayanViewModel(
                     }
                     _chatError.value = if (reachedGenerationLimit) "انتهى حد التوليد قبل وصول نص؛ جرّب تقليل التفكير أو تغيير النموذج." else "أعاد النموذج رداً فارغاً"
                 } else {
+                    val finalText = withContext(Dispatchers.Default) {
+                        val currentStream = streamed.toString()
+                        if (continuationSourceId != null) mergeChatContinuation(originalResponse, currentStream)
+                        else currentStream
+                    }
                     _chatMessages.value = _chatMessages.value.map { message ->
                         when (message.id) {
                             responseId -> message.copy(
-                                text = if (continuationSourceId != null) mergeChatContinuation(originalResponse, streamed.toString()) else streamed.toString(),
+                                text = finalText,
                                 responseIncomplete = reachedGenerationLimit || streamEndedUnexpectedly
                             )
                             else -> message
@@ -520,7 +546,7 @@ class BayanViewModel(
         val title = messages.firstOrNull { it.isUser }?.text?.trim()?.take(48).orEmpty()
             .ifBlank { "محادثة جديدة" }
         val existing = chatSessions.value.firstOrNull { it.id == sessionId }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             settings.saveChatSession(ChatSession(sessionId, title, messages, existing?.pinned ?: false))
         }
     }

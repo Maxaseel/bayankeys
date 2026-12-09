@@ -144,11 +144,13 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.ui.AppStrings.pick
 import com.example.ui.components.ProviderBrandIcon
 import com.example.ui.ChatAttachment
+import com.example.ui.ChatResponsePart
 import com.example.data.remote.normalizeApiMessageContent
 import com.example.ui.normalizeChatMediaSource
 import com.example.ui.splitChatResponseMedia
 import com.example.ui.isTextFileLink
 import com.example.ui.ThinkingParser
+import com.example.ui.ParsedAssistantText
 import com.example.ui.ChatMessage
 import com.example.ui.ChatSession
 import com.example.ui.FetchedModelsState
@@ -971,6 +973,12 @@ private fun HistorySessionItem(
     }
 }
 
+private data class ParsedAssistantMedia(
+    val source: String,
+    val parts: List<ChatResponsePart>,
+    val renderedImages: Set<String>
+)
+
 @Composable
 private fun AssistantResponseContent(
     markdown: String,
@@ -978,19 +986,32 @@ private fun AssistantResponseContent(
     onCopy: (String) -> Unit,
     attachments: List<ChatAttachment>
 ) {
-    val normalizedResponse = remember(markdown) { normalizeApiMessageContent(markdown) }
-    val parts = remember(normalizedResponse) { splitChatResponseMedia(normalizedResponse) }
-    val renderedImages = remember(parts) { parts.mapNotNull { it.imageSource }.map(::normalizeChatMediaSource).toSet() }
+    var parsedContent by remember { mutableStateOf<ParsedAssistantMedia?>(null) }
+    LaunchedEffect(markdown) {
+        val parsed = withContext(Dispatchers.Default) {
+            val parts = splitChatResponseMedia(normalizeApiMessageContent(markdown))
+            ParsedAssistantMedia(
+                source = markdown,
+                parts = parts,
+                renderedImages = parts.mapNotNull { it.imageSource }.map(::normalizeChatMediaSource).toSet()
+            )
+        }
+        parsedContent = parsed
+    }
+    val currentContent = parsedContent?.takeIf { it.source == markdown }
+    val renderedImages = currentContent?.renderedImages.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        parts.forEach { part ->
-            when {
-                part.imageSource != null -> GeneratedChatImageCard(
-                    part.imageSource, part.imageLabel ?: pick(isAr, "صورة", "Image"), isAr
-                )
-                part.textFileSource != null -> ChatTextFileLinkCard(
-                    part.textFileSource, part.textFileName ?: part.textFileSource.substringAfterLast('/'), isAr
-                )
-                !part.text.isNullOrBlank() -> MarkdownContent(part.text, isAr, onCopy)
+        if (currentContent != null) {
+            currentContent.parts.forEach { part ->
+                when {
+                    part.imageSource != null -> GeneratedChatImageCard(
+                        part.imageSource, part.imageLabel ?: pick(isAr, "صورة", "Image"), isAr
+                    )
+                    part.textFileSource != null -> ChatTextFileLinkCard(
+                        part.textFileSource, part.textFileName ?: part.textFileSource.substringAfterLast('/'), isAr
+                    )
+                    !part.text.isNullOrBlank() -> MarkdownContent(part.text, isAr, onCopy)
+                }
             }
         }
         attachments.forEach { attachment ->
@@ -999,6 +1020,14 @@ private fun AssistantResponseContent(
             if (!duplicateImage) ChatMediaAttachmentRow(attachment, isAr)
         }
     }
+}
+
+private val thinkingWhitespacePattern = Regex("\\s+")
+
+private fun compactThinkingPreview(text: String): String {
+    val prefix = text.take(512).replace(thinkingWhitespacePattern, " ").trim()
+    return if (prefix.length > 115) prefix.take(115).trimEnd() + "…"
+    else if (text.length > 512) prefix + "…" else prefix
 }
 
 @Composable
@@ -1040,13 +1069,15 @@ private fun ChatMessageBubble(
                 Text("Bayan · AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // Supports tagged and plain-text reasoning labels during live generation.
-            val parsedText = remember(message.text) { ThinkingParser.parse(message.text) }
+            var parsedText by remember(message.id) { mutableStateOf(ParsedAssistantText()) }
+            LaunchedEffect(message.id, message.text) {
+                val source = message.text
+                parsedText = withContext(Dispatchers.Default) { ThinkingParser.parse(source) }
+            }
             val thought = parsedText.thinking
             val body = parsedText.answer
             if (!thought.isNullOrBlank()) {
-                val thinkingPreview = thought.replace(Regex("\\s+"), " ").trim().let {
-                    if (it.length > 115) it.take(115).trimEnd() + "…" else it
-                }
+                val thinkingPreview = remember(thought) { compactThinkingPreview(thought) }
                 Surface(
                     onClick = { thoughtExpanded = !thoughtExpanded },
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1130,9 +1161,39 @@ private fun ChatMessageBubble(
     }
 }
 
+private const val LARGE_CHAT_RESPONSE_RENDER_LIMIT = 24_000
+
+private data class MarkdownCodeBlock(
+    val start: Int,
+    val end: Int,
+    val language: String,
+    val code: String,
+    val highlighted: AnnotatedString
+)
+
 @Composable
 private fun MarkdownContent(markdown: String, isAr: Boolean, onCopy: (String) -> Unit) {
-    val parts = remember(markdown) { Regex("""```([\w+-]*)\s*\n([\s\S]*?)```""").findAll(markdown).toList() }
+    if (markdown.length > LARGE_CHAT_RESPONSE_RENDER_LIMIT) {
+        SelectionContainer { Text(markdown, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
+        return
+    }
+    var parsedMarkdown by remember { mutableStateOf<String?>(null) }
+    var parts by remember { mutableStateOf<List<MarkdownCodeBlock>>(emptyList()) }
+    LaunchedEffect(markdown) {
+        val blocks = withContext(Dispatchers.Default) {
+            Regex("""```([\w+-]*)\s*\n([\s\S]*?)```""").findAll(markdown).map { match ->
+                val language = match.groupValues[1].ifBlank { "code" }
+                val code = match.groupValues[2].trimEnd()
+                MarkdownCodeBlock(match.range.first, match.range.last, language, code, highlightCode(code))
+            }.toList()
+        }
+        parts = blocks
+        parsedMarkdown = markdown
+    }
+    if (parsedMarkdown != markdown) {
+        SelectionContainer { Text(markdown, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
+        return
+    }
     if (parts.isEmpty()) {
         SelectionContainer { MarkdownLines(markdown, isAr) }
         return
@@ -1141,9 +1202,9 @@ private fun MarkdownContent(markdown: String, isAr: Boolean, onCopy: (String) ->
     var cursor = 0
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEach { block ->
-            if (block.range.first > cursor) SelectionContainer { MarkdownLines(markdown.substring(cursor, block.range.first).trim(), isAr) }
-            val language = block.groupValues[1].ifBlank { "code" }
-            val code = block.groupValues[2].trimEnd()
+            if (block.start > cursor) SelectionContainer { MarkdownLines(markdown.substring(cursor, block.start).trim(), isAr) }
+            val language = block.language
+            val code = block.code
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 shape = RoundedCornerShape(16.dp),
@@ -1169,7 +1230,7 @@ private fun MarkdownContent(markdown: String, isAr: Boolean, onCopy: (String) ->
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         SelectionContainer {
                             Text(
-                                highlightCode(code),
+                                block.highlighted,
                                 modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(14.dp),
                                 fontFamily = FontFamily.Monospace,
                                 style = MaterialTheme.typography.bodySmall,
@@ -1180,7 +1241,7 @@ private fun MarkdownContent(markdown: String, isAr: Boolean, onCopy: (String) ->
                     }
                 }
             }
-            cursor = block.range.last + 1
+            cursor = block.end + 1
         }
         if (cursor < markdown.length) SelectionContainer { MarkdownLines(markdown.substring(cursor).trim(), isAr) }
     }
@@ -1207,7 +1268,7 @@ private fun MarkdownContent(markdown: String, isAr: Boolean, onCopy: (String) ->
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         SelectionContainer {
                             Text(
-                                highlightCode(code),
+                                code,
                                 modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(14.dp),
                                 fontFamily = FontFamily.Monospace,
                                 style = MaterialTheme.typography.bodySmall,

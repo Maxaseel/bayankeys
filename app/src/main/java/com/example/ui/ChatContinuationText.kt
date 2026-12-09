@@ -14,14 +14,18 @@ internal fun buildChatContinuationPrompt(context: String, previousAnswer: String
 }
 
 private const val MAX_CONTINUATION_CONTEXT_CHARS = 12_000
+private const val MAX_CONTINUATION_OVERLAP_TOKENS = 64
+private val continuationTokenPattern = Regex("\\S+")
 
 /** Appends continuation output to the same visible response, dropping a repeated suffix/prefix overlap. */
 internal fun mergeChatContinuation(original: String, continuation: String): String {
     if (original.isEmpty() || continuation.isEmpty()) return original + continuation
 
-    val originalTokens = Regex("\\S+").findAll(original).toList()
-    val continuationTokens = Regex("\\S+").findAll(continuation).toList()
-    val maxOverlap = minOf(originalTokens.size, continuationTokens.size, 64)
+    val originalSuffix = original.substring(startOfLastTokens(original, MAX_CONTINUATION_OVERLAP_TOKENS))
+    val continuationPrefix = continuation.substring(0, endOfFirstTokens(continuation, MAX_CONTINUATION_OVERLAP_TOKENS))
+    val originalTokens = continuationTokenPattern.findAll(originalSuffix).toList()
+    val continuationTokens = continuationTokenPattern.findAll(continuationPrefix).toList()
+    val maxOverlap = minOf(originalTokens.size, continuationTokens.size)
     var overlap = 0
     for (size in maxOverlap downTo 1) {
         val suffix = originalTokens.takeLast(size)
@@ -50,6 +54,42 @@ internal fun mergeChatContinuation(original: String, continuation: String): Stri
     return original + continuation.substring(remainderStart)
 }
 
+private fun startOfLastTokens(text: String, maxTokens: Int): Int {
+    var index = text.lastIndex
+    var tokenCount = 0
+    var insideToken = false
+    while (index >= 0) {
+        val character = text[index]
+        if (character.isWhitespace()) {
+            insideToken = false
+        } else if (!insideToken) {
+            tokenCount++
+            if (tokenCount > maxTokens) return index + 1
+            insideToken = true
+        }
+        index--
+    }
+    return 0
+}
+
+private fun endOfFirstTokens(text: String, maxTokens: Int): Int {
+    var index = 0
+    var tokenCount = 0
+    var insideToken = false
+    while (index < text.length) {
+        val character = text[index]
+        if (character.isWhitespace()) {
+            insideToken = false
+        } else if (!insideToken) {
+            tokenCount++
+            if (tokenCount > maxTokens) return index
+            insideToken = true
+        }
+        index++
+    }
+    return text.length
+}
+
 private fun normalizeOverlapToken(token: String): String =
     token.trim { !it.isLetterOrDigit() }.lowercase()
 
@@ -60,7 +100,7 @@ private fun findStructuralCharacterOverlap(original: String, continuation: Strin
     val maxOverlap = minOf(original.length, continuation.length, 256)
     for (size in maxOverlap downTo 3) {
         if (original.regionMatches(original.length - size, continuation, 0, size) &&
-            original.takeLast(size).any { it in "<>/{}`[]()" }
+            original.substring(original.length - size).any { it in "<>/{}`[]()" }
         ) return size
     }
     return 0
