@@ -64,10 +64,13 @@ sealed interface ConnectionTestState {
 
 sealed interface FetchedModelsState {
     data object Idle : FetchedModelsState
-    data object Loading : FetchedModelsState
-    data class Success(val models: List<String>) : FetchedModelsState
-    data class Info(val message: String) : FetchedModelsState
-    data class Error(val message: String) : FetchedModelsState
+    data class Loading(
+        val providerKey: String? = null,
+        val cachedModels: List<String> = emptyList()
+    ) : FetchedModelsState
+    data class Success(val models: List<String>, val providerKey: String? = null) : FetchedModelsState
+    data class Info(val message: String, val providerKey: String? = null) : FetchedModelsState
+    data class Error(val message: String, val providerKey: String? = null) : FetchedModelsState
 }
 
 data class ImeStatus(
@@ -169,6 +172,9 @@ class BayanViewModel(
 
     private val _chatFetchedModelsState = MutableStateFlow<FetchedModelsState>(FetchedModelsState.Idle)
     val chatFetchedModelsState: StateFlow<FetchedModelsState> = _chatFetchedModelsState.asStateFlow()
+    private val chatModelsByProvider = mutableMapOf<String, List<String>>()
+    private var chatModelFetchGeneration = 0L
+    private var chatModelFetchJob: Job? = null
     private val _chatModelPricing = MutableStateFlow<Map<String, AiModelPricing>>(emptyMap())
     val chatModelPricing: StateFlow<Map<String, AiModelPricing>> = _chatModelPricing.asStateFlow()
     private val _chatModelCapabilities = MutableStateFlow<Map<String, AiModelCapabilities>>(emptyMap())
@@ -374,6 +380,7 @@ class BayanViewModel(
     }
 
     fun selectChatAiProvider(provider: AiProviderType) {
+        invalidateChatModelFetch()
         _chatFetchedModelsState.value = FetchedModelsState.Idle
         _chatModelPricing.value = emptyMap()
         _chatModelCapabilities.value = emptyMap()
@@ -382,11 +389,17 @@ class BayanViewModel(
     }
 
     fun activateSavedChatCustomProvider(entity: CustomProviderEntity) {
+        invalidateChatModelFetch()
         val savedModels = entity.fetchedModelsList()
+        val providerKey = chatModelProviderKey(AiProviderType.CUSTOM, entity.id, entity.baseUrl)
+        if (savedModels.isNotEmpty()) chatModelsByProvider[providerKey] = savedModels
         _chatModelPricing.value = emptyMap()
         _chatModelCapabilities.value = emptyMap()
         _chatFetchedModelsState.value = if (savedModels.isNotEmpty()) {
-            FetchedModelsState.Success(savedModels)
+            FetchedModelsState.Success(
+                models = savedModels,
+                providerKey = providerKey
+            )
         } else {
             FetchedModelsState.Idle
         }
@@ -411,6 +424,7 @@ class BayanViewModel(
 
     fun saveChatAiCredentials(apiKey: String, customBaseUrl: String?) {
         val config = chatAiConfig.value
+        invalidateChatModelFetch()
         viewModelScope.launch {
             settings.updateChatAiCredentials(config.aiProvider, apiKey, config.aiModel, customBaseUrl)
         }
@@ -418,31 +432,58 @@ class BayanViewModel(
 
     fun fetchChatModels() {
         val config = chatAiConfig.value
-        val seedModels = (config.aiProvider.suggestedModels + config.aiModel).distinct()
-        _chatFetchedModelsState.value = FetchedModelsState.Loading
+        val providerKey = chatModelProviderKey(config)
+        val generation = ++chatModelFetchGeneration
+        chatModelFetchJob?.cancel()
+        val seedModels = chatModelsForProvider(config, FetchedModelsState.Idle)
+        _chatFetchedModelsState.value = FetchedModelsState.Loading(
+            providerKey = providerKey,
+            cachedModels = chatModelsByProvider[providerKey].orEmpty()
+        )
         _chatModelPricing.value = emptyMap()
         _chatModelCapabilities.value = emptyMap()
-        viewModelScope.launch {
+        chatModelFetchJob = viewModelScope.launch {
             val metadataJob = launch {
-                _chatModelPricing.value = aiService.fetchModelPricing(config.aiProvider, seedModels)
-                _chatModelCapabilities.value = aiService.fetchModelCapabilities(config.aiProvider, seedModels)
+                val pricing = aiService.fetchModelPricing(config.aiProvider, seedModels)
+                val capabilities = aiService.fetchModelCapabilities(config.aiProvider, seedModels)
+                if (isCurrentChatModelFetch(generation, providerKey)) {
+                    _chatModelPricing.value = pricing
+                    _chatModelCapabilities.value = capabilities
+                }
             }
             val result = aiService.fetchAvailableModels(config.aiProvider, config.aiApiKey, config.aiCustomBaseUrl)
+            metadataJob.join()
+            if (!isCurrentChatModelFetch(generation, providerKey)) return@launch
             result.fold(
                 onSuccess = { models ->
-                    metadataJob.join()
-                    _chatFetchedModelsState.value = FetchedModelsState.Success(models)
-                    val allModels = (seedModels + models).distinct()
-                    _chatModelPricing.value = aiService.fetchModelPricing(config.aiProvider, allModels)
-                    _chatModelCapabilities.value = aiService.fetchModelCapabilities(config.aiProvider, allModels)
+                    chatModelsByProvider[providerKey] = models.distinct()
+                    _chatFetchedModelsState.value = FetchedModelsState.Success(models, providerKey)
+                    val allModels = (models.ifEmpty { seedModels }).distinct()
+                    val pricing = aiService.fetchModelPricing(config.aiProvider, allModels)
+                    val capabilities = aiService.fetchModelCapabilities(config.aiProvider, allModels)
+                    if (isCurrentChatModelFetch(generation, providerKey)) {
+                        _chatModelPricing.value = pricing
+                        _chatModelCapabilities.value = capabilities
+                    }
                 },
                 onFailure = { error ->
-                    metadataJob.join()
-                    _chatFetchedModelsState.value = FetchedModelsState.Error(error.message ?: "Failed to fetch models")
+                    _chatFetchedModelsState.value = FetchedModelsState.Error(
+                        error.message ?: "Failed to fetch models",
+                        providerKey
+                    )
                 }
             )
         }
     }
+
+    private fun invalidateChatModelFetch() {
+        chatModelFetchGeneration += 1
+        chatModelFetchJob?.cancel()
+        chatModelFetchJob = null
+    }
+
+    private fun isCurrentChatModelFetch(generation: Long, providerKey: String): Boolean =
+        generation == chatModelFetchGeneration && chatModelProviderKey(chatAiConfig.value) == providerKey
 
     fun clearChat() {
         if (!_chatBusy.value) {
@@ -705,7 +746,7 @@ class BayanViewModel(
                 return
             }
         }
-        _fetchedModelsState.value = FetchedModelsState.Loading
+        _fetchedModelsState.value = FetchedModelsState.Loading()
         viewModelScope.launch {
             val result = aiService.fetchAvailableModels(provider, apiKey, customBaseUrl)
             _fetchedModelsState.value = result.fold(

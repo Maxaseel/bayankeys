@@ -144,6 +144,9 @@ import com.example.ui.ThinkingParser
 import com.example.ui.ChatMessage
 import com.example.ui.ChatSession
 import com.example.ui.FetchedModelsState
+import com.example.ui.chatModelProviderKey
+import com.example.ui.chatModelsForProvider
+import com.example.ui.chatModelsStateForProvider
 import com.example.data.local.CustomProviderEntity
 import com.example.data.model.AiModelCapabilities
 import com.example.data.model.AiModelPricing
@@ -599,13 +602,13 @@ private fun ChatModelPickerDialog(
     onFetchModels: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    LaunchedEffect(config.aiProvider) { onFetchModels() }
-    var query by remember(config.aiProvider) { mutableStateOf("") }
-    var apiKey by remember(config.aiProvider) { mutableStateOf(config.aiApiKey) }
-    var customBaseUrl by remember(config.aiProvider) { mutableStateOf(config.aiCustomBaseUrl) }
-    val fetchedModels = (modelsState as? FetchedModelsState.Success)?.models.orEmpty()
-    val models = (config.aiProvider.suggestedModels + fetchedModels + config.aiModel)
-        .distinct()
+    val providerKey = chatModelProviderKey(config)
+    LaunchedEffect(providerKey) { onFetchModels() }
+    var query by remember(providerKey) { mutableStateOf("") }
+    var apiKey by remember(providerKey) { mutableStateOf(config.aiApiKey) }
+    var customBaseUrl by remember(providerKey) { mutableStateOf(config.aiCustomBaseUrl) }
+    val providerModelsState = chatModelsStateForProvider(config, modelsState)
+    val models = chatModelsForProvider(config, providerModelsState)
         .filter { it.contains(query.trim(), ignoreCase = true) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -729,11 +732,11 @@ private fun ChatModelPickerDialog(
                     Text(pick(isAr, "حفظ بيانات المزود", "Save provider settings"))
                 }
                 Spacer(androidx.compose.ui.Modifier.weight(1f))
-                Button(onClick = onFetchModels, enabled = modelsState !is FetchedModelsState.Loading) {
-                    Text(if (modelsState is FetchedModelsState.Loading) pick(isAr, "جارٍ الجلب…", "Loading…") else pick(isAr, "جلب النماذج", "Fetch models"))
+                Button(onClick = onFetchModels, enabled = providerModelsState !is FetchedModelsState.Loading) {
+                    Text(if (providerModelsState is FetchedModelsState.Loading) pick(isAr, "جارٍ الجلب…", "Loading…") else pick(isAr, "جلب النماذج", "Fetch models"))
                 }
             }
-            when (val state = modelsState) {
+            when (val state = providerModelsState) {
                 is FetchedModelsState.Error -> Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 is FetchedModelsState.Info -> Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 else -> Unit
