@@ -198,7 +198,7 @@ fun TranscriptionScreen(
                                     }
                                 }.getOrNull()
                                 TranscriptionInputFile(uri, name, size, duration)
-                            }
+                            }.getOrNull()
                         }
                     }
                     files.forEach { file ->
