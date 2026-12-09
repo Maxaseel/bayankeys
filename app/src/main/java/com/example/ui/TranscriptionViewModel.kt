@@ -38,7 +38,8 @@ data class TranscriptionUiState(
     val punctuateEnabled: Boolean = true,
     val paragraphsEnabled: Boolean = true,
     val errorMessage: String? = null,
-    val currentSrt: String? = null
+    val currentSrt: String? = null,
+    val completedTranscriptId: Long? = null
 )
 
 class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
@@ -132,7 +133,12 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
             return
         }
         viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(isTranscribing = true, uploadProgress = 0f, errorMessage = null)
+            mutableState.value = mutableState.value.copy(
+                isTranscribing = true,
+                uploadProgress = 0f,
+                errorMessage = null,
+                completedTranscriptId = null
+            )
             try {
                 val key = withContext(Dispatchers.IO) { keyStore.read() }
                     ?: throw IllegalStateException("Save a Deepgram API key first.")
@@ -155,7 +161,11 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
                 )
                 val id = withContext(Dispatchers.IO) { dao.upsertTranscription(record) }
                 val saved = record.copy(id = id)
-                mutableState.value = mutableState.value.copy(currentTranscript = saved, currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript, before.selectedDurationMs))
+                mutableState.value = mutableState.value.copy(
+                    currentTranscript = saved,
+                    currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript, before.selectedDurationMs),
+                    completedTranscriptId = id
+                )
             } catch (e: Exception) {
                 val savedKey = runCatching { keyStore.read() }.getOrNull()?.takeIf { it.isNotBlank() }
                 val safeMessage = e.message?.let { message -> savedKey?.let { message.replace(it, "[redacted]") } ?: message }
@@ -255,6 +265,10 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
 
     fun clearMessage() {
         mutableState.value = mutableState.value.copy(errorMessage = null, apiKeyTestMessage = null)
+    }
+
+    fun acknowledgeCompletionNotice() {
+        mutableState.value = mutableState.value.copy(completedTranscriptId = null)
     }
 
     private fun refreshSrt() {

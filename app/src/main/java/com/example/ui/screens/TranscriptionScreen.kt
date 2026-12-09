@@ -104,6 +104,7 @@ fun TranscriptionScreen(
     onChatWithTranscript: (String, String) -> Unit,
     onProofreadTranscript: (Long, String, ChatAttachment) -> Unit,
     onClearMessage: () -> Unit,
+    onCompletionNoticeConsumed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -123,6 +124,16 @@ fun TranscriptionScreen(
     var showSrtOptions by remember(current?.id) { mutableStateOf(false) }
     var openedHistoryId by remember { mutableStateOf<Long?>(null) }
     val showingHistoryResult = openedHistoryId != null && current?.id == openedHistoryId
+    LaunchedEffect(state.completedTranscriptId) {
+        val completedId = state.completedTranscriptId ?: return@LaunchedEffect
+        openedHistoryId = completedId
+        Toast.makeText(
+            context,
+            pick(isAr, "اكتمل التفريغ وحُفظ في السجل", "Transcription complete and saved to history"),
+            Toast.LENGTH_SHORT
+        ).show()
+        onCompletionNoticeConsumed()
+    }
     val matches = remember(transcript, searchQuery) {
         if (searchQuery.isBlank()) emptyList() else Regex(Regex.escape(searchQuery), RegexOption.IGNORE_CASE).findAll(transcript).toList()
     }

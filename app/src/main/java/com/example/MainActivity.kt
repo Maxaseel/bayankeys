@@ -374,7 +374,7 @@ private fun BayanAppShell(
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                TopAppBar(
+                if (currentRoute != Routes.CHAT) TopAppBar(
                     navigationIcon = if (currentRoute !in setOf(Routes.HOME, Routes.CHAT, Routes.TRANSCRIPTION, Routes.EXTENSIONS)) {
                         {
                             IconButton(onClick = { navController.popBackStack() }) {
@@ -456,7 +456,7 @@ private fun BayanAppShell(
                 )
             },
             bottomBar = {
-                if (!useNavRail && !isKeyboardOpen) {
+                if (!useNavRail && !isKeyboardOpen && currentRoute != Routes.CHAT) {
                     NavigationBar {
                         destinations.forEach { dest ->
                             NavigationBarItem(
@@ -484,7 +484,7 @@ private fun BayanAppShell(
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
             ) {
-                if (useNavRail) {
+                if (useNavRail && currentRoute != Routes.CHAT) {
                     NavigationRail {
                         destinations.forEach { dest ->
                             NavigationRailItem(
@@ -712,6 +712,7 @@ private fun BayanAppShell(
                                 navigateTo(Routes.CHAT)
                             },
                             onClearMessage = transcriptionViewModel::clearMessage,
+                            onCompletionNoticeConsumed = transcriptionViewModel::acknowledgeCompletionNotice,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
