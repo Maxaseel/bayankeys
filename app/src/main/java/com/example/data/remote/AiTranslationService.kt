@@ -312,7 +312,7 @@ class AiTranslationService(private val appContext: Context? = null) {
                             json.optJSONObject("error")?.let { throw IOException(it.optString("message", "Streaming API error")) }
                             val choice = json.optJSONArray("choices")?.optJSONObject(0)
                             val delta = choice?.optJSONObject("delta")
-                            val text = normalizeApiMessageContent(delta?.opt("content"))
+                            val text = normalizeApiMessageContent(delta)
                             val reasoning = normalizeApiMessageContent(delta?.opt("reasoning_content"))
                                 .ifBlank { normalizeApiMessageContent(delta?.opt("reasoning")) }
                             if (reasoning.isNotEmpty()) {
@@ -718,7 +718,7 @@ class AiTranslationService(private val appContext: Context? = null) {
                 val wrapped = JSONObject().put("data", json)
                 val responsePayload = wrapped.optJSONObject("data") ?: json
                 val choices = responsePayload.optJSONArray("choices")
-                val text = normalizeApiMessageContent(choices?.optJSONObject(0)?.optJSONObject("message")?.opt("content")).trim()
+                val text = normalizeApiMessageContent(choices?.optJSONObject(0)?.optJSONObject("message")).trim()
                     .ifBlank { normalizeApiMessageContent(responsePayload.opt("content")).trim() }
                 if (text.isBlank()) return Result.failure(IllegalStateException("exam1 أعاد نصاً فارغاً"))
                 Result.success(if (stream) toSse(text) else text)
@@ -811,6 +811,7 @@ class AiTranslationService(private val appContext: Context? = null) {
                 val json = JSONObject(raw)
                 val text = normalizeApiMessageContent(json.opt("response")).trim()
                     .ifBlank { normalizeApiMessageContent(json.opt("text")).trim() }
+                    .ifBlank { normalizeApiMessageContent(json).trim() }
                 if (text.isBlank()) return Result.failure(IllegalStateException("grokcloud أعاد نصاً فارغاً"))
                 val chatCompletion = JSONObject().put("choices", JSONArray().put(
                     JSONObject().put("message", JSONObject().put("role", "assistant").put("content", text))
@@ -920,8 +921,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             val json = JSONObject(raw)
             val text = normalizeApiMessageContent(json.optJSONArray("choices")
                 ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.opt("content"))
+                ?.optJSONObject("message"))
                 .trim()
             return if (!text.isNullOrBlank()) Result.success(cleanModelOutput(text))
             else Result.failure(IllegalStateException("Empty response from provider"))

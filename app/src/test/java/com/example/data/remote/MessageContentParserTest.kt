@@ -3,6 +3,7 @@ package com.example.data.remote
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,5 +37,26 @@ class MessageContentParserTest {
         val content = "A normal model response with punctuation: [not structured]"
 
         assertEquals(content, normalizeApiMessageContent(content))
+    }
+
+    @Test
+    fun `preserves custom image URL fields in structured API content`() {
+        val source = "https://cdn.example/image.png"
+        val responseContent = JSONObject().put("image", JSONObject().put("url", source))
+        val normalized = normalizeApiMessageContent(responseContent)
+        val images = com.example.ui.splitChatResponseMedia(normalized).filter { it.imageSource != null }
+
+        assertEquals(1, images.size)
+        assertEquals(source, images.single().imageSource)
+    }
+
+    @Test
+    fun `normalizes stringified custom image fields`() {
+        val source = "https://cdn.example/created.webp"
+        val raw = """{"image_url":{"url":"$source"}}"""
+        val normalized = normalizeApiMessageContent(raw)
+
+        assertTrue(normalized.contains(source))
+        assertEquals(source, com.example.ui.splitChatResponseMedia(normalized).single { it.imageSource != null }.imageSource)
     }
 }

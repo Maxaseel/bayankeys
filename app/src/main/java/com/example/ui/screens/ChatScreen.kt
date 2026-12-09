@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
@@ -34,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -124,7 +124,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -145,6 +144,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.ui.AppStrings.pick
 import com.example.ui.components.ProviderBrandIcon
 import com.example.ui.ChatAttachment
+import com.example.data.remote.normalizeApiMessageContent
+import com.example.ui.normalizeChatMediaSource
+import com.example.ui.splitChatResponseMedia
+import com.example.ui.isTextFileLink
 import com.example.ui.ThinkingParser
 import com.example.ui.ChatMessage
 import com.example.ui.ChatSession
@@ -164,7 +167,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -234,6 +236,13 @@ fun ChatScreen(
         }
     }
     fun enqueueAttachments(uris: List<Uri>) {
+        uris.forEach { uri ->
+            if (uri.scheme == "content") {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+        }
         scope.launch {
             val added = withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
@@ -250,7 +259,8 @@ fun ChatScreen(
                         } ?: 0L
                         val extension = name.substringAfterLast('.', "").lowercase(Locale.US)
                         val isPdf = mime.equals("application/pdf", ignoreCase = true) || extension == "pdf"
-                        val isText = mime.startsWith("text/") || extension in setOf("txt", "md", "csv", "json", "xml", "kt", "java")
+                        val isText = mime.startsWith("text/", ignoreCase = true) ||
+                            isTextFileLink(name) || isTextFileLink(uri.toString())
                         val extracted = when {
                             isPdf -> ChatAttachmentTextExtractor.extractPdf(context, uri, size)
                             isText -> resolver.openInputStream(uri)?.use(ChatAttachmentTextExtractor::readUtf8)
@@ -962,165 +972,32 @@ private fun HistorySessionItem(
 }
 
 @Composable
-private fun AssistantResponseContent(markdown: String, isAr: Boolean, onCopy: (String) -> Unit) {
-    val parts = remember(markdown) { splitAssistantImageLinks(markdown) }
+private fun AssistantResponseContent(
+    markdown: String,
+    isAr: Boolean,
+    onCopy: (String) -> Unit,
+    attachments: List<ChatAttachment>
+) {
+    val normalizedResponse = remember(markdown) { normalizeApiMessageContent(markdown) }
+    val parts = remember(normalizedResponse) { splitChatResponseMedia(normalizedResponse) }
+    val renderedImages = remember(parts) { parts.mapNotNull { it.imageSource }.map(::normalizeChatMediaSource).toSet() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEach { part ->
-            if (part.imageUrl != null) {
-                GeneratedImageCard(part.imageUrl, isAr)
-            } else if (!part.text.isNullOrBlank()) {
-                MarkdownContent(part.text, isAr, onCopy)
+            when {
+                part.imageSource != null -> GeneratedChatImageCard(
+                    part.imageSource, part.imageLabel ?: pick(isAr, "صورة", "Image"), isAr
+                )
+                part.textFileSource != null -> ChatTextFileLinkCard(
+                    part.textFileSource, part.textFileName ?: part.textFileSource.substringAfterLast('/'), isAr
+                )
+                !part.text.isNullOrBlank() -> MarkdownContent(part.text, isAr, onCopy)
             }
         }
-    }
-}
-
-private data class AssistantResponsePart(val text: String? = null, val imageUrl: String? = null)
-
-private fun splitAssistantImageLinks(text: String): List<AssistantResponsePart> {
-    val pattern = Regex("""(?m)^[\t ]*(?:!\[([^\]\r\n]*)\]\((https?://[^)\s]+)\)|(https?://[^\s<>"']+))[\t \r]*$""")
-    val matches = pattern.findAll(text).toList()
-    if (matches.isEmpty()) return listOf(AssistantResponsePart(text = text))
-    val parts = mutableListOf<AssistantResponsePart>()
-    var cursor = 0
-    matches.forEach { match ->
-        if (match.range.first > cursor) {
-            parts += AssistantResponsePart(text = text.substring(cursor, match.range.first))
+        attachments.forEach { attachment ->
+            val duplicateImage = attachment.isImage &&
+                normalizeChatMediaSource(attachment.uri.toString()) in renderedImages
+            if (!duplicateImage) ChatMediaAttachmentRow(attachment, isAr)
         }
-        val url = match.groups[2]?.value ?: match.groups[3]?.value
-        if (url != null) parts += AssistantResponsePart(imageUrl = url)
-        cursor = match.range.last + 1
-    }
-    if (cursor < text.length) parts += AssistantResponsePart(text = text.substring(cursor))
-    return parts
-}
-
-private data class PreparedGeneratedImage(val file: File, val displayName: String)
-
-@Composable
-private fun GeneratedImageCard(url: String, isAr: Boolean) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var imageState by remember(url) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
-    var saveInProgress by remember(url) { mutableStateOf(false) }
-    var preparedImage by remember(url) { mutableStateOf<PreparedGeneratedImage?>(null) }
-    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destination ->
-        val pending = preparedImage
-        preparedImage = null
-        if (destination != null && pending != null) {
-            scope.launch {
-                val saved = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openOutputStream(destination)?.use { output ->
-                            pending.file.inputStream().use { input -> input.copyTo(output) }
-                        } ?: error("Unable to open image destination")
-                    }.isSuccess
-                }
-                pending.file.delete()
-                saveInProgress = false
-                Toast.makeText(
-                    context,
-                    pick(isAr, if (saved) "تم حفظ الصورة" else "تعذر حفظ الصورة", if (saved) "Image saved" else "Could not save image"),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        } else {
-            pending?.file?.delete()
-            saveInProgress = false
-        }
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-        modifier = androidx.compose.ui.Modifier.fillMaxWidth().widthIn(max = 520.dp)
-    ) {
-        Column(modifier = androidx.compose.ui.Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AsyncImage(
-                model = url,
-                contentDescription = pick(isAr, "صورة مولدة", "Generated image"),
-                contentScale = ContentScale.Fit,
-                onState = { imageState = it },
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(max = 460.dp).clip(RoundedCornerShape(12.dp))
-            )
-            when (imageState) {
-                is AsyncImagePainter.State.Loading, AsyncImagePainter.State.Empty -> LinearProgressIndicator(modifier = androidx.compose.ui.Modifier.fillMaxWidth())
-                is AsyncImagePainter.State.Error -> Text(url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                is AsyncImagePainter.State.Success -> OutlinedButton(
-                    onClick = {
-                        if (!saveInProgress) {
-                            saveInProgress = true
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    runCatching { downloadGeneratedImage(context.cacheDir, url) }
-                                }
-                                result.onSuccess { image ->
-                                    preparedImage = image
-                                    saveLauncher.launch(image.displayName)
-                                }.onFailure {
-                                    saveInProgress = false
-                                    Toast.makeText(context, pick(isAr, "تعذر تنزيل الصورة", "Could not download image"), Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                    },
-                    enabled = !saveInProgress,
-                    modifier = androidx.compose.ui.Modifier.align(Alignment.End)
-                ) {
-                    if (saveInProgress) LinearProgressIndicator(modifier = androidx.compose.ui.Modifier.width(24.dp))
-                    else Icon(Icons.Rounded.Download, contentDescription = null)
-                    Spacer(androidx.compose.ui.Modifier.width(7.dp))
-                    Text(if (saveInProgress) pick(isAr, "جارٍ الحفظ…", "Saving…") else pick(isAr, "حفظ الصورة", "Save image"))
-                }
-            }
-        }
-    }
-}
-
-private fun downloadGeneratedImage(cacheDir: File, imageUrl: String): PreparedGeneratedImage {
-    val parsed = Uri.parse(imageUrl)
-    require(parsed.scheme == "https" || parsed.scheme == "http") { "Unsupported image URL" }
-    val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 20_000
-        readTimeout = 60_000
-        instanceFollowRedirects = true
-    }
-    try {
-        require(connection.responseCode in 200..299) { "Image request failed" }
-        val mimeType = connection.contentType?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") }
-            ?: error("The URL did not return an image")
-        val extension = when (mimeType.lowercase(Locale.ROOT)) {
-            "image/jpeg", "image/jpg" -> ".jpg"
-            "image/png" -> ".png"
-            "image/webp" -> ".webp"
-            "image/gif" -> ".gif"
-            "image/avif" -> ".avif"
-            else -> ".img"
-        }
-        val outputFile = File.createTempFile("bayan_generated_", extension, cacheDir)
-        try {
-            connection.inputStream.use { input ->
-                outputFile.outputStream().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var totalBytes = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        totalBytes += count
-                        require(totalBytes <= 30L * 1024 * 1024) { "Image is too large" }
-                        output.write(buffer, 0, count)
-                    }
-                }
-            }
-            require(outputFile.length() > 0) { "Image is empty" }
-        } catch (error: Exception) {
-            outputFile.delete()
-            throw error
-        }
-        return PreparedGeneratedImage(outputFile, "Bayan_Image_${System.currentTimeMillis()}$extension")
-    } finally {
-        connection.disconnect()
     }
 }
 
@@ -1143,7 +1020,7 @@ private fun ChatMessageBubble(
             Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)) {
                 Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 15.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     if (message.text.isNotBlank()) SelectionContainer { Text(message.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer) }
-                    message.attachments.forEach { AttachmentRow(it, isAr) }
+                    message.attachments.forEach { ChatMediaAttachmentRow(it, isAr) }
                 }
             }
         }
@@ -1221,8 +1098,7 @@ private fun ChatMessageBubble(
                     }
                 }
             }
-            AssistantResponseContent(body, isAr, copyText)
-            message.attachments.forEach { AttachmentRow(it, isAr) }
+            AssistantResponseContent(body, isAr, copyText, message.attachments)
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { copyText(body.trim()) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) {
                     Icon(
@@ -1446,21 +1322,6 @@ private fun AttachmentChip(attachment: ChatAttachment, isAr: Boolean, onRemove: 
             attachmentExtractionNotice(attachment, isAr)?.let { notice ->
                 Text(notice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
-        }
-    }
-}
-
-@Composable
-private fun AttachmentRow(attachment: ChatAttachment, isAr: Boolean) {
-    val context = LocalContext.current
-    val bitmap = remember(attachment.uri) {
-        if (!attachment.isImage) null else runCatching { BitmapFactory.decodeStream(context.contentResolver.openInputStream(attachment.uri))?.asImageBitmap() }.getOrNull()
-    }
-    if (bitmap != null) Image(bitmap, contentDescription = attachment.name, modifier = androidx.compose.ui.Modifier.size(130.dp), contentScale = ContentScale.Crop)
-    else Column {
-        Text("${attachment.name} · ${formatBytes(attachment.sizeBytes)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        attachmentExtractionNotice(attachment, isAr)?.let { notice ->
-            Text(notice, fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
         }
     }
 }

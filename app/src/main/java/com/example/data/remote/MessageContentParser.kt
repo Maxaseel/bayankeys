@@ -14,7 +14,8 @@ internal fun normalizeApiMessageContent(content: Any?): String = when (content) 
 private fun parseStructuredString(raw: String): String? {
     val candidate = raw.trim()
     if (!(candidate.startsWith("[") || candidate.startsWith("{"))) return null
-    if (!Regex("['\"](?:text|thinking|reasoning|reasoning_content)['\"]\\s*:").containsMatchIn(candidate)) return null
+    if (!Regex("['\"](?:text|thinking|reasoning|reasoning_content|image_url|imageUrl|image|image_data|imageData|image_base64|imageBase64|inlineData|inline_data|source)['\"]\\s*:")
+            .containsMatchIn(candidate)) return null
 
     val parsed = parseJsonValue(candidate) ?: pythonLikeToJson(candidate)?.let(::parseJsonValue) ?: return null
     return extractStructuredText(parsed)
@@ -34,18 +35,62 @@ private fun extractStructuredText(value: Any?): String? = when (value) {
         val direct = contentKeys
             .filter { value.has(it) && !value.isNull(it) }
             .mapNotNull { key -> extractStructuredText(value.opt(key)) }
-        if (direct.isNotEmpty()) {
-            direct.joinToString(separator = "")
-        } else {
-            listOf("content", "parts", "blocks", "items")
+        val nested = if (direct.isEmpty()) {
+            listOf("content", "parts", "blocks", "items", "images")
                 .asSequence()
                 .filter { value.has(it) && !value.isNull(it) }
                 .mapNotNull { key -> extractStructuredText(value.opt(key)) }
                 .firstOrNull()
-        }
+        } else null
+        val media = extractImagePayload(value)
+        listOfNotNull(direct.takeIf { it.isNotEmpty() }?.joinToString(separator = ""), nested, media)
+            .joinToString(separator = "")
+            .takeIf { it.isNotEmpty() }
     }
     is String -> value
     else -> null
+}
+
+private fun extractImagePayload(value: JSONObject): String? {
+    val standardKeys = listOf("image_url", "imageUrl", "image", "image_data", "imageData", "image_base64", "imageBase64", "inlineData", "inline_data")
+    val keys = standardKeys + if (value.optString("type").equals("image", true)) listOf("source") else emptyList()
+    for (key in keys) {
+        if (!value.has(key) || value.isNull(key)) continue
+        val raw = value.opt(key)
+        val source = when (raw) {
+            is String -> raw
+            is JSONObject -> {
+                val nested = listOf("url", "image_url", "data_uri", "data", "base64")
+                    .firstNotNullOfOrNull { name -> raw.optString(name).takeIf(String::isNotBlank) }
+                    ?: continue
+                val mime = raw.optString("mime_type").takeIf(String::isNotBlank)
+                    ?: raw.optString("media_type").takeIf(String::isNotBlank)
+                    ?: raw.optString("mimeType").takeIf(String::isNotBlank)
+                if (nested.startsWith("data:image/", true) || nested.startsWith("http://", true) || nested.startsWith("https://", true)) nested
+                else if (mime?.startsWith("image/", true) == true) "data:$mime;base64,$nested"
+                else nested
+            }
+            else -> continue
+        }.trim()
+        val normalized = when {
+            source.startsWith("http://", true) || source.startsWith("https://", true) || source.startsWith("data:image/", true) -> source
+            else -> base64ImageDataUri(source) ?: continue
+        }
+        return "\n![Generated image]($normalized)\n"
+    }
+    return null
+}
+
+private fun base64ImageDataUri(value: String): String? {
+    val normalized = value.filterNot(Char::isWhitespace)
+    val mime = when {
+        normalized.startsWith("iVBORw0KGgo") -> "image/png"
+        normalized.startsWith("/9j/") -> "image/jpeg"
+        normalized.startsWith("R0lGOD") -> "image/gif"
+        normalized.startsWith("UklGR") -> "image/webp"
+        else -> return null
+    }
+    return "data:$mime;base64,$normalized"
 }
 
 /** Converts Python-style single-quoted dict/list strings into JSON for the platform parser. */
