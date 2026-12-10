@@ -176,6 +176,8 @@ import com.example.data.local.ClipboardEntity
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
 import com.example.data.model.GradualPasteConfig
+import com.example.data.model.AiPromptTemplate
+import com.example.data.model.AiPromptTemplates
 import com.example.data.model.KeyButtonShape
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardSizeConfig
@@ -4283,6 +4285,10 @@ private fun KeyboardBotsPanel(
     onManageBots: () -> Unit,
     onClose: () -> Unit
 ) {
+    val context = LocalContext.current
+    val promptTemplates = remember(context) { AiPromptTemplates.load(context) }
+    var selectedPromptTemplate by remember { mutableStateOf<AiPromptTemplate?>(null) }
+    var showPromptTemplates by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -4318,6 +4324,25 @@ private fun KeyboardBotsPanel(
                 fontFamily = LocalBayanFontFamily.current,
                 modifier = Modifier.weight(1f)
             )
+            if (promptTemplates.isNotEmpty()) {
+                Surface(
+                    onClick = {
+                        showPromptTemplates = !showPromptTemplates
+                        selectedPromptTemplate = null
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (showPromptTemplates) Color(0xFF4F8FF7) else palette.specialKey,
+                    contentColor = if (showPromptTemplates) Color.White else palette.text
+                ) {
+                    Text(
+                        text = "قوالب",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = LocalBayanFontFamily.current,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
             Surface(
                 onClick = onCreateBot,
                 shape = RoundedCornerShape(8.dp),
@@ -4371,7 +4396,36 @@ private fun KeyboardBotsPanel(
             }
         }
 
-        LazyVerticalGrid(
+        if (showPromptTemplates && selectedPromptTemplate != null) {
+            PromptTemplateEditor(
+                template = selectedPromptTemplate!!,
+                palette = palette,
+                height = height - 48.dp,
+                isAiBusy = isAiBusy,
+                onBack = { selectedPromptTemplate = null },
+                onRun = { template, values ->
+                    val prompt = template.promptFor(values)
+                    val accent = runCatching {
+                        android.graphics.Color.parseColor(template.backgroundColor).toLong()
+                    }.getOrDefault(0xFF4F8FF7L)
+                    onRunCustomBot(
+                        CustomBotItem(
+                            id = -template.id.toLong(),
+                            name = template.name,
+                            prompt = prompt,
+                            accentArgb = accent
+                        )
+                    )
+                }
+            )
+        } else if (showPromptTemplates) {
+            PromptTemplateCatalog(
+                templates = promptTemplates,
+                palette = palette,
+                height = height - 48.dp,
+                onSelect = { selectedPromptTemplate = it }
+            )
+        } else LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier
                 .weight(1f)
@@ -4547,6 +4601,157 @@ private fun KeyboardBotsPanel(
         }
     }
 }
+
+@Composable
+private fun PromptTemplateCatalog(
+    templates: List<AiPromptTemplate>,
+    palette: ResolvedKeyboardPalette,
+    height: Dp,
+    onSelect: (AiPromptTemplate) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(templates, query) {
+        val needle = query.trim()
+        if (needle.isBlank()) templates
+        else templates.filter { it.name.contains(needle, true) || it.category.contains(needle, true) || it.description.contains(needle, true) }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().height(height),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        BasicTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = palette.text, fontSize = 12.sp, fontFamily = LocalBayanFontFamily.current),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.key, RoundedCornerShape(9.dp))
+                .border(1.dp, palette.text.copy(alpha = 0.15f), RoundedCornerShape(9.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            decorationBox = { inner ->
+                if (query.isBlank()) Text("ابحث في قوالب الكتابة…", color = palette.text.copy(alpha = 0.45f), fontSize = 11.sp)
+                inner()
+            }
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(bottom = 4.dp)
+        ) {
+            items(filtered, key = { "prompt_template_${it.id}" }) { template ->
+                Surface(
+                    onClick = { onSelect(template) },
+                    shape = RoundedCornerShape(11.dp),
+                    color = palette.key,
+                    modifier = Modifier.fillMaxWidth().border(1.dp, palette.text.copy(alpha = 0.12f), RoundedCornerShape(11.dp))
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(template.name, color = palette.text, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(template.category, color = palette.accent, fontSize = 9.sp)
+                        }
+                        if (template.description.isNotBlank()) {
+                            Text(template.description, color = palette.text.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromptTemplateEditor(
+    template: AiPromptTemplate,
+    palette: ResolvedKeyboardPalette,
+    height: Dp,
+    isAiBusy: Boolean,
+    onBack: () -> Unit,
+    onRun: (AiPromptTemplate, Map<String, String>) -> Unit
+) {
+    val fields = remember(template) {
+        Regex("\\{([^{}]+)}").findAll(template.askQuestion)
+            .map { it.groupValues[1] }
+            .distinct()
+            .toList()
+    }
+    var values by remember(template) {
+        mutableStateOf(fields.associateWith { "" })
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                onClick = onBack,
+                shape = RoundedCornerShape(8.dp),
+                color = palette.specialKey
+            ) {
+                Text("رجوع", color = palette.text, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(template.name, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(template.description, color = palette.text.copy(alpha = 0.65f), fontSize = 9.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (template.example.isNotBlank()) {
+            Text(template.example, color = palette.text.copy(alpha = 0.65f), fontSize = 9.sp, fontFamily = LocalBayanFontFamily.current)
+        }
+        fields.forEach { field ->
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(fieldLabel(field), color = palette.text.copy(alpha = 0.78f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                BasicTextField(
+                    value = values[field].orEmpty(),
+                    onValueChange = { value -> values = values + (field to value) },
+                    singleLine = false,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = palette.text, fontSize = 12.sp, fontFamily = LocalBayanFontFamily.current),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.key, RoundedCornerShape(9.dp))
+                        .border(1.dp, palette.text.copy(alpha = 0.15f), RoundedCornerShape(9.dp))
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    decorationBox = { inner ->
+                        if (values[field].orEmpty().isBlank()) {
+                            Text(template.hint.ifBlank { "أدخل القيمة هنا" }, color = palette.text.copy(alpha = 0.4f), fontSize = 11.sp)
+                        }
+                        inner()
+                    }
+                )
+            }
+        }
+        Surface(
+            onClick = { onRun(template, values) },
+            enabled = !isAiBusy && fields.all { values[it].orEmpty().isNotBlank() },
+            shape = RoundedCornerShape(10.dp),
+            color = palette.accent,
+            contentColor = Color.White,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("تنفيذ القالب", fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 9.dp))
+        }
+    }
+}
+
+private fun fieldLabel(field: String): String = when (field) {
+    "input" -> "النص أو الموضوع"
+    "textLength", "maxLength" -> "طول النص"
+    "tone" -> "النغمة"
+    "language" -> "اللغة"
+    "platform" -> "المنصة"
+    "technique" -> "التقنية"
+    else -> field
+}
+
 private fun ResolvedKeyboardPalette.keyColorFor(label: String): Color {
     if (keyPalette.isEmpty()) return key
     val characterCode = label.firstOrNull()?.uppercaseChar()?.code ?: 0
