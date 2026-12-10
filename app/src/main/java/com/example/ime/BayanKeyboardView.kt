@@ -1,5 +1,7 @@
 package com.example.ime
 
+import android.content.Intent
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
@@ -106,6 +108,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.SolidColor
@@ -785,6 +788,12 @@ fun BayanKeyboardView(
                             onCopy = {
                                 performHaptic()
                                 onCopyProofreadDiff()
+                            },
+                            onShare = {
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, review.correctedText)
+                                }, "مشاركة النتيجة"))
                             },
                             onUndoApplied = {
                                 performHaptic()
@@ -3762,6 +3771,7 @@ private fun KeyboardProofreadDiffPanel(
     onApply: () -> Unit,
     onApplyGradually: () -> Unit,
     onCopy: () -> Unit,
+    onShare: () -> Unit,
     onUndoApplied: () -> Unit,
     onRedoApplied: () -> Unit,
     onRegenerate: () -> Unit,
@@ -3770,7 +3780,7 @@ private fun KeyboardProofreadDiffPanel(
     onClose: () -> Unit
 ) {
     // Keep AI results readable in every keyboard theme, including light themes.
-    val resultBackground = Color(0xFF151A21)
+    val resultBackground = Color(0xFF1E1E1E)
     val resultTextColor = Color(0xFFF5F5F5)
     val correctedLine = remember(review.originalText, review.correctedText, resultTextColor) {
         buildAnnotatedString {
@@ -3804,29 +3814,39 @@ private fun KeyboardProofreadDiffPanel(
             .fillMaxWidth()
             .height(height)
             .background(resultBackground)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         val isTranslation = review.targetLanguage != null
         val targetIsRtl = review.targetLanguage == TargetTranslateLanguage.ARABIC ||
             review.targetLanguage == TargetTranslateLanguage.URDU
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(modifier = Modifier.fillMaxWidth().height(30.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val topIcons = listOf(
+                    com.example.R.drawable.ic_ks_setting to "إعدادات التصحيح",
+                    com.example.R.drawable.ic_ks_password to "كلمات المرور",
+                    com.example.R.drawable.ic_ks_voice to "الإملاء الصوتي",
+                    com.example.R.drawable.ic_ks_canned_message to "رسائل جاهزة",
+                    com.example.R.drawable.ic_ks_clipboard to "الحافظة",
+                    com.example.R.drawable.ic_ks_auto_check_grammar_filter to "تدقيق القواعد"
+                )
+                topIcons.forEach { (iconRes, label) ->
+                    CorrectionToolbarIcon(iconRes, label)
+                }
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(palette.specialKey)
-                        .clickable(onClick = onClose),
+                    modifier = Modifier.size(40.dp).clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF5CA8FF), Color(0xFF7C6AFF)))),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "إغلاق النتيجة",
-                        tint = palette.text,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(painterResource(com.example.R.drawable.ic_ks_auto_capital), "تكبير تلقائي", tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                    Icon(painterResource(com.example.R.drawable.ic_close), "إغلاق النتيجة", tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
         }
@@ -3935,8 +3955,9 @@ private fun KeyboardProofreadDiffPanel(
                     )
                     ResultIconButton(Icons.AutoMirrored.Rounded.Redo, "إعادة", palette, enabled = review.canRedo, onClick = onRedoApplied)
                     ResultIconButton(Icons.AutoMirrored.Rounded.Undo, "تراجع", palette, enabled = review.isApplied, onClick = onUndoApplied)
-                    ResultIconButton(Icons.Rounded.ContentCopy, "نسخ", palette, onClick = onCopy)
-                    ResultIconButton(Icons.Rounded.Refresh, "تحديث", palette, enabled = !isBusy, onClick = onRegenerate)
+                    ResultIconButton(iconRes = com.example.R.drawable.ic_output_copy, description = "نسخ", onClick = onCopy)
+                    ResultIconButton(iconRes = com.example.R.drawable.ic_output_refresh, description = "تحديث", enabled = !isBusy, onClick = onRegenerate)
+                    ResultIconButton(iconRes = com.example.R.drawable.ic_output_share, description = "مشاركة", onClick = onShare)
                 }
             }
         }
@@ -3961,23 +3982,49 @@ private fun ResultReportButton(palette: ResolvedKeyboardPalette) {
 }
 
 @Composable
+private fun CorrectionToolbarIcon(iconRes: Int, description: String) {
+    Box(
+        modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF659BF5)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(painterResource(iconRes), description, tint = Color.White, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun ResultIconButton(
+    iconRes: Int,
+    description: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Surface(onClick = onClick, enabled = enabled, shape = CircleShape,
+        color = Color(0xFF659BF5).copy(alpha = if (enabled) 1f else 0.45f),
+        contentColor = Color.White, modifier = Modifier.size(40.dp).testTag("result_${description}")) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(painterResource(iconRes), contentDescription = description, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+@Composable
 private fun ResultIconButton(
     icon: ImageVector,
     description: String,
     palette: ResolvedKeyboardPalette,
-    containerColor: Color = palette.accent,
+    containerColor: Color = Color(0xFF659BF5),
     contentColor: Color = Color.White,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(onClick = onClick, enabled = enabled, shape = CircleShape,
         color = containerColor.copy(alpha = if (enabled) 1f else 0.45f),
-        contentColor = contentColor, modifier = Modifier.size(38.dp).testTag("result_${description}")) {
+        contentColor = Color.White, modifier = Modifier.size(40.dp).testTag("result_${description}")) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, modifier = Modifier.size(21.dp))
+            Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(22.dp))
         }
     }
 }
+
 @Composable
 private fun OneHandedSideStrip(
     currentMode: OneHandedMode,

@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
@@ -325,7 +326,7 @@ fun ThemeStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(painterResource(com.example.R.drawable.ic_settings), contentDescription = null, tint = Color.Unspecified)
                                 Text(
                                     text = pick(isAr, "الوضع والثيمات الجاهزة", "Theme Mode & Presets"),
                                     style = MaterialTheme.typography.titleMedium
@@ -405,7 +406,7 @@ fun ThemeStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.ColorLens, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                                Icon(painterResource(com.example.R.drawable.ic_setting_darkmode), contentDescription = null, tint = Color.Unspecified)
                                 Text(
                                     text = pick(isAr, "تخصيص ألوان الواجهة بالكامل", "Full Custom Color Studio"),
                                     style = MaterialTheme.typography.titleMedium
@@ -558,7 +559,7 @@ fun ThemeStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.AspectRatio, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
+                                Icon(painterResource(com.example.R.drawable.ic_setting_keyboard_setting), contentDescription = null, tint = Color.Unspecified)
                                 Text(
                                     text = pick(isAr, "حجم اللوحة والتخصيص", "Keyboard Size & Ergonomics"),
                                     style = MaterialTheme.typography.titleMedium
@@ -673,7 +674,7 @@ fun ThemeStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(painterResource(com.example.R.drawable.ic_setting_privacy), contentDescription = null, tint = Color.Unspecified)
                                 Text(
                                     text = pick(isAr, "ترتيب وإظهار أيقونات الشريط", "Toolbar Icon Order & Visibility"),
                                     style = MaterialTheme.typography.titleMedium
@@ -854,7 +855,7 @@ fun ThemeStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Language, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(painterResource(com.example.R.drawable.ic_setting_language), contentDescription = null, tint = Color.Unspecified)
                                 Text(
                                     text = pick(isAr, "اللغات والتبديل التلقائي والتعلم", "Languages, Auto-Switch & Learning"),
                                     style = MaterialTheme.typography.titleMedium

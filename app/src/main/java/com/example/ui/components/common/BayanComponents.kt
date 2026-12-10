@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -157,7 +159,12 @@ fun BayanRadioOption(
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                 if (!description.isNullOrBlank()) Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            RadioButton(selected = selected, onClick = null, enabled = enabled)
+            Icon(
+                painter = painterResource(if (selected) R.drawable.ic_role_selection_tick_selected else R.drawable.ic_role_selection_tick_unselected),
+                contentDescription = if (selected) "محدد" else "غير محدد",
+                tint = Color.Unspecified,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }

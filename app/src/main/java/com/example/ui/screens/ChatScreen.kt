@@ -375,8 +375,8 @@ fun ChatScreen(
                         modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         placeholder = { Text(pick(isAr, "البحث في المحادثات", "Search chats")) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        trailingIcon = if (drawerSearch.isNotEmpty()) ({ IconButton(onClick = { drawerSearch = "" }) { Icon(Icons.Rounded.Close, contentDescription = pick(isAr, "مسح البحث", "Clear search")) } }) else null
+                        leadingIcon = { Icon(painterResource(com.example.R.drawable.ic_search), contentDescription = null) },
+                        trailingIcon = if (drawerSearch.isNotEmpty()) ({ IconButton(onClick = { drawerSearch = "" }) { Icon(painterResource(com.example.R.drawable.ic_clear), contentDescription = pick(isAr, "مسح البحث", "Clear search")) } }) else null
                     )
                     val visibleSessions = sessions.filter { it.title.contains(drawerSearch.trim(), ignoreCase = true) }
                     val pinnedSessions = visibleSessions.filter { it.pinned }
@@ -587,7 +587,7 @@ fun ChatScreen(
                         shape = RoundedCornerShape(18.dp)
                     )
                     Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { showAttachmentSheet = true }, enabled = !isBusy) { Icon(Icons.Rounded.Add, pick(isAr, "إرفاق أو إضافة", "Attach or add")) }
+                        IconButton(onClick = { showAttachmentSheet = true }, enabled = !isBusy) { Icon(painterResource(com.example.R.drawable.ic_add_pdf_menu), pick(isAr, "إرفاق أو إضافة", "Attach or add")) }
                         Spacer(androidx.compose.ui.Modifier.weight(1f))
                         if (isBusy) {
                             IconButton(onClick = onStopGeneration) {
@@ -601,7 +601,7 @@ fun ChatScreen(
                                 }
                             }, enabled = draft.isNotBlank() || pendingAttachments.isNotEmpty()) {
                                 Surface(color = if (draft.isNotBlank() || pendingAttachments.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, shape = CircleShape) {
-                                    Icon(Icons.Rounded.Send, pick(isAr, "إرسال", "Send"), tint = if (draft.isNotBlank() || pendingAttachments.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(10.dp).size(20.dp))
+                                    Icon(painterResource(com.example.R.drawable.ic_send), pick(isAr, "إرسال", "Send"), tint = if (draft.isNotBlank() || pendingAttachments.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(10.dp).size(20.dp))
                                 }
                             }
                         }
