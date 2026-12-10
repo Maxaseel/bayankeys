@@ -3933,7 +3933,6 @@ private fun KeyboardProofreadDiffPanel(
                 }
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ResultReportButton(palette)
                     ResultIconButton(
                         Icons.Rounded.Bolt,
                         "لصق تدريجي",
@@ -3954,24 +3953,6 @@ private fun KeyboardProofreadDiffPanel(
     }
 }
 @Composable
-private fun ResultReportButton(palette: ResolvedKeyboardPalette) {
-    Surface(
-        onClick = { },
-        shape = CircleShape,
-        color = palette.accent,
-        contentColor = Color.White,
-        modifier = Modifier.width(64.dp).height(36.dp).testTag("result_report")
-    ) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center) {
-            Text("تقرير", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = LocalBayanFontFamily.current)
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.Rounded.Flag, contentDescription = "تقرير", modifier = Modifier.size(19.dp))
-        }
-    }
-}
-
-@Composable
 private fun ResultIconButton(
     iconRes: Int,
     description: String,
@@ -3980,9 +3961,9 @@ private fun ResultIconButton(
 ) {
     Surface(onClick = onClick, enabled = enabled, shape = CircleShape,
         color = Color(0xFF659BF5).copy(alpha = if (enabled) 1f else 0.45f),
-        contentColor = Color.White, modifier = Modifier.requiredSize(40.dp).testTag("result_${description}")) {
+        contentColor = Color.White, modifier = Modifier.requiredSize(36.dp).testTag("result_${description}")) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(painterResource(iconRes), contentDescription = description, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(painterResource(iconRes), contentDescription = description, tint = Color.White, modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -3998,9 +3979,9 @@ private fun ResultIconButton(
 ) {
     Surface(onClick = onClick, enabled = enabled, shape = CircleShape,
         color = containerColor.copy(alpha = if (enabled) 1f else 0.45f),
-        contentColor = Color.White, modifier = Modifier.requiredSize(40.dp).testTag("result_${description}")) {
+        contentColor = Color.White, modifier = Modifier.requiredSize(36.dp).testTag("result_${description}")) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(20.dp))
         }
     }
 }
