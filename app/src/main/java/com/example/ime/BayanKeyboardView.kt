@@ -1,6 +1,5 @@
 package com.example.ime
 
-import android.content.Intent
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -788,12 +787,6 @@ fun BayanKeyboardView(
                             onCopy = {
                                 performHaptic()
                                 onCopyProofreadDiff()
-                            },
-                            onShare = {
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, review.correctedText)
-                                }, "مشاركة النتيجة"))
                             },
                             onUndoApplied = {
                                 performHaptic()
@@ -3771,7 +3764,6 @@ private fun KeyboardProofreadDiffPanel(
     onApply: () -> Unit,
     onApplyGradually: () -> Unit,
     onCopy: () -> Unit,
-    onShare: () -> Unit,
     onUndoApplied: () -> Unit,
     onRedoApplied: () -> Unit,
     onRegenerate: () -> Unit,
@@ -3957,7 +3949,6 @@ private fun KeyboardProofreadDiffPanel(
                     ResultIconButton(Icons.AutoMirrored.Rounded.Undo, "تراجع", palette, enabled = review.isApplied, onClick = onUndoApplied)
                     ResultIconButton(iconRes = com.example.R.drawable.ic_output_copy, description = "نسخ", onClick = onCopy)
                     ResultIconButton(iconRes = com.example.R.drawable.ic_output_refresh, description = "تحديث", enabled = !isBusy, onClick = onRegenerate)
-                    ResultIconButton(iconRes = com.example.R.drawable.ic_output_share, description = "مشاركة", onClick = onShare)
                 }
             }
         }
