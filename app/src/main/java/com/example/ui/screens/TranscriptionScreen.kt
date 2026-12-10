@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.components.common.BayanCard
+import com.example.ui.components.common.BayanIconTile
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.provider.DocumentsContract
@@ -292,9 +294,7 @@ fun TranscriptionScreen(
     ) {
         Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                    Icon(Icons.Rounded.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(13.dp).size(30.dp))
-                }
+                BayanIconTile(Icons.Rounded.Mic, null, size = 56.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(pick(isAr, "التفريغ الصوتي", "Audio transcription"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text(pick(isAr, "حوّل التسجيلات إلى نص واضح، واحفظ التفريغ أو تابع الحوار معه.", "Turn recordings into clear text, save your transcript, or chat with it."), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -303,7 +303,7 @@ fun TranscriptionScreen(
                     Icon(Icons.Rounded.Menu, pick(isAr, "فتح سجل التفريغ", "Open transcription history"), tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            if (!showingHistoryResult) ElevatedCard(modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)), shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            if (!showingHistoryResult) BayanCard {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(pick(isAr, "ملف الصوت أو الفيديو", "Audio or video file"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Text(pick(isAr, "لن يُرفع الملف إلى Deepgram إلا بعد ضغط «ابدأ التفريغ». الحفظ والمشاركة لا يحدثان إلا بطلبك.", "Your media is uploaded to Deepgram only after you tap Start transcription. Saving and sharing are always user-triggered."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -358,7 +358,7 @@ fun TranscriptionScreen(
                 }
             }
             if (showingHistoryResult && transcript.isNotBlank()) {
-                ElevatedCard(modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)), shape = RoundedCornerShape(20.dp), colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                BayanCard {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(pick(isAr, "نتيجة التفريغ", "Transcript"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

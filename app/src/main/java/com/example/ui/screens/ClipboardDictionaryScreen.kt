@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.common.BayanSectionHeader
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -292,17 +293,16 @@ fun ClipboardDictionaryScreen(
         }
 
         item {
-            Row(
+            BayanSectionHeader(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(pick(isAr, "الحالي (${current.size})", "Current (${current.size})"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextButton(onClick = { current.forEach(onTogglePinClip) }, enabled = current.isNotEmpty()) {
-                    Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(pick(isAr, "تثبيت الكل", "Pin all"))
+                title = pick(isAr, "الحالي (${current.size})", "Current (${current.size})"),
+                trailingContent = {
+                    TextButton(onClick = { current.forEach(onTogglePinClip) }, enabled = current.isNotEmpty()) {
+                        Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(pick(isAr, "تثبيت الكل", "Pin all"))
+                    }
                 }
-            }
+            )
         }
         item {
             if (current.isEmpty()) EmptyStateCard(pick(isAr, "لا توجد عناصر حالية.", "No current items."))
@@ -326,16 +326,15 @@ fun ClipboardDictionaryScreen(
         }
 
         item {
-            Row(
+            BayanSectionHeader(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(pick(isAr, "المثبتة (${pinned.size})", "Pinned (${pinned.size})"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                IconButton(onClick = { dialog = "addClip" }) {
-                    Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "إضافة نص ثابت", "Add snippet"))
+                title = pick(isAr, "المثبتة (${pinned.size})", "Pinned (${pinned.size})"),
+                trailingContent = {
+                    IconButton(onClick = { dialog = "addClip" }) {
+                        Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "إضافة نص ثابت", "Add snippet"))
+                    }
                 }
-            }
+            )
         }
         if (pinned.isEmpty()) item { EmptyStateCard(pick(isAr, "لا توجد نصوص مثبتة.", "No pinned items.")) }
         else items(pinned, key = { "pinned_${it.id}" }) { clip ->

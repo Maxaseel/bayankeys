@@ -143,6 +143,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.AppStrings.pick
 import com.example.ui.components.ProviderBrandIcon
+import com.example.ui.components.common.BayanCard
 import com.example.ui.ChatAttachment
 import com.example.ui.ChatResponsePart
 import com.example.data.remote.normalizeApiMessageContent
@@ -568,14 +569,13 @@ fun ChatScreen(
                     pendingAttachments.forEach { attachment -> AttachmentChip(attachment, isAr) { pendingAttachments = pendingAttachments - attachment } }
                 }
             }
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(28.dp),
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)
+            BayanCard(
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)
                     .imePadding()
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
             ) {
-                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) {
+                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 2.dp, vertical = 0.dp)) {
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it },
                         modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 140.dp)

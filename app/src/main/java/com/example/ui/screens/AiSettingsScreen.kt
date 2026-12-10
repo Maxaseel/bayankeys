@@ -70,6 +70,7 @@ import com.example.ui.AppStrings.pick
 import com.example.ui.ConnectionTestState
 import com.example.ui.FetchedModelsState
 import com.example.ui.components.ProviderBrandIcon
+import com.example.ui.components.common.BayanCard
 import com.example.ui.components.common.BayanSectionHeader
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -159,15 +160,11 @@ fun AiSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Section 1: Built-in + Saved Custom AI Providers
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
+                BayanCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         BayanSectionHeader(
@@ -600,15 +597,11 @@ fun AiSettingsScreen(
                 }
 
                 // Section 2: Dedicated Translation API Integration
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp))
+                BayanCard(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         BayanSectionHeader(
