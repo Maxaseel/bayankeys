@@ -166,7 +166,6 @@ import com.example.data.model.AiProviderType
 import kotlinx.coroutines.delay
 import java.util.Locale
 import com.example.ui.ChatAttachmentTextExtractor
-import com.example.ui.theme.BayanShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1130,15 +1129,7 @@ private fun ChatMessageBubble(
                     }
                 }
             }
-            Surface(
-                shape = BayanShapes.large,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    AssistantResponseContent(body, isAr, copyText, message.attachments)
-                }
-            }
+            AssistantResponseContent(body, isAr, copyText, message.attachments)
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { copyText(body.trim()) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) {
                     Icon(
