@@ -143,6 +143,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.AppStrings.pick
 import com.example.ui.components.ProviderBrandIcon
+import com.example.ui.components.common.BayanCard
 import com.example.ui.ChatAttachment
 import com.example.ui.ChatResponsePart
 import com.example.data.remote.normalizeApiMessageContent
@@ -165,7 +166,6 @@ import com.example.data.model.AiProviderType
 import kotlinx.coroutines.delay
 import java.util.Locale
 import com.example.ui.ChatAttachmentTextExtractor
-import com.example.ui.theme.BayanShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -568,14 +568,13 @@ fun ChatScreen(
                     pendingAttachments.forEach { attachment -> AttachmentChip(attachment, isAr) { pendingAttachments = pendingAttachments - attachment } }
                 }
             }
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(28.dp),
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)
+            BayanCard(
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)
                     .imePadding()
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
             ) {
-                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 9.dp, vertical = 7.dp)) {
+                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 2.dp, vertical = 0.dp)) {
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it },
                         modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 140.dp)
@@ -1130,15 +1129,7 @@ private fun ChatMessageBubble(
                     }
                 }
             }
-            Surface(
-                shape = BayanShapes.large,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    AssistantResponseContent(body, isAr, copyText, message.attachments)
-                }
-            }
+            AssistantResponseContent(body, isAr, copyText, message.attachments)
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { copyText(body.trim()) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) {
                     Icon(

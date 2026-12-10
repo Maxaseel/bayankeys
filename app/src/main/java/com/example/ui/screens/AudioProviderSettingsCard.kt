@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import com.example.ui.components.common.BayanCard
+import com.example.ui.components.common.BayanIconTile
+import com.example.ui.components.common.BayanPrimaryButton
+import com.example.ui.components.common.BayanTextButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -105,21 +109,18 @@ fun AudioProviderSettingsCard(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Card(
-        modifier = modifier.fillMaxWidth().animateContentSize(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    BayanCard(modifier = modifier.fillMaxWidth().animateContentSize()) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(shape = RoundedCornerShape(13.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                    Icon(Icons.Rounded.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(9.dp).size(22.dp))
-                }
+                BayanIconTile(
+                    icon = Icons.Rounded.Mic,
+                    contentDescription = null,
+                    size = 44.dp
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(pick(isAr, "المزود الصوتي", "Audio provider"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Text("Deepgram · nova-3", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -162,20 +163,18 @@ fun AudioProviderSettingsCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
+                    BayanPrimaryButton(
+                        text = pick(isAr, if (state.isSavingApiKey) "جارٍ الحفظ…" else "حفظ", if (state.isSavingApiKey) "Saving…" else "Save"),
                         onClick = { onSaveApiKey(apiKey.trim()); apiKey = "" },
                         enabled = apiKey.isNotBlank() && !state.isSavingApiKey,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text(pick(isAr, if (state.isSavingApiKey) "جارٍ الحفظ…" else "حفظ", if (state.isSavingApiKey) "Saving…" else "Save"))
-                    }
-                    FilledTonalButton(
+                    )
+                    BayanTextButton(
+                        text = pick(isAr, if (state.isTestingApiKey) "جارٍ الاختبار…" else "اختبار المفتاح", if (state.isTestingApiKey) "Testing…" else "Test key"),
                         onClick = { onTestApiKey(apiKey.trim()) },
                         enabled = !state.isTestingApiKey && (apiKey.isNotBlank() || state.hasSavedApiKey),
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Text(pick(isAr, if (state.isTestingApiKey) "جارٍ الاختبار…" else "اختبار المفتاح", if (state.isTestingApiKey) "Testing…" else "Test key"))
-                    }
+                    )
                     if (state.hasSavedApiKey) {
                         IconButton(onClick = onDeleteApiKey) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = pick(isAr, "حذف المفتاح المحفوظ", "Delete saved key"), tint = MaterialTheme.colorScheme.error)

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.ui.components.common.BayanCard
+import com.example.ui.components.common.BayanPrimaryButton
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -223,21 +225,17 @@ fun PasswordManagerScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Button(
+                BayanPrimaryButton(
+                    text = pick(isAr, "حساب جديد", "New Account"),
                     onClick = {
                         textToolbar.hide()
                         focusManager.clearFocus(force = true)
                         editingEntry = null
                         showEditorDialog = true
                     },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    icon = Icons.Rounded.Add,
                     modifier = Modifier.fillMaxWidth().height(44.dp).testTag("add_password_button")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(pick(isAr, "حساب جديد", "New Account"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
+                )
                 copiedNotice?.let { notice ->
                     Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF10B981).copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
                         Text(notice, color = Color(0xFF10B981), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
@@ -248,18 +246,13 @@ fun PasswordManagerScreen(
 
         if (filtered.isEmpty()) {
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                BayanCard(
                     modifier = Modifier
                         .widthIn(max = 680.dp)
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
