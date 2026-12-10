@@ -17,6 +17,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -4334,13 +4335,23 @@ private fun KeyboardBotsPanel(
                     color = if (showPromptTemplates) Color(0xFF4F8FF7) else palette.specialKey,
                     contentColor = if (showPromptTemplates) Color.White else palette.text
                 ) {
-                    Text(
-                        text = "قوالب",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = LocalBayanFontFamily.current,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(com.example.R.drawable.ic_prompt_templates),
+                            contentDescription = "قوالب الذكاء الاصطناعي",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "قوالب",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = LocalBayanFontFamily.current
+                        )
+                    }
                 }
             }
             Surface(
