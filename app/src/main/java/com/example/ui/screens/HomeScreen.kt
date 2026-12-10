@@ -6,11 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,6 +41,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
@@ -60,7 +66,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,8 +74,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -94,6 +97,12 @@ import com.example.data.model.ProofreadDiffReview
 import com.example.data.model.TargetTranslateLanguage
 import com.example.ui.AppStrings.pick
 import com.example.ui.ImeStatus
+import com.example.ui.components.common.BayanIconTile
+import com.example.ui.components.common.BayanSectionHeader
+import com.example.ui.theme.BayanDimens
+import com.example.ui.components.common.BayanCard
+import com.example.ui.components.common.BayanTextButton
+import com.example.ui.theme.BayanShapes
 import com.example.util.WordDiffUtil
 
 @Composable
@@ -122,12 +131,13 @@ fun HomeScreen(
     onOpenBotsHub: () -> Unit = {},
     onRequestMicPermission: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onOpenChat: () -> Unit = {},
+    onOpenClipboard: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
-    val haptic = LocalHapticFeedback.current
     var showTranslatePicker by remember { mutableStateOf(false) }
 
     if (showTranslatePicker) {
@@ -156,7 +166,7 @@ fun HomeScreen(
                 // Hero Card with generated illustration
                 Card(
                     shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1120)),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -173,8 +183,8 @@ fun HomeScreen(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color(0xFF0B1120).copy(alpha = 0.25f),
-                                            Color(0xFF0B1120).copy(alpha = 0.92f)
+                                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.25f),
+                                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.92f)
                                         )
                                     )
                                 )
@@ -187,8 +197,8 @@ fun HomeScreen(
                             Surface(
                                 shape = RoundedCornerShape(99.dp),
                                 color = if (imeStatus.isEnabled && imeStatus.isDefault)
-                                    Color(0xFF10B981).copy(alpha = 0.22f)
-                                else Color(0xFFF59E0B).copy(alpha = 0.22f)
+                                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                                else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -200,7 +210,7 @@ fun HomeScreen(
                                             Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
                                         contentDescription = null,
                                         tint = if (imeStatus.isEnabled && imeStatus.isDefault)
-                                            Color(0xFF34D399) else Color(0xFFFBBF24),
+                                            MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Text(
@@ -229,24 +239,56 @@ fun HomeScreen(
                                     "تصحيح إملائي ونحوي فوري، ترجمة متعددة المزودين، وتعلم مستمر بالعربية والإنجليزية.",
                                     "Instant AI proofreading, multi-API translation, and adaptive bilingual learning."
                                 ),
-                                color = Color(0xFFCBD5E1),
+                                color = Color.White.copy(alpha = 0.82f),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
                 }
 
+                BayanSectionHeader(
+                    title = pick(isAr, "ابدأ بسرعة", "Quick actions"),
+                    subtitle = pick(isAr, "أدواتك اليومية في مكان واحد", "Your everyday tools in one place")
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm), modifier = Modifier.fillMaxWidth()) {
+                    HomeQuickAction(
+                        title = pick(isAr, "الدردشة", "Chat"),
+                        description = pick(isAr, "ابدأ محادثة", "Start a chat"),
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        onClick = onOpenChat,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HomeQuickAction(
+                        title = pick(isAr, "الحافظة", "Clipboard"),
+                        description = pick(isAr, "النصوص المحفوظة", "Saved snippets"),
+                        icon = Icons.Rounded.ContentPaste,
+                        onClick = onOpenClipboard,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm), modifier = Modifier.fillMaxWidth()) {
+                    HomeQuickAction(
+                        title = pick(isAr, "ترجمة", "Translate"),
+                        description = pick(isAr, "ترجمة نص تجريبي", "Translate test text"),
+                        icon = Icons.Rounded.Translate,
+                        onClick = { showTranslatePicker = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                    HomeQuickAction(
+                        title = pick(isAr, "لصق تدريجي", "Gradual paste"),
+                        description = if (playgroundDiffReview != null) pick(isAr, "تطبيق آخر تصحيح تدريجياً", "Apply last correction gradually") else pick(isAr, "متاح بعد التصحيح", "Available after proofreading"),
+                        icon = Icons.Rounded.Bolt,
+                        enabled = playgroundDiffReview != null && !playgroundBusy,
+                        onClick = onApplyPlaygroundDiffGradually,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
                 // 2-Step Activation Card
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                ) {
+                BayanCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
                     ) {
                         Text(
                             text = pick(isAr, "تفعيل لوحة المفاتيح على جهازك", "Activate Keyboard on Your Device"),
@@ -305,7 +347,7 @@ fun HomeScreen(
                         Surface(
                             onClick = { if (!micPermissionGranted) onRequestMicPermission() },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (micPermissionGranted) Color(0xFF10B981).copy(alpha = 0.12f)
+                            color = if (micPermissionGranted) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
                             else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -319,7 +361,7 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Mic,
                                     contentDescription = "Microphone Permission",
-                                    tint = if (micPermissionGranted) Color(0xFF10B981) else MaterialTheme.colorScheme.primary,
+                                    tint = if (micPermissionGranted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
@@ -419,16 +461,10 @@ fun HomeScreen(
                 }
 
                 // Interactive Test & AI Proofread / Translate Playground
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                ) {
+                BayanCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -574,143 +610,149 @@ fun HomeScreen(
                             }
                         }
 
-                        if (playgroundDiffReview != null) {
-                            val unchangedColor = MaterialTheme.colorScheme.onSurface
-                            val diffText = remember(
-                                playgroundDiffReview.originalText,
-                                playgroundDiffReview.correctedText,
-                                unchangedColor
-                            ) {
-                                WordDiffUtil.buildDiffAnnotatedString(
-                                    original = playgroundDiffReview.originalText,
-                                    corrected = playgroundDiffReview.correctedText,
-                                    unchangedColor = unchangedColor
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-                                    .testTag("playground_diff_review_card")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        AnimatedVisibility(
+                            visible = playgroundDiffReview != null,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            if (playgroundDiffReview != null) {
+                                val unchangedColor = MaterialTheme.colorScheme.onSurface
+                                val diffText = remember(
+                                    playgroundDiffReview.originalText,
+                                    playgroundDiffReview.correctedText,
+                                    unchangedColor
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    WordDiffUtil.buildDiffAnnotatedString(
+                                        original = playgroundDiffReview.originalText,
+                                        corrected = playgroundDiffReview.correctedText,
+                                        unchangedColor = unchangedColor
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+                                        .testTag("playground_diff_review_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Text(
-                                            text = pick(isAr, "مقارنة التصحيح", "Proofread Diff"),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFFEF4444).copy(alpha = 0.16f)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                text = pick(isAr, "خطأ", "Wrong"),
-                                                color = Color(0xFFEF4444),
-                                                style = MaterialTheme.typography.labelSmall,
+                                                text = pick(isAr, "مقارنة التصحيح", "Proofread Diff"),
+                                                style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                modifier = Modifier.weight(1f)
                                             )
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFF10B981).copy(alpha = 0.16f)
-                                        ) {
-                                            Text(
-                                                text = pick(isAr, "مصحّح", "Fixed"),
-                                                color = Color(0xFF10B981),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = onDismissPlaygroundDiff,
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Dismiss Diff",
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                                    ) {
-                                        if (playgroundDiffReview.originalText.trim() == playgroundDiffReview.correctedText.trim()) {
-                                            Text(
-                                                text = pick(
-                                                    isAr,
-                                                    "✓ النص سليم ولا توجد أخطاء:\n${playgroundDiffReview.correctedText}",
-                                                    "✓ No issues found:\n${playgroundDiffReview.correctedText}"
-                                                ),
-                                                color = Color(0xFF10B981),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                modifier = Modifier.padding(12.dp)
-                                            )
-                                        } else {
-                                            Text(
-                                                text = diffText,
-                                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
-                                                modifier = Modifier.padding(12.dp)
-                                            )
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                clipboard?.setPrimaryClip(
-                                                    ClipData.newPlainText("Bayan Proofread", playgroundDiffReview.correctedText)
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color(0xFFEF4444).copy(alpha = 0.16f)
+                                            ) {
+                                                Text(
+                                                    text = pick(isAr, "خطأ", "Wrong"),
+                                                    color = Color(0xFFEF4444),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
-                                                onCopyPlaygroundDiff(playgroundDiffReview.correctedText)
-                                            },
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color(0xFF10B981).copy(alpha = 0.16f)
+                                            ) {
+                                                Text(
+                                                    text = pick(isAr, "مصحّح", "Fixed"),
+                                                    color = Color(0xFF10B981),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = onDismissPlaygroundDiff,
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Dismiss Diff",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
                                             shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surface,
                                             modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("diff_copy_button")
+                                                .fillMaxWidth()
+                                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                                         ) {
-                                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(pick(isAr, "نسخ", "Copy"), style = MaterialTheme.typography.labelLarge)
+                                            if (playgroundDiffReview.originalText.trim() == playgroundDiffReview.correctedText.trim()) {
+                                                Text(
+                                                    text = pick(
+                                                        isAr,
+                                                        "✓ النص سليم ولا توجد أخطاء:\n${playgroundDiffReview.correctedText}",
+                                                        "✓ No issues found:\n${playgroundDiffReview.correctedText}"
+                                                    ),
+                                                    color = Color(0xFF10B981),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    modifier = Modifier.padding(12.dp)
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = diffText,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+                                                    modifier = Modifier.padding(12.dp)
+                                                )
+                                            }
                                         }
-                                        Button(
-                                            onClick = onApplyPlaygroundDiff,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("diff_apply_button")
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(5.dp))
-                                            Text(pick(isAr, "تطبيق", "Apply"), style = MaterialTheme.typography.labelLarge)
-                                        }
-                                        OutlinedButton(
-                                            onClick = onApplyPlaygroundDiffGradually,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f).height(48.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
-                                            Spacer(Modifier.width(5.dp))
-                                            Text(pick(isAr, "لصق تدريجي", "Gradual paste"), style = MaterialTheme.typography.labelSmall)
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    clipboard?.setPrimaryClip(
+                                                        ClipData.newPlainText("Bayan Proofread", playgroundDiffReview.correctedText)
+                                                    )
+                                                    onCopyPlaygroundDiff(playgroundDiffReview.correctedText)
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("diff_copy_button")
+                                            ) {
+                                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(pick(isAr, "نسخ", "Copy"), style = MaterialTheme.typography.labelLarge)
+                                            }
+                                            Button(
+                                                onClick = onApplyPlaygroundDiff,
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.weight(1f).height(48.dp).testTag("diff_apply_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text(pick(isAr, "تطبيق", "Apply"), style = MaterialTheme.typography.labelLarge)
+                                            }
+                                            OutlinedButton(
+                                                onClick = onApplyPlaygroundDiffGradually,
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.weight(1f).height(48.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(17.dp))
+                                                Spacer(Modifier.width(5.dp))
+                                                Text(pick(isAr, "لصق تدريجي", "Gradual paste"), style = MaterialTheme.typography.labelSmall)
+                                            }
                                         }
                                     }
                                 }
@@ -755,6 +797,46 @@ private fun MetricPillCard(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickAction(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = BayanShapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.heightIn(min = BayanDimens.iconTileLarge + BayanDimens.spacingMd)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = BayanDimens.spacingSm, vertical = BayanDimens.spacingXs),
+            horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BayanIconTile(
+                icon = icon,
+                contentDescription = title,
+                size = BayanDimens.iconTileSmall
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingXs)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+            }
         }
     }
 }
@@ -824,9 +906,7 @@ private fun TargetLanguagePickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(pick(isAr, "إغلاق", "Close"))
-            }
+            BayanTextButton(text = pick(isAr, "إغلاق", "Close"), onClick = onDismiss)
         }
     )
 }

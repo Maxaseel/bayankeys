@@ -74,6 +74,7 @@ import com.example.ui.isTextChatAttachment
 import com.example.ui.readChatTextAttachment
 import com.example.ui.resolveChatImageModel
 import com.example.ui.saveChatImageToDownloads
+import com.example.ui.components.common.BayanCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,23 +83,16 @@ import java.util.Locale
 @Composable
 internal fun GeneratedChatImageCard(source: String, label: String, isAr: Boolean) {
     var showPreview by remember(source) { mutableStateOf(false) }
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChatImageSurface(
-                source = source,
-                mimeHint = null,
-                label = label,
-                isAr = isAr,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 460.dp)
-                    .clip(RoundedCornerShape(12.dp)).clickable { showPreview = true }
-            )
-            ChatImageSaveButton(source, null, isAr, Modifier.align(Alignment.End))
-        }
+    BayanCard(modifier = Modifier.fillMaxWidth()) {
+        ChatImageSurface(
+            source = source,
+            mimeHint = null,
+            label = label,
+            isAr = isAr,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 460.dp)
+                .clip(RoundedCornerShape(12.dp)).clickable { showPreview = true }
+        )
+        ChatImageSaveButton(source, null, isAr, Modifier.align(Alignment.End))
     }
     if (showPreview) ChatImagePreviewDialog(source, null, label, isAr) { showPreview = false }
 }

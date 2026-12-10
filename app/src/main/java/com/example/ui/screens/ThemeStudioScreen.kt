@@ -78,6 +78,9 @@ import com.example.ui.AppStrings.pick
 import com.example.ui.theme.fontFamilyFor
 import com.example.ui.components.GradualPasteSettingsSection
 import com.example.ui.components.KeyButtonShapeGrid
+import com.example.ui.components.common.BayanSwitchRow
+import com.example.ui.components.common.BayanRadioOption
+import com.example.ui.theme.BayanDimens
 import kotlin.math.roundToInt
 
 @Composable
@@ -329,15 +332,12 @@ fun ThemeStudioScreen(
                                 )
                             }
 
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)) {
                                 ThemeMode.entries.forEach { mode ->
-                                    FilterChip(
+                                    BayanRadioOption(
+                                        title = if (isAr) mode.labelAr else mode.labelEn,
                                         selected = themeConfig.themeMode == mode,
-                                        onClick = { onSetThemeMode(mode) },
-                                        label = { Text(if (isAr) mode.labelAr else mode.labelEn) }
+                                        onClick = { onSetThemeMode(mode) }
                                     )
                                 }
                             }
@@ -491,19 +491,11 @@ fun ThemeStudioScreen(
                                 applySingleColor(selectedColorTarget, next, onUpdateCustomColors)
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(pick(isAr, "إظهار حدود المفاتيح", "Show Key Borders"), style = MaterialTheme.typography.bodyMedium)
-                                Switch(
-                                    checked = themeConfig.showKeyBorders,
-                                    onCheckedChange = {
-                                        onUpdateCustomColors(null, null, null, null, null, null, it)
-                                    }
-                                )
-                            }
+                            SettingToggleRow(
+                                label = pick(isAr, "إظهار حدود المفاتيح", "Show Key Borders"),
+                                checked = themeConfig.showKeyBorders,
+                                onCheckedChange = { onUpdateCustomColors(null, null, null, null, null, null, it) }
+                            )
 
                             Text(
                                 text = "${pick(isAr, "استدارة حواف المفاتيح", "Key Corner Radius")}: ${themeConfig.keyCornerRadiusDp.roundToInt()}dp",
@@ -962,16 +954,5 @@ private fun SettingToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f).padding(end = 12.dp)
-        )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
+    BayanSwitchRow(title = label, checked = checked, onCheckedChange = onCheckedChange)
 }

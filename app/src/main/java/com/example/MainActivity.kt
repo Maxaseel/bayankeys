@@ -533,6 +533,8 @@ private fun BayanAppShell(
                             onUndoPlayground = viewModel::undoPlayground,
                             onRunCustomBotPlayground = viewModel::runCustomBotPlayground,
                             onOpenBotsHub = { navigateToChild(Routes.BOTS) },
+                            onOpenChat = { navigateTo(Routes.CHAT) },
+                            onOpenClipboard = { navigateToChild(Routes.CLIPBOARD) },
                             onRequestMicPermission = {
                                 micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             },

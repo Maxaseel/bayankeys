@@ -12,11 +12,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.ui.AppStrings.pick
+import com.example.ui.components.common.BayanCard
+import com.example.ui.components.common.BayanPrimaryButton
+import com.example.ui.theme.BayanDimens
+import com.example.ui.theme.BayanShapes
 import kotlinx.coroutines.launch
 
 @Composable
@@ -63,32 +65,60 @@ fun BackupScreen(
             }
         }
     }
+
     Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = modifier.fillMaxSize().padding(BayanDimens.spacingMd),
+        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
     ) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.CloudUpload, contentDescription = null)
-                Text(pick(isAr, "النسخ الاحتياطي والاستعادة", "Backup and restore"), style = MaterialTheme.typography.titleLarge)
-                Text(pick(isAr, "يحفظ كلمات المرور والنصوص المثبتة وترتيبها والكلمات المتعلمة والتخصيص الكامل للوحة المفاتيح، بما في ذلك الثيم وحجم الأيقونات وأزرار الشريط.", "Saves passwords, pinned clipboard text and order, learned words, and complete keyboard customization including theme, icon size, and toolbar buttons."))
+        BayanCard {
+            Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text(pick(isAr, "النسخ الاحتياطي والاستعادة", "Backup and restore"), style = MaterialTheme.typography.titleLarge)
+            Text(
+                pick(
+                    isAr,
+                    "يحفظ كلمات المرور والنصوص المثبتة وترتيبها والكلمات المتعلمة والتخصيص الكامل للوحة المفاتيح، بما في ذلك الثيم وحجم الأيقونات وأزرار الشريط.",
+                    "Saves passwords, pinned clipboard text and order, learned words, and complete keyboard customization including theme, icon size, and toolbar buttons."
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
+        BayanPrimaryButton(
+            text = pick(isAr, "تصدير نسخة احتياطية", "Export backup"),
+            onClick = { exportLauncher.launch("bayan-keys-backup.json") },
+            icon = Icons.Rounded.CloudUpload,
+            modifier = Modifier.fillMaxWidth()
+        )
+        BayanPrimaryButton(
+            text = pick(isAr, "استعادة نسخة احتياطية", "Restore backup"),
+            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+            icon = Icons.Rounded.CloudDownload,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Surface(
+            shape = BayanShapes.medium,
+            color = MaterialTheme.colorScheme.errorContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(BayanDimens.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
+            ) {
+                Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                Text(
+                    pick(isAr, "تنبيه أمني", "Security warning"),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Text(
+                    pick(isAr, "ملف النسخة يحتوي على كلمات المرور. احفظه في مكان آمن ولا تشاركه.", "The backup contains passwords. Keep it secure and do not share it."),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
-        Button(onClick = { exportLauncher.launch("bayan-keys-backup.json") }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.CloudUpload, contentDescription = null)
-            Text(pick(isAr, "تصدير نسخة احتياطية", "Export backup"), modifier = Modifier.padding(start = 8.dp))
-        }
-        Button(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.CloudDownload, contentDescription = null)
-            Text(pick(isAr, "استعادة نسخة احتياطية", "Restore backup"), modifier = Modifier.padding(start = 8.dp))
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Rounded.Warning, contentDescription = null)
-                Text(pick(isAr, "تنبيه أمني", "Security warning"), style = MaterialTheme.typography.titleMedium)
-                Text(pick(isAr, "ملف النسخة يحتوي على كلمات المرور. احفظه في مكان آمن ولا تشاركه.", "The backup contains passwords. Keep it secure and do not share it."))
-            }
-        }
-        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium) }
     }
 }

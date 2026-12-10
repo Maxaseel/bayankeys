@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -37,9 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.ui.AppStrings.pick
 import com.example.ui.TranscriptionUiState
+import com.example.ui.components.common.BayanIconTile
+import com.example.ui.components.common.BayanSectionHeader
+import com.example.ui.theme.BayanDimens
+import com.example.ui.theme.BayanShapes
 
 private data class ExtensionCard(
     val icon: ImageVector,
@@ -82,46 +84,43 @@ fun ExtensionsScreen(
         ExtensionCard(Icons.Rounded.Info, "حول بيان", "About Bayan", onOpenAbout)
     )
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BayanDimens.spacingMd, vertical = BayanDimens.spacingSm),
+        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                pick(isAr, "الإعدادات والملحقات", "Settings & Extensions"),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                pick(isAr, "كل أدوات التطبيق في مكان واحد", "All app tools in one place"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp
-            )
-        }
+        BayanSectionHeader(
+            title = pick(isAr, "الإعدادات والملحقات", "Settings & Extensions"),
+            subtitle = pick(isAr, "كل أدوات التطبيق في مكان واحد", "All app tools in one place")
+        )
         cards.chunked(2).forEach { rowCards ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)) {
                 rowCards.forEach { card ->
                     Surface(
                         onClick = card.onClick,
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        tonalElevation = 2.dp,
-                        modifier = Modifier.weight(1f).heightIn(min = 94.dp)
+                        shape = BayanShapes.large,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant),
+                        tonalElevation = BayanDimens.cardElevation,
+                        modifier = Modifier.weight(1f).heightIn(min = BayanDimens.touchTarget * 2)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            modifier = Modifier.fillMaxWidth().padding(BayanDimens.cardPaddingCompact),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
                         ) {
-                            Icon(card.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            BayanIconTile(
+                                icon = card.icon,
+                                contentDescription = pick(isAr, card.ar, card.en),
+                                size = BayanDimens.iconTileSmall
+                            )
                             Text(
                                 pick(isAr, card.ar, card.en),
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
+                                style = MaterialTheme.typography.titleSmall,
                                 maxLines = 2
                             )
                             if (card.opensAudioSettings) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(pick(isAr, "إعدادات المزود", "Provider settings"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                    Text(pick(isAr, "إعدادات المزود", "Provider settings"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                                     Icon(
                                         if (showAudioSettings) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = null,
@@ -149,6 +148,6 @@ fun ExtensionsScreen(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(BayanDimens.spacingMd))
     }
 }

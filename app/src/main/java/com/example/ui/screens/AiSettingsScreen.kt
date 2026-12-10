@@ -70,6 +70,7 @@ import com.example.ui.AppStrings.pick
 import com.example.ui.ConnectionTestState
 import com.example.ui.FetchedModelsState
 import com.example.ui.components.ProviderBrandIcon
+import com.example.ui.components.common.BayanSectionHeader
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -169,31 +170,21 @@ fun AiSettingsScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = com.example.R.drawable.ic_archive_chat),
-                                contentDescription = null,
-                                tint = androidx.compose.ui.graphics.Color.Unspecified
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = pick(isAr, "مزود الذكاء الاصطناعي والنماذج", "AI Provider & Custom Endpoints"),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = pick(
-                                        isAr,
-                                        "اختر مزوداً جاهزاً أو أضف أي رابط مزود مخصص، اجلب نماذجه المتاحة، واحفظه للاستخدام في أي وقت.",
-                                        "Select a provider or add any custom API URL, fetch its available models, test connection, and save it."
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        BayanSectionHeader(
+                            title = pick(isAr, "مزود الذكاء الاصطناعي والنماذج", "AI Provider & Custom Endpoints"),
+                            subtitle = pick(
+                                isAr,
+                                "اختر مزوداً جاهزاً أو أضف أي رابط مزود مخصص، اجلب نماذجه المتاحة، واحفظه للاستخدام في أي وقت.",
+                                "Select a provider or add any custom API URL, fetch its available models, test connection, and save it."
+                            ),
+                            trailingContent = {
+                                Icon(
+                                    painter = painterResource(id = com.example.R.drawable.ic_archive_chat),
+                                    contentDescription = null,
+                                    tint = androidx.compose.ui.graphics.Color.Unspecified
                                 )
                             }
-                        }
+                        )
 
                         // Built-in Providers + "+ New Custom" card
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -620,31 +611,21 @@ fun AiSettingsScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = com.example.R.drawable.ic_archive_translate),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary
-                            )
-                            Column {
-                                Text(
-                                    text = pick(isAr, "واجهات برمجة الترجمة (Translation APIs)", "Translation API Integration"),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Text(
-                                    text = pick(
-                                        isAr,
-                                        "استخدم مزود الذكاء الاصطناعي أو اربط Google Translate / DeepL / LibreTranslate.",
-                                        "Use your active AI model or connect Google Cloud Translate, DeepL, or LibreTranslate."
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        BayanSectionHeader(
+                            title = pick(isAr, "واجهات برمجة الترجمة (Translation APIs)", "Translation API Integration"),
+                            subtitle = pick(
+                                isAr,
+                                "استخدم مزود الذكاء الاصطناعي أو اربط Google Translate / DeepL / LibreTranslate.",
+                                "Use your active AI model or connect Google Cloud Translate, DeepL, or LibreTranslate."
+                            ),
+                            trailingContent = {
+                                Icon(
+                                    painter = painterResource(id = com.example.R.drawable.ic_archive_translate),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary
                                 )
                             }
-                        }
+                        )
 
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
