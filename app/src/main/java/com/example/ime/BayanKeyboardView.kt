@@ -4684,6 +4684,7 @@ private fun PromptTemplateEditor(
     val fields = remember(template) {
         Regex("\\{([^{}]+)\\}").findAll(template.askQuestion)
             .map { it.groupValues[1] }
+            .filter { it != "input" }
             .distinct()
             .toList()
     }
@@ -4718,6 +4719,12 @@ private fun PromptTemplateEditor(
         if (template.example.isNotBlank()) {
             Text(template.example, color = palette.text.copy(alpha = 0.65f), fontSize = 9.sp, fontFamily = LocalBayanFontFamily.current)
         }
+        Text(
+            "سيتم استخدام النص الموجود حاليًا في لوحة الإدخال تلقائيًا مع هذا القالب.",
+            color = palette.accent,
+            fontSize = 10.sp,
+            fontFamily = LocalBayanFontFamily.current
+        )
         fields.forEach { field ->
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(fieldLabel(field), color = palette.text.copy(alpha = 0.78f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)

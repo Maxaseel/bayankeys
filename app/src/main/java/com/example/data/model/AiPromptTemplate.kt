@@ -24,7 +24,12 @@ data class AiPromptTemplate(
     fun promptFor(values: Map<String, String>): String {
         val source = values["_prompt"].orEmpty().ifBlank { askQuestion }
         return Regex("\\{([^{}]+)\\}").replace(source) { match ->
-            values[match.groupValues[1]].orEmpty().ifBlank { match.value }
+            val field = match.groupValues[1]
+            if (field == "input") {
+                "النص الموجود في لوحة الإدخال"
+            } else {
+                values[field].orEmpty().ifBlank { match.value }
+            }
         }
     }
 
