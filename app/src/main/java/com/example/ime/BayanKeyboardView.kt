@@ -4671,7 +4671,7 @@ private fun PromptTemplateEditor(
     onRun: (AiPromptTemplate, Map<String, String>) -> Unit
 ) {
     val fields = remember(template) {
-        Regex("\\{([^{}]+)}").findAll(template.askQuestion)
+        Regex("\\{([^{}]+)\\}").findAll(template.askQuestion)
             .map { it.groupValues[1] }
             .distinct()
             .toList()

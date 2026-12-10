@@ -23,12 +23,12 @@ data class AiPromptTemplate(
 ) {
     fun promptFor(values: Map<String, String>): String {
         val source = values["_prompt"].orEmpty().ifBlank { askQuestion }
-        return Regex("\\{([^{}]+)}").replace(source) { match ->
+        return Regex("\\{([^{}]+)\\}").replace(source) { match ->
             values[match.groupValues[1]].orEmpty().ifBlank { match.value }
         }
     }
 
-    fun fields(): List<String> = Regex("\\{([^{}]+)}")
+    fun fields(): List<String> = Regex("\\{([^{}]+)\\}")
         .findAll(askQuestion + " " + alternatePrompts.joinToString(" "))
         .map { it.groupValues[1] }
         .distinct()
