@@ -108,7 +108,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.SolidColor
@@ -1034,7 +1033,7 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.CLIPBOARD -> {
                         ToolbarIconButton(
-                            icon = Icons.Rounded.ContentPaste,
+                            iconRes = com.example.R.drawable.ic_ks_clipboard,
                             contentDescription = "Clipboard",
                             active = state.panel == KeyboardPanel.CLIPBOARD,
                             palette = palette,
@@ -1078,7 +1077,7 @@ private fun KeyboardToolbar(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Mic,
+                                painter = painterResource(com.example.R.drawable.ic_ks_voice),
                                 contentDescription = "Voice Typing",
                                 tint = if (micActive) Color.White else palette.text.copy(alpha = 0.85f),
                                 modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
@@ -1150,7 +1149,7 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.SETTINGS -> {
                         ToolbarIconButton(
-                            icon = Icons.Rounded.Settings,
+                            iconRes = com.example.R.drawable.ic_ks_setting,
                             contentDescription = "Keyboard Settings",
                             active = false,
                             palette = palette,
@@ -3821,32 +3820,22 @@ private fun KeyboardProofreadDiffPanel(
         val targetIsRtl = review.targetLanguage == TargetTranslateLanguage.ARABIC ||
             review.targetLanguage == TargetTranslateLanguage.URDU
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(40.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val topIcons = listOf(
-                    com.example.R.drawable.ic_ks_setting to "إعدادات التصحيح",
-                    com.example.R.drawable.ic_ks_password to "كلمات المرور",
-                    com.example.R.drawable.ic_ks_voice to "الإملاء الصوتي",
-                    com.example.R.drawable.ic_ks_canned_message to "رسائل جاهزة",
-                    com.example.R.drawable.ic_ks_clipboard to "الحافظة",
-                    com.example.R.drawable.ic_ks_auto_check_grammar_filter to "تدقيق القواعد"
-                )
-                topIcons.forEach { (iconRes, label) ->
-                    CorrectionToolbarIcon(iconRes, label)
-                }
+            Box(modifier = Modifier.fillMaxWidth().height(30.dp)) {
                 Box(
-                    modifier = Modifier.size(40.dp).clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Color(0xFF5CA8FF), Color(0xFF7C6AFF)))),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(palette.specialKey)
+                        .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(painterResource(com.example.R.drawable.ic_ks_auto_capital), "تكبير تلقائي", tint = Color.White, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
-                    Icon(painterResource(com.example.R.drawable.ic_close), "إغلاق النتيجة", tint = Color.White, modifier = Modifier.size(22.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "إغلاق النتيجة",
+                        tint = palette.text,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
@@ -3978,16 +3967,6 @@ private fun ResultReportButton(palette: ResolvedKeyboardPalette) {
             Spacer(Modifier.width(4.dp))
             Icon(Icons.Rounded.Flag, contentDescription = "تقرير", modifier = Modifier.size(19.dp))
         }
-    }
-}
-
-@Composable
-private fun CorrectionToolbarIcon(iconRes: Int, description: String) {
-    Box(
-        modifier = Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF659BF5)),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(painterResource(iconRes), description, tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }
 
