@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -402,19 +404,20 @@ private fun ClipCard(
     var dragX by remember(clip.id) { mutableStateOf(0f) }
     var dragY by remember(clip.id) { mutableStateOf(0f) }
     var expanded by remember(clip.id) { mutableStateOf(false) }
+    var measuredCardHeightPx by remember(clip.id) { mutableStateOf(0) }
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = if (pinned) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         border = BorderStroke(if (pinned) 1.5.dp else 1.dp, if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
         modifier = modifier
-            .then(if (pinned) Modifier.height(if (expanded) 280.dp else 148.dp) else Modifier)
             .graphicsLayer {
                 translationX = if (isDragging) dragX else 0f
                 translationY = if (isDragging) dragY else 0f
                 rotationZ = if (isDragging) (kotlin.math.sin((dragX + dragY) / 24f) * 3f).toFloat() else 0f
                 shadowElevation = if (isDragging) 18.dp.toPx() else 0f
             }
-            .pointerInput(pinned, clip.id, startIndex, itemCount) {
+            .onSizeChanged { measuredCardHeightPx = it.height }
+            .pointerInput(pinned, clip.id, startIndex, itemCount, expanded) {
             if (pinned) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
@@ -428,7 +431,8 @@ private fun ClipCard(
                         dragY += amount.y
                     },
                     onDragEnd = {
-                        val cardStep = (if (expanded) 280f else 148f) * density + 14f * density
+                        val fallbackHeightPx = (if (expanded) 240f else 86f) * density
+                        val cardStep = (measuredCardHeightPx.takeIf { it > 0 }?.toFloat() ?: fallbackHeightPx) + 14f * density
                         val verticalShift = (dragY / cardStep).roundToInt()
                         val target = (startIndex + verticalShift)
                             .coerceIn(0, (itemCount - 1).coerceAtLeast(0))
@@ -446,20 +450,17 @@ private fun ClipCard(
             }
         }
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (pinned) Text(pick(isAr, "مثبت", "Pinned"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-            Box(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Text(
-                    text = clip.text,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 17.sp),
-                    textAlign = TextAlign.Start,
-                    maxLines = if (pinned && expanded) Int.MAX_VALUE else 3,
-                    overflow = if (pinned && !expanded) TextOverflow.Ellipsis else TextOverflow.Clip
-                )
-            }
+        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                text = clip.text,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 17.sp),
+                textAlign = TextAlign.Start,
+                maxLines = if (pinned && expanded) Int.MAX_VALUE else 3,
+                overflow = if (pinned && !expanded) TextOverflow.Ellipsis else TextOverflow.Clip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (pinned && expanded) Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()) else Modifier)
+            )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 if (pinned && clip.text.length > 120) {
                     IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(34.dp)) {

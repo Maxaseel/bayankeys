@@ -2123,7 +2123,7 @@ private fun KeyboardClipboardPanel(
             }
             Text(
                 text = if (gradualEnabled) "⚡ اضغط الزر للصق تدريجيًا • المطوّل اختصار" else "⚡ فعّل اللصق التدريجي من الإعدادات",
-                color = if (gradualEnabled) Color(0xFFF59E0B) else palette.text.copy(alpha = 0.55f),
+                color = if (gradualEnabled) palette.accent else palette.text.copy(alpha = 0.55f),
                 fontSize = 9.5.sp,
                 fontFamily = LocalBayanFontFamily.current
             )
@@ -2243,14 +2243,14 @@ private fun KeyboardClipboardPanel(
                                                 modifier = Modifier
                                                     .size(24.dp)
                                                     .clip(CircleShape)
-                                                    .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
+                                                    .background(palette.accent.copy(alpha = 0.16f))
                                                     .clickable { onGradualPaste(clip.text) },
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Bolt,
                                                     contentDescription = "لصق تدريجي",
-                                                    tint = Color(0xFFF59E0B),
+                                                    tint = palette.accent,
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                             }
@@ -2358,15 +2358,14 @@ private fun KeyboardPinnedClipboardCard(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 88.dp)
             .clip(RoundedCornerShape(15.dp))
             .background(palette.key)
             .border(1.dp, palette.accent.copy(alpha = 0.62f), RoundedCornerShape(15.dp))
-            .padding(start = 9.dp, end = 5.dp, top = 8.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
             text = clip.text,
@@ -2378,35 +2377,47 @@ private fun KeyboardPinnedClipboardCard(
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
                 .combinedClickable(onClick = onPaste, onLongClick = onGradualPaste)
-                .padding(vertical = 2.dp)
         )
-        Spacer(Modifier.width(4.dp))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
-                    .size(29.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
+                    .background(palette.accent.copy(alpha = 0.16f))
                     .clickable(onClick = onGradualPaste),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Bolt, "لصق تدريجي", tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Bolt, "لصق تدريجي", tint = palette.accent, modifier = Modifier.size(15.dp))
             }
-            IconButton(onClick = onUnpin, modifier = Modifier.size(29.dp)) {
-                Icon(Icons.Rounded.PushPin, "إلغاء التثبيت", tint = palette.accent, modifier = Modifier.size(15.dp))
+            Box(
+                modifier = Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onUnpin),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.PushPin, "إلغاء التثبيت", tint = palette.accent, modifier = Modifier.size(14.dp))
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(29.dp)) {
-                Icon(Icons.Rounded.DeleteOutline, "حذف", tint = palette.text.copy(alpha = 0.65f), modifier = Modifier.size(15.dp))
+            Box(
+                modifier = Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.DeleteOutline, "حذف", tint = palette.text.copy(alpha = 0.65f), modifier = Modifier.size(14.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(25.dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowUp, "تحريك للأعلى", tint = palette.text.copy(alpha = if (canMoveUp) 0.72f else 0.28f), modifier = Modifier.size(17.dp))
-                }
-                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(25.dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, "تحريك للأسفل", tint = palette.text.copy(alpha = if (canMoveDown) 0.72f else 0.28f), modifier = Modifier.size(17.dp))
-                }
+            Box(
+                modifier = Modifier.size(26.dp).clip(CircleShape).clickable(enabled = canMoveUp, onClick = onMoveUp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.KeyboardArrowUp, "تحريك للأعلى", tint = palette.text.copy(alpha = if (canMoveUp) 0.72f else 0.28f), modifier = Modifier.size(17.dp))
+            }
+            Box(
+                modifier = Modifier.size(26.dp).clip(CircleShape).clickable(enabled = canMoveDown, onClick = onMoveDown),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.KeyboardArrowDown, "تحريك للأسفل", tint = palette.text.copy(alpha = if (canMoveDown) 0.72f else 0.28f), modifier = Modifier.size(17.dp))
             }
         }
     }
