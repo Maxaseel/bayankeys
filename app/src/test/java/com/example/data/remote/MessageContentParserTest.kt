@@ -40,6 +40,28 @@ class MessageContentParserTest {
     }
 
     @Test
+    fun `prefers final content over reasoning fields on provider messages`() {
+        val message = JSONObject()
+            .put("role", "assistant")
+            .put("content", "النص المصحح")
+            .put("reasoning_content", "تحليل داخلي لا يجب عرضه")
+            .put("reasoning", "تحليل آخر")
+
+        assertEquals("النص المصحح", normalizeApiMessageContent(message))
+    }
+
+    @Test
+    fun `does not fall back to reasoning when a provider returns empty final content`() {
+        listOf("", JSONObject.NULL).forEach { emptyContent ->
+            val message = JSONObject()
+                .put("content", emptyContent)
+                .put("reasoning_content", "تحليل داخلي لا يجب عرضه")
+
+            assertEquals("", normalizeApiMessageContent(message))
+        }
+    }
+
+    @Test
     fun `preserves custom image URL fields in structured API content`() {
         val source = "https://cdn.example/image.png"
         val responseContent = JSONObject().put("image", JSONObject().put("url", source))

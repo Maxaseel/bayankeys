@@ -31,21 +31,30 @@ private fun extractStructuredText(value: Any?): String? = when (value) {
         segments.takeIf { it.isNotEmpty() }?.joinToString(separator = "")
     }
     is JSONObject -> {
-        val contentKeys = listOf("text", "thinking", "reasoning_content", "reasoning")
-        val direct = contentKeys
-            .filter { value.has(it) && !value.isNull(it) }
-            .mapNotNull { key -> extractStructuredText(value.opt(key)) }
-        val nested = if (direct.isEmpty()) {
-            listOf("content", "parts", "blocks", "items", "images")
-                .asSequence()
+        // OpenAI-compatible reasoning models may return both `content` (the answer)
+        // and `reasoning_content` (private analysis) on the same message. Prefer the
+        // explicit content field so analysis is never mistaken for the user-facing reply.
+        if (value.has("content")) {
+            val content = extractStructuredText(value.opt("content")).orEmpty()
+            val media = extractImagePayload(value).orEmpty()
+            (content + media).takeIf { it.isNotEmpty() }
+        } else {
+            val contentKeys = listOf("text", "thinking", "reasoning_content", "reasoning")
+            val direct = contentKeys
                 .filter { value.has(it) && !value.isNull(it) }
                 .mapNotNull { key -> extractStructuredText(value.opt(key)) }
-                .firstOrNull()
-        } else null
-        val media = extractImagePayload(value)
-        listOfNotNull(direct.takeIf { it.isNotEmpty() }?.joinToString(separator = ""), nested, media)
-            .joinToString(separator = "")
-            .takeIf { it.isNotEmpty() }
+            val nested = if (direct.isEmpty()) {
+                listOf("content", "parts", "blocks", "items", "images")
+                    .asSequence()
+                    .filter { value.has(it) && !value.isNull(it) }
+                    .mapNotNull { key -> extractStructuredText(value.opt(key)) }
+                    .firstOrNull()
+            } else null
+            val media = extractImagePayload(value)
+            listOfNotNull(direct.takeIf { it.isNotEmpty() }?.joinToString(separator = ""), nested, media)
+                .joinToString(separator = "")
+                .takeIf { it.isNotEmpty() }
+        }
     }
     is String -> value
     else -> null
