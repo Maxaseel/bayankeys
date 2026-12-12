@@ -68,7 +68,7 @@ private val BayanLightColorScheme = lightColorScheme(
     onErrorContainer = LightOnErrorContainer
 )
 
-private val BayanShapes = Shapes(
+private val BayanMaterialShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(18.dp),
@@ -110,7 +110,7 @@ fun BayanTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = appTypography(fontFamily),
-            shapes = BayanShapes,
+            shapes = BayanMaterialShapes,
             content = content
         )
     }
