@@ -56,6 +56,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -156,6 +157,7 @@ import com.example.ui.splitChatResponseMedia
 import com.example.ui.isTextFileLink
 import com.example.ui.ThinkingParser
 import com.example.ui.ParsedAssistantText
+import com.example.ui.ChatLinkParser
 import com.example.ui.ChatMessage
 import com.example.ui.ChatSession
 import com.example.ui.FetchedModelsState
@@ -1405,8 +1407,8 @@ private fun MarkdownLines(text: String, isAr: Boolean) {
                             rows.forEachIndexed { rowIndex, cells ->
                                 Row {
                                     cells.forEach { cell ->
-                                        Text(
-                                            inlineMarkdown(cell),
+                                        MarkdownInlineText(
+                                            cell,
                                             modifier = androidx.compose.ui.Modifier.width(144.dp)
                                                 .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
                                                 .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -1420,34 +1422,44 @@ private fun MarkdownLines(text: String, isAr: Boolean) {
                         }
                     }
                 }
-                line.startsWith("### ") -> { Text(line.removePrefix("### "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); index++ }
-                line.startsWith("## ") -> { Text(line.removePrefix("## "), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); index++ }
-                line.startsWith("# ") -> { Text(line.removePrefix("# "), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); index++ }
+                line.startsWith("### ") -> { MarkdownInlineText(line.removePrefix("### "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); index++ }
+                line.startsWith("## ") -> { MarkdownInlineText(line.removePrefix("## "), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); index++ }
+                line.startsWith("# ") -> { MarkdownInlineText(line.removePrefix("# "), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); index++ }
                 line.startsWith("- ") || line.startsWith("* ") || Regex("^\\d+\\. ").containsMatchIn(line) -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(if (line.startsWith("-") || line.startsWith("*")) "•" else line.substringBefore(" "), color = MaterialTheme.colorScheme.primary); Text(inlineMarkdown(line.substringAfter(" ")), modifier = androidx.compose.ui.Modifier.weight(1f)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text(if (line.startsWith("-") || line.startsWith("*")) "•" else line.substringBefore(" "), color = MaterialTheme.colorScheme.primary); MarkdownInlineText(line.substringAfter(" "), modifier = androidx.compose.ui.Modifier.weight(1f)) }
                     index++
                 }
-                line.startsWith("> ") -> { Text(line.removePrefix("> "), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(start = 10.dp).border(width = 2.dp, color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(2.dp)).padding(start = 8.dp)); index++ }
-                else -> { Text(inlineMarkdown(line), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, lineHeight = 25.sp); index++ }
+                line.startsWith("> ") -> { MarkdownInlineText(line.removePrefix("> "), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(start = 10.dp).border(width = 2.dp, color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(2.dp)).padding(start = 8.dp)); index++ }
+                else -> { MarkdownInlineText(line, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, lineHeight = 25.sp); index++ }
             }
         }
     }
 }
 
-private fun inlineMarkdown(source: String): AnnotatedString = buildAnnotatedString {
-    val regex = Regex("""(\*\*.+?\*\*|`[^`]+`|\*[^*]+\*)""")
-    var pos = 0
-    regex.findAll(source).forEach { m ->
-        append(source.substring(pos, m.range.first))
-        val token = m.value
-        when {
-            token.startsWith("**") -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(token.drop(2).dropLast(2)) }
-            token.startsWith("`") -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color(0x223F51B5))) { append(token.drop(1).dropLast(1)) }
-            else -> withStyle(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(token.drop(1).dropLast(1)) }
+private fun inlineMarkdown(source: String): AnnotatedString = ChatLinkParser.inlineMarkdown(source)
+
+@Composable
+private fun MarkdownInlineText(
+    text: String,
+    modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
+    style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    fontWeight: FontWeight? = null,
+    lineHeight: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified
+) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    val annotated = remember(text) { ChatLinkParser.inlineMarkdown(text) }
+    ClickableText(
+        text = annotated,
+        modifier = modifier,
+        style = style.copy(color = color, fontWeight = fontWeight, lineHeight = lineHeight),
+        onClick = { offset ->
+            annotated.getStringAnnotations(ChatLinkParser.annotationTag(), offset, offset)
+                .firstOrNull()?.let { annotation ->
+                    runCatching { uriHandler.openUri(annotation.item) }
+                }
         }
-        pos = m.range.last + 1
-    }
-    append(source.substring(pos))
+    )
 }
 
 private fun highlightCode(code: String): AnnotatedString = buildAnnotatedString {
