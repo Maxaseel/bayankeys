@@ -335,13 +335,12 @@ fun ChatScreen(
             animateToLatestMessage()
         }
     }
-    LaunchedEffect(messages.lastOrNull()?.text, isBusy, errorMessage) {
-        if (messages.isNotEmpty() && wasNearBottom) {
-            // Content grows in small streamed deltas; keep the bottom anchored without
-            // restarting a full animated scroll for every delta.
-            val lastIndex = listState.layoutInfo.totalItemsCount - 1
-            if (lastIndex >= 0) listState.scrollToItem(lastIndex)
-        }
+    LaunchedEffect(messages.lastOrNull()?.text, isBusy, wasNearBottom) {
+        if (messages.isEmpty() || !wasNearBottom) return@LaunchedEffect
+        // Wait for a quiet interval so several provider chunks produce one layout pass.
+        if (isBusy) delay(120)
+        val lastIndex = listState.layoutInfo.totalItemsCount - 1
+        if (lastIndex >= 0) listState.scrollToItem(lastIndex)
     }
 
     ModalNavigationDrawer(

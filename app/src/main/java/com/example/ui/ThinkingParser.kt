@@ -102,7 +102,7 @@ object ThinkingParser {
             val rawAnswer = unwrapSingleQuote(text.substring(final.range.last + 1))
             return ParsedAssistantText(
                 thinking = text.substring(internalStart.range.first, final.range.first).trim(),
-                answer = normalizeAnswerSpacing(rawAnswer),
+                answer = normalizeAnswerSpacing(selectLastRepeatedAnswer(rawAnswer)),
                 isThinking = false
             )
         }
@@ -202,7 +202,31 @@ object ThinkingParser {
     /** Keeps a Markdown table header at the start of its own line, including after </think>. */
     private fun normalizeAnswerSpacing(value: String): String {
         val cleaned = value.replace("\r\n", "\n").replace('\r', '\n').trim()
+            .lines()
+            .joinToString("\n") { line ->
+                if (line.trimStart().startsWith("http://", ignoreCase = true) ||
+                    line.trimStart().startsWith("https://", ignoreCase = true)
+                ) line.replace(Regex("\\s+"), "") else line
+            }
         val tableHeaderAfterText = Regex("""(?m)^([^|\n]*\S)[ \t]*(?=\|[^\n]*\n[ \t]*\|?[ \t]*:?-{3,})""")
         return tableHeaderAfterText.replace(cleaned) { match -> match.groupValues[1] + "\n" }
+    }
+
+    /**
+     * Some providers append a second polished answer after a streamed draft. The two copies can
+     * differ only by whitespace inserted between Arabic characters, so compare a compact prefix
+     * while returning the original text unchanged. This is deliberately conservative: it only
+     * activates for a long repeated prefix and keeps the last copy.
+     */
+    private fun selectLastRepeatedAnswer(value: String): String {
+        val trimmed = value.trim()
+        if (trimmed.length < 120) return trimmed
+        val prefixChars = trimmed.take(100).filter(Char::isLetterOrDigit).take(18)
+        if (prefixChars.length < 12) return trimmed
+        val pattern = prefixChars.joinToString("\\s*") { Regex.escape(it.toString()) }
+        val occurrences = Regex(pattern).findAll(trimmed).toList()
+        val last = occurrences.lastOrNull() ?: return trimmed
+        val first = occurrences.firstOrNull() ?: return trimmed
+        return if (last.range.first > first.range.first + 64) trimmed.substring(last.range.first).trim() else trimmed
     }
 }

@@ -143,4 +143,19 @@ class ThinkingParserTest {
         assertEquals(response, ThinkingParser.parse(response).answer)
     }
 
+    @Test
+    fun `keeps the last polished answer when a provider repeats a streamed draft`() {
+        val response = """المستخدم يسأل: كم عدد سكان اليمن؟
+الإجابة النهائية:
+يبلغ عدد سكان اليم ن حوالي 43 مليون نسمة. مسودة طويلة ومكررة قبل الروابط.
+[1] مصدر قديم
+يبلغ عدد سكان اليمن حوالي 43 مليون نسمة، مع توقعات بارتفاع العدد إلى نحو 60 مليون بحلول عام 2050.
+[1] الرابط النهائي"""
+        val parsed = ThinkingParser.parse(response)
+        assertEquals(
+            "يبلغ عدد سكان اليمن حوالي 43 مليون نسمة، مع توقعات بارتفاع العدد إلى نحو 60 مليون بحلول عام 2050.\n[1] الرابط النهائي",
+            parsed.answer
+        )
+    }
+
 }
