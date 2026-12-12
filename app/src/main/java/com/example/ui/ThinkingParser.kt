@@ -23,25 +23,35 @@ object ThinkingParser {
     private val xmlClose = Regex("(?i)</think\\s*>")
     private val xmlOpenPrefix = "<think"
     private val textHeaders = listOf("Thinking Process:", "Thought:", "Reasoning:")
+    private val arabicInternalMarkers = listOf(
+        "المستخدم يسأل", "لدي نتائج بحث", "يجب أن أستخدمها", "من النتائج", "أفضل رقم",
+        "الصياغة", "هل يجب أن أذكر", "سأكتب الإجابة", "تأكد من تضمين",
+        "يجب أن أكون واضح", "ملاحظات داخلية", "التحليل الداخلي"
+    )
+    private val arabicFinalMarkers = listOf("الإجابة النهائية", "الإجابة", "الرد النهائي")
 
     fun parse(text: String): ParsedAssistantText {
         // Providers may mix a long Arabic draft with one or more <think> blocks. Handle the
         // outer draft first; otherwise the XML branch would expose everything before <think>.
-        val internalStart = arabicInternalStart.find(text)
-        if (internalStart != null) {
-            val finalHeaders = arabicFinalHeader.findAll(text, internalStart.range.first).toList()
+        val internalStartIndex = arabicInternalStart.find(text)?.range?.first
+            ?: findFlexibleMarker(text, arabicInternalMarkers)?.start
+        if (internalStartIndex != null) {
+            val finalHeaders = arabicFinalHeader.findAll(text, internalStartIndex).map { it.range }.toMutableList()
+            findFlexibleMarkers(text, arabicFinalMarkers, internalStartIndex).forEach { range ->
+                if (finalHeaders.none { it.first == range.first }) finalHeaders += range
+            }
             if (finalHeaders.isEmpty()) {
                 return ParsedAssistantText(
-                    thinking = text.substring(internalStart.range.first).trim(),
-                    answer = normalizeAnswerSpacing(text.substring(0, internalStart.range.first)),
+                    thinking = text.substring(internalStartIndex).trim(),
+                    answer = normalizeAnswerSpacing(text.substring(0, internalStartIndex)),
                     isThinking = true
                 )
             }
             // Draft answers may precede the actual final answer; keep only the last labeled answer.
-            val final = finalHeaders.last()
-            val rawAnswer = unwrapSingleQuote(text.substring(final.range.last + 1))
+            val final = finalHeaders.maxBy { it.first }
+            val rawAnswer = unwrapSingleQuote(text.substring(final.last + 1))
             return ParsedAssistantText(
-                thinking = text.substring(internalStart.range.first, final.range.first).trim(),
+                thinking = text.substring(internalStartIndex, final.first).trim(),
                 answer = normalizeAnswerSpacing(selectLastRepeatedAnswer(rawAnswer)),
                 isThinking = false
             )
@@ -199,6 +209,43 @@ object ThinkingParser {
                 suffix.removePrefix(label).all { it.isWhitespace() || it == ':' || it == '：' }
         }
         return lineStart.takeIf { suffix.isNotEmpty() && (prefix || completed) }
+    }
+
+    private data class FlexibleMarker(val start: Int, val endExclusive: Int)
+
+    private fun findFlexibleMarker(value: String, markers: List<String>, fromIndex: Int = 0): FlexibleMarker? =
+        findFlexibleMarkers(value, markers, fromIndex)
+            .minByOrNull { it.first }
+            ?.let { FlexibleMarker(it.first, it.last + 1) }
+
+    /** Matches labels even when a provider inserts spaces or line breaks between characters. */
+    private fun findFlexibleMarkers(value: String, markers: List<String>, fromIndex: Int = 0): List<IntRange> {
+        val compact = StringBuilder(value.length)
+        val originalIndex = ArrayList<Int>(value.length)
+        value.forEachIndexed { index, character ->
+            if (!character.isWhitespace()) {
+                compact.append(character)
+                originalIndex += index
+            }
+        }
+        val compactValue = compact.toString()
+        return markers.flatMap { marker ->
+            val target = marker.filterNot(Char::isWhitespace)
+            buildList {
+                var searchFrom = 0
+                while (searchFrom < compactValue.length) {
+                    val compactStart = compactValue.indexOf(target, searchFrom)
+                    if (compactStart < 0) break
+                    val start = originalIndex[compactStart]
+                    if (start >= fromIndex) {
+                        var end = originalIndex[compactStart + target.length - 1] + 1
+                        while (end < value.length && (value[end].isWhitespace() || value[end] == ':' || value[end] == '：')) end++
+                        add(start until end)
+                    }
+                    searchFrom = compactStart + 1
+                }
+            }
+        }
     }
 
     /** Keeps a Markdown table header at the start of its own line, including after </think>. */

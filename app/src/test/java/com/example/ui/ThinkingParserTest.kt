@@ -170,4 +170,15 @@ class ThinkingParserTest {
         assertTrue(parsed.thinking.contains("المستخدم يسأل"))
     }
 
+    @Test
+    fun `recognizes fragmented Arabic draft and final labels`() {
+        val response = """الم ستخدم يس أل: سؤال
+ل دي نت ائج بحث ويب مت احة.
+الإ جابة الن هائية:
+الجواب الن هائي فقط."""
+        val parsed = ThinkingParser.parse(response)
+        assertEquals("الجواب الن هائي فقط.", parsed.answer)
+        assertTrue(parsed.thinking.contains("الم ستخدم"))
+    }
+
 }
