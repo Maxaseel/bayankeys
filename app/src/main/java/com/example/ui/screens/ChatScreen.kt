@@ -34,7 +34,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -329,9 +328,17 @@ fun ChatScreen(
             total == 0 || (lastItem != null && lastItem.offset + lastItem.size <= layout.viewportEndOffset + 96)
         }.collect { nearBottom -> wasNearBottom = nearBottom }
     }
-    LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
+    LaunchedEffect(messages.size, messages.lastOrNull()?.id) {
         if (messages.isNotEmpty() && wasNearBottom) {
             animateToLatestMessage()
+        }
+    }
+    LaunchedEffect(messages.lastOrNull()?.text, isBusy, errorMessage) {
+        if (messages.isNotEmpty() && wasNearBottom) {
+            // Content grows in small streamed deltas; keep the bottom anchored without
+            // restarting a full animated scroll for every delta.
+            val lastIndex = listState.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0) listState.scrollToItem(lastIndex)
         }
     }
 
@@ -1147,7 +1154,7 @@ private fun ChatMessageBubble(
             }
         }
     } else {
-        Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = androidx.compose.ui.Modifier.size(28.dp)) {
                     Box(contentAlignment = Alignment.Center) {

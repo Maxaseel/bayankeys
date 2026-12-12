@@ -103,4 +103,44 @@ class ThinkingParserTest {
         assertEquals("| A | B |\n|---|---|\n|x|y|", parsed.answer)
     }
 
+    @Test
+    fun `hides Arabic research notes and returns only the final answer with sources`() {
+        val response = """المستخدم يسأل: كم عدد سكان اليمن؟
+لدي نتائج بحث ويب متاحة. يجب أن أستخدمها كمرجع فقط.
+من النتائج:
+- [1] مصدر أولي
+أفضل رقم واضح هو 43 مليوناً، لكن يجب أن أكون حذراً.
+الصياغة:
+هذا مسودّة جواب أولى.
+هل يجب أن أذكر الرقم القديم؟ قد يربك.
+سأكتب الإجابة بالعربية.
+الإجابة:
+"يبلغ عدد سكان اليمن حوالي 43 مليون نسمة [1]."
+المصادر:
+- [1] https://example.org/population"""
+        val parsed = ThinkingParser.parse(response)
+        assertTrue(parsed.thinking.contains("المستخدم يسأل"))
+        assertTrue(!parsed.answer.contains("يجب أن أستخدمها"))
+        assertTrue(!parsed.answer.contains("مسودّة"))
+        assertEquals("يبلغ عدد سكان اليمن حوالي 43 مليون نسمة [1].\nالمصادر:\n- [1] https://example.org/population", parsed.answer)
+    }
+
+    @Test
+    fun `does not leak Arabic analysis or partial answer header while streaming`() {
+        val response = "المستخدم يسأل: سؤال\nيجب أن أكون واضحاً.\nالإجابة: الجواب النهائي"
+        val marker = "الإجابة:"
+        for (index in 1 until marker.length) {
+            val parsed = ThinkingParser.parse(response.substring(0, response.indexOf(marker) + index))
+            assertTrue("Leaked draft: ${parsed.answer}", !parsed.answer.contains("يجب أن أكون"))
+        }
+        val final = ThinkingParser.parse(response)
+        assertEquals("الجواب النهائي", final.answer)
+    }
+
+    @Test
+    fun `leaves ordinary Arabic explanatory prose unchanged`() {
+        val response = "من النتائج نلاحظ ارتفاعاً في العدد، لذلك فالتقدير تقريبي."
+        assertEquals(response, ThinkingParser.parse(response).answer)
+    }
+
 }
