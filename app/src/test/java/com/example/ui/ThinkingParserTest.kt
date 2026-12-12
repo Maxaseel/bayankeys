@@ -158,4 +158,16 @@ class ThinkingParserTest {
         )
     }
 
+    @Test
+    fun `does not expose Arabic draft before an embedded think block`() {
+        val response = """المستخدم يسأل: سؤال
+لدي نتائج بحث ويب متاحة. يجب أن أستخدمها كمرجع فقط.
+<think>draft planning</think>
+الإجابة النهائية:
+الجواب النهائي فقط."""
+        val parsed = ThinkingParser.parse(response)
+        assertEquals("الجواب النهائي فقط.", parsed.answer)
+        assertTrue(parsed.thinking.contains("المستخدم يسأل"))
+    }
+
 }

@@ -25,6 +25,28 @@ object ThinkingParser {
     private val textHeaders = listOf("Thinking Process:", "Thought:", "Reasoning:")
 
     fun parse(text: String): ParsedAssistantText {
+        // Providers may mix a long Arabic draft with one or more <think> blocks. Handle the
+        // outer draft first; otherwise the XML branch would expose everything before <think>.
+        val internalStart = arabicInternalStart.find(text)
+        if (internalStart != null) {
+            val finalHeaders = arabicFinalHeader.findAll(text, internalStart.range.first).toList()
+            if (finalHeaders.isEmpty()) {
+                return ParsedAssistantText(
+                    thinking = text.substring(internalStart.range.first).trim(),
+                    answer = normalizeAnswerSpacing(text.substring(0, internalStart.range.first)),
+                    isThinking = true
+                )
+            }
+            // Draft answers may precede the actual final answer; keep only the last labeled answer.
+            val final = finalHeaders.last()
+            val rawAnswer = unwrapSingleQuote(text.substring(final.range.last + 1))
+            return ParsedAssistantText(
+                thinking = text.substring(internalStart.range.first, final.range.first).trim(),
+                answer = normalizeAnswerSpacing(selectLastRepeatedAnswer(rawAnswer)),
+                isThinking = false
+            )
+        }
+
         val firstOpenTag = xmlOpen.find(text)
         if (firstOpenTag != null) {
             val answer = StringBuilder()
@@ -85,26 +107,6 @@ object ThinkingParser {
                 else -> normalizeAnswerSpacing(text.substring(end + 1))
             }
             return ParsedAssistantText(thought, answer, false)
-        }
-
-        val internalStart = arabicInternalStart.find(text)
-        if (internalStart != null) {
-            val finalHeaders = arabicFinalHeader.findAll(text, internalStart.range.first).toList()
-            if (finalHeaders.isEmpty()) {
-                return ParsedAssistantText(
-                    thinking = text.substring(internalStart.range.first).trim(),
-                    answer = normalizeAnswerSpacing(text.substring(0, internalStart.range.first)),
-                    isThinking = true
-                )
-            }
-            // Draft answers may precede the actual final answer; keep only the last labeled answer.
-            val final = finalHeaders.last()
-            val rawAnswer = unwrapSingleQuote(text.substring(final.range.last + 1))
-            return ParsedAssistantText(
-                thinking = text.substring(internalStart.range.first, final.range.first).trim(),
-                answer = normalizeAnswerSpacing(selectLastRepeatedAnswer(rawAnswer)),
-                isThinking = false
-            )
         }
 
         val leadingTrimmed = text.trimStart()
