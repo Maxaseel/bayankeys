@@ -732,7 +732,8 @@ data class AiProviderConfig(
     val translationApiKey: String = "",
     val translationEndpoint: String = TranslationProviderType.GOOGLE_TRANSLATE.defaultEndpoint,
     val defaultTargetLanguage: TargetTranslateLanguage = TargetTranslateLanguage.ENGLISH,
-    val stream: Boolean = false
+    val stream: Boolean = false,
+    val youSearchApiKey: String = ""
 ) {
     fun keyFor(provider: AiProviderType = aiProvider): String =
         if (provider == AiProviderType.EXAM1 || provider == AiProviderType.GROKCLOUD) "no-key-needed" else aiApiKey

@@ -112,6 +112,8 @@ class BayanViewModel(
 
     private val _chatWebSearchEnabled = MutableStateFlow(false)
     val chatWebSearchEnabled: StateFlow<Boolean> = _chatWebSearchEnabled.asStateFlow()
+    private val _chatDeepThinkingEnabled = MutableStateFlow(false)
+    val chatDeepThinkingEnabled: StateFlow<Boolean> = _chatDeepThinkingEnabled.asStateFlow()
 
     val enabledLanguages: StateFlow<List<KeyboardLanguage>> = settings.enabledLanguagesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), listOf(KeyboardLanguage.ARABIC, KeyboardLanguage.ENGLISH))
@@ -293,6 +295,7 @@ class BayanViewModel(
             var reachedGenerationLimit = false
             var streamEndedUnexpectedly = false
             try {
+                val currentSearchQuery = conversation.lastOrNull { it.isUser }?.text.orEmpty()
                 val prompt = withContext(Dispatchers.Default) {
                     val currentUserText = conversation.lastOrNull { it.isUser }?.text.orEmpty()
                     val contextMessages = if (attachments.isNotEmpty()) emptyList() else conversation
@@ -323,9 +326,18 @@ class BayanViewModel(
                 }
                 val streamed = StringBuilder()
                 var lastUiUpdateNanos = 0L
+                val activeChatConfig = chatAiConfig.value
                 val webSearchEnabled = _chatWebSearchEnabled.value &&
-                    chatAiConfig.value.aiProvider == AiProviderType.GROKCLOUD
-                aiService.chatStream(prompt, attachments, chatAiConfig.value, webSearchEnabled).collect { chunk ->
+                    (activeChatConfig.youSearchApiKey.isNotBlank() || activeChatConfig.aiProvider == AiProviderType.GROKCLOUD) &&
+                    continuationSourceId == null
+                aiService.chatStream(
+                    prompt,
+                    attachments,
+                    activeChatConfig,
+                    webSearchEnabled,
+                    searchQuery = currentSearchQuery,
+                    deepThinkingEnabled = _chatDeepThinkingEnabled.value
+                ).collect { chunk ->
                     if (chunk == CHAT_STREAM_LENGTH_LIMIT_MARKER) {
                         reachedGenerationLimit = true
                     } else if (chunk == CHAT_STREAM_INTERRUPTED_MARKER) {
@@ -410,12 +422,15 @@ class BayanViewModel(
         _chatFetchedModelsState.value = FetchedModelsState.Idle
         _chatModelPricing.value = emptyMap()
         _chatModelCapabilities.value = emptyMap()
-        if (provider != AiProviderType.GROKCLOUD) _chatWebSearchEnabled.value = false
+        if (provider != AiProviderType.GROKCLOUD && chatAiConfig.value.youSearchApiKey.isBlank()) {
+            _chatWebSearchEnabled.value = false
+        }
         viewModelScope.launch { settings.selectChatAiProvider(provider) }
     }
 
     fun activateSavedChatCustomProvider(entity: CustomProviderEntity) {
         invalidateChatModelFetch()
+        if (chatAiConfig.value.youSearchApiKey.isBlank()) _chatWebSearchEnabled.value = false
         val savedModels = entity.fetchedModelsList()
         val providerKey = chatModelProviderKey(AiProviderType.CUSTOM, entity.id, entity.baseUrl)
         if (savedModels.isNotEmpty()) chatModelsByProvider[providerKey] = savedModels
@@ -441,7 +456,22 @@ class BayanViewModel(
     }
 
     fun setChatWebSearchEnabled(enabled: Boolean) {
-        _chatWebSearchEnabled.value = enabled && chatAiConfig.value.aiProvider == AiProviderType.GROKCLOUD
+        val config = chatAiConfig.value
+        _chatWebSearchEnabled.value = enabled &&
+            (config.youSearchApiKey.isNotBlank() || config.aiProvider == AiProviderType.GROKCLOUD)
+    }
+
+    fun setChatDeepThinkingEnabled(enabled: Boolean) {
+        _chatDeepThinkingEnabled.value = enabled
+    }
+
+    fun saveYouSearchApiKey(apiKey: String) {
+        viewModelScope.launch {
+            settings.saveYouSearchApiKey(apiKey)
+            if (apiKey.isBlank() && chatAiConfig.value.aiProvider != AiProviderType.GROKCLOUD) {
+                _chatWebSearchEnabled.value = false
+            }
+        }
     }
 
     fun selectChatAiModel(model: String) {

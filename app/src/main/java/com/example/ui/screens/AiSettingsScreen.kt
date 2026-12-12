@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -99,6 +100,7 @@ fun AiSettingsScreen(
     onDeleteCustomProvider: (CustomProviderEntity) -> Unit,
     onSaveTranslationConfig: (TranslationProviderType, String, String, TargetTranslateLanguage) -> Unit,
     onTestTranslationConnection: (TranslationProviderType, String, String, TargetTranslateLanguage) -> Unit,
+    onSaveYouSearchApiKey: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val clipboardManager = LocalClipboardManager.current
@@ -117,6 +119,9 @@ fun AiSettingsScreen(
     var transTargetLang by remember { mutableStateOf(aiConfig.defaultTargetLanguage) }
     var showTransKey by remember { mutableStateOf(false) }
     var transSavedBanner by remember { mutableStateOf(false) }
+    var youSearchApiKey by remember { mutableStateOf(aiConfig.youSearchApiKey) }
+    var showYouSearchKey by remember { mutableStateOf(false) }
+    var youSearchSavedBanner by remember { mutableStateOf(false) }
     val keyIsOptional = aiConfig.aiProvider.isApiKeyOptional(customBaseUrlInput)
 
     LaunchedEffect(
@@ -144,6 +149,10 @@ fun AiSettingsScreen(
         transApiKey = aiConfig.translationApiKey
         transEndpoint = aiConfig.translationEndpoint
         transTargetLang = aiConfig.defaultTargetLanguage
+    }
+
+    LaunchedEffect(aiConfig.youSearchApiKey) {
+        youSearchApiKey = aiConfig.youSearchApiKey
     }
 
     val fetchedModels = (fetchedModelsState as? FetchedModelsState.Success)?.models.orEmpty()
@@ -754,6 +763,63 @@ fun AiSettingsScreen(
                         }
 
                         ConnectionResultView(isAr = isAr, state = translationTestState)
+                    }
+                }
+
+                BayanCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        BayanSectionHeader(
+                            title = pick(isAr, "البحث في الويب (You.com)", "Web Search (You.com)"),
+                            subtitle = pick(
+                                isAr,
+                                "خدمة بحث مستقلة عن مزود الدردشة. تُضاف نتائجها كمصادر إلى سياق المحادثة.",
+                                "A standalone search service. Its results are added as source context to your selected chat provider."
+                            ),
+                            trailingContent = {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            }
+                        )
+                        OutlinedTextField(
+                            value = youSearchApiKey,
+                            onValueChange = {
+                                youSearchApiKey = it
+                                youSearchSavedBanner = false
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("you_search_api_key_input"),
+                            singleLine = true,
+                            label = { Text(pick(isAr, "مفتاح API الخاص بـ You.com", "You.com API key")) },
+                            visualTransformation = if (showYouSearchKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showYouSearchKey = !showYouSearchKey }) {
+                                    Icon(
+                                        if (showYouSearchKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = pick(isAr, "إظهار أو إخفاء المفتاح", "Show or hide key")
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        Button(
+                            onClick = {
+                                onSaveYouSearchApiKey(youSearchApiKey)
+                                youSearchSavedBanner = true
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("save_you_search_key_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(pick(isAr, "حفظ مفتاح البحث", "Save search key"))
+                        }
+                        if (youSearchSavedBanner) {
+                            StatusFeedbackPill(
+                                isSuccess = true,
+                                text = pick(isAr, "تم حفظ مفتاح You.com.", "You.com key saved.")
+                            )
+                        }
                     }
                 }
             }

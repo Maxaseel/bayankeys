@@ -104,6 +104,7 @@ class SettingsRepository(private val context: Context) {
         val CHAT_CUSTOM_NAME = stringPreferencesKey("chat_custom_provider_name")
         val CHAT_CUSTOM_API_KEY = stringPreferencesKey("chat_custom_api_key")
         val CHAT_CUSTOM_BASE_URL = stringPreferencesKey("chat_custom_base_url")
+        val YOU_SEARCH_API_KEY = stringPreferencesKey("you_search_api_key")
         val ACTIVE_CUSTOM_ID = longPreferencesKey("active_custom_provider_id")
         val ACTIVE_CUSTOM_NAME = stringPreferencesKey("active_custom_provider_name")
         val AI_CUSTOM_BASE_URL = stringPreferencesKey("ai_custom_base_url")
@@ -232,7 +233,8 @@ class SettingsRepository(private val context: Context) {
             translationEndpoint = prefs[Keys.TRANSLATION_ENDPOINT] ?: tProvider.defaultEndpoint.ifBlank {
                 TranslationProviderType.GOOGLE_TRANSLATE.defaultEndpoint
             },
-            defaultTargetLanguage = TargetTranslateLanguage.fromCode(prefs[Keys.TARGET_TRANSLATE_LANG])
+            defaultTargetLanguage = TargetTranslateLanguage.fromCode(prefs[Keys.TARGET_TRANSLATE_LANG]),
+            youSearchApiKey = prefs[Keys.YOU_SEARCH_API_KEY].orEmpty()
         )
     }
 
@@ -266,7 +268,8 @@ class SettingsRepository(private val context: Context) {
             translationProvider = TranslationProviderType.USE_AI,
             translationApiKey = "",
             translationEndpoint = "",
-            defaultTargetLanguage = TargetTranslateLanguage.ENGLISH
+            defaultTargetLanguage = TargetTranslateLanguage.ENGLISH,
+            youSearchApiKey = prefs[Keys.YOU_SEARCH_API_KEY].orEmpty()
         )
     }
 
@@ -515,6 +518,12 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.TRANSLATION_API_KEY] = apiKey.trim()
             prefs[Keys.TRANSLATION_ENDPOINT] = endpoint.trim().ifBlank { provider.defaultEndpoint }
             prefs[Keys.TARGET_TRANSLATE_LANG] = targetLanguage.code
+        }
+    }
+
+    suspend fun saveYouSearchApiKey(apiKey: String) {
+        context.bayanDataStore.edit { prefs ->
+            prefs[Keys.YOU_SEARCH_API_KEY] = apiKey.trim()
         }
     }
 

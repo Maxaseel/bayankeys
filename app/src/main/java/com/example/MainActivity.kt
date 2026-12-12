@@ -277,6 +277,8 @@ private fun BayanAppShell(
     val imeStatus by viewModel.imeStatus.collectAsStateWithLifecycle()
     val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
     val chatAiConfig by viewModel.chatAiConfig.collectAsStateWithLifecycle()
+    val chatWebSearchEnabled by viewModel.chatWebSearchEnabled.collectAsStateWithLifecycle()
+    val chatDeepThinkingEnabled by viewModel.chatDeepThinkingEnabled.collectAsStateWithLifecycle()
     val chatFetchedModelsState by viewModel.chatFetchedModelsState.collectAsStateWithLifecycle()
     val chatModelPricing by viewModel.chatModelPricing.collectAsStateWithLifecycle()
     val chatModelCapabilities by viewModel.chatModelCapabilities.collectAsStateWithLifecycle()
@@ -603,6 +605,8 @@ private fun BayanAppShell(
                             errorMessage = chatError,
                             temporaryChat = temporaryChat,
                             chatAiConfig = chatAiConfig,
+                            webSearchEnabled = chatWebSearchEnabled,
+                            deepThinkingEnabled = chatDeepThinkingEnabled,
                             chatModelsState = chatFetchedModelsState,
                             chatModelPricing = chatModelPricing,
                             chatModelCapabilities = chatModelCapabilities,
@@ -613,6 +617,9 @@ private fun BayanAppShell(
                             onSaveChatAiCredentials = viewModel::saveChatAiCredentials,
                             onFetchChatModels = viewModel::fetchChatModels,
                             onSend = viewModel::sendChatMessage,
+                            onToggleWebSearch = viewModel::setChatWebSearchEnabled,
+                            onToggleDeepThinking = viewModel::setChatDeepThinkingEnabled,
+                            onOpenAiSettings = { navigateToChild(Routes.AI_API) },
                             onStopGeneration = viewModel::stopChatGeneration,
                             onRegenerate = viewModel::regenerateChatReply,
                             onContinueResponse = viewModel::continueChatResponse,
@@ -664,7 +671,8 @@ private fun BayanAppShell(
                             onActivateSavedCustomProvider = viewModel::activateSavedCustomProvider,
                             onDeleteCustomProvider = viewModel::deleteCustomProvider,
                             onSaveTranslationConfig = viewModel::saveTranslationConfig,
-                            onTestTranslationConnection = viewModel::testTranslationConnection
+                            onTestTranslationConnection = viewModel::testTranslationConnection,
+                            onSaveYouSearchApiKey = viewModel::saveYouSearchApiKey
                         )
                     }
                     composable(Routes.THEME) {

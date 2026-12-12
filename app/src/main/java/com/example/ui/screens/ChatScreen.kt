@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
+import android.speech.RecognizerIntent
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
@@ -27,6 +29,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +61,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -184,6 +189,8 @@ fun ChatScreen(
     errorMessage: String?,
     temporaryChat: Boolean,
     chatAiConfig: AiProviderConfig,
+    webSearchEnabled: Boolean,
+    deepThinkingEnabled: Boolean,
     chatModelsState: FetchedModelsState,
     chatModelPricing: Map<String, AiModelPricing>,
     chatModelCapabilities: Map<String, AiModelCapabilities>,
@@ -194,6 +201,9 @@ fun ChatScreen(
     onSaveChatAiCredentials: (String, String?) -> Unit,
     onFetchChatModels: () -> Unit,
     onSend: (String, List<ChatAttachment>) -> Unit,
+    onToggleWebSearch: (Boolean) -> Unit,
+    onToggleDeepThinking: (Boolean) -> Unit,
+    onOpenAiSettings: () -> Unit,
     onStopGeneration: () -> Unit,
     onRegenerate: () -> Unit,
     onContinueResponse: () -> Unit,
@@ -209,6 +219,12 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var draft by remember { mutableStateOf("") }
+    val speechInputLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val recognized = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (recognized.isNotBlank()) draft = listOf(draft.trimEnd(), recognized).filter(String::isNotBlank).joinToString(" ")
+        }
+    }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
     var showModelDialog by remember { mutableStateOf(false) }
     var showAttachmentSheet by remember { mutableStateOf(false) }
@@ -585,28 +601,105 @@ fun ChatScreen(
                         maxLines = 6, enabled = !isBusy,
                         shape = RoundedCornerShape(18.dp)
                     )
-                    Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { showAttachmentSheet = true }, enabled = !isBusy) { Icon(painterResource(com.example.R.drawable.ic_add_pdf_menu), pick(isAr, "إرفاق أو إضافة", "Attach or add")) }
-                        Spacer(androidx.compose.ui.Modifier.weight(1f))
-                        if (isBusy) {
-                            IconButton(onClick = onStopGeneration) {
-                                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = CircleShape) { Icon(Icons.Rounded.Stop, pick(isAr, "إيقاف التوليد", "Stop generating"), tint = MaterialTheme.colorScheme.onErrorContainer, modifier = androidx.compose.ui.Modifier.padding(9.dp).size(21.dp)) }
+                    val canUseWebSearch = chatAiConfig.youSearchApiKey.isNotBlank() || chatAiConfig.aiProvider == AiProviderType.GROKCLOUD
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isBusy) {
+                                    IconButton(onClick = onStopGeneration) {
+                                        Surface(color = MaterialTheme.colorScheme.errorContainer, shape = CircleShape) {
+                                            Icon(Icons.Rounded.Stop, pick(isAr, "إيقاف التوليد", "Stop generating"), tint = MaterialTheme.colorScheme.onErrorContainer, modifier = androidx.compose.ui.Modifier.padding(9.dp).size(21.dp))
+                                        }
+                                    }
+                                } else {
+                                    val hasMessage = draft.isNotBlank() || pendingAttachments.isNotEmpty()
+                                    IconButton(onClick = {
+                                        if (hasMessage) {
+                                            onSend(draft.trim(), pendingAttachments)
+                                            draft = ""
+                                            pendingAttachments = emptyList()
+                                        } else {
+                                            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isAr) "ar" else "en")
+                                                putExtra(RecognizerIntent.EXTRA_PROMPT, pick(isAr, "تحدث لإملاء رسالتك", "Speak your message"))
+                                            }
+                                            runCatching { speechInputLauncher.launch(speechIntent) }
+                                                .onFailure { Toast.makeText(context, pick(isAr, "الإملاء الصوتي غير متاح على هذا الجهاز", "Voice input is unavailable"), Toast.LENGTH_SHORT).show() }
+                                        }
+                                    }) {
+                                        Icon(
+                                            if (hasMessage) Icons.Rounded.Send else Icons.Rounded.Mic,
+                                            contentDescription = if (hasMessage) pick(isAr, "إرسال", "Send") else pick(isAr, "إملاء صوتي", "Voice input"),
+                                            tint = if (hasMessage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = androidx.compose.ui.Modifier.size(25.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = { showAttachmentSheet = true }, enabled = !isBusy) {
+                                    Icon(painterResource(com.example.R.drawable.ic_add_pdf_menu), pick(isAr, "إرفاق أو إضافة", "Attach or add"))
+                                }
                             }
-                        } else {
-                            IconButton(onClick = {
-                                val text = draft.trim()
-                                if (text.isNotBlank() || pendingAttachments.isNotEmpty()) {
-                                    onSend(text, pendingAttachments); draft = ""; pendingAttachments = emptyList()
-                                }
-                            }, enabled = draft.isNotBlank() || pendingAttachments.isNotEmpty()) {
-                                Surface(color = if (draft.isNotBlank() || pendingAttachments.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, shape = CircleShape) {
-                                    Icon(painterResource(com.example.R.drawable.ic_send), pick(isAr, "إرسال", "Send"), tint = if (draft.isNotBlank() || pendingAttachments.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(10.dp).size(20.dp))
-                                }
+                            Spacer(androidx.compose.ui.Modifier.weight(1f))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                ChatModePill(
+                                    label = pick(isAr, "بحث", "Search"),
+                                    icon = Icons.Rounded.Language,
+                                    selected = canUseWebSearch && webSearchEnabled,
+                                    contentDescription = if (canUseWebSearch) {
+                                        pick(isAr, "تبديل بحث الويب عبر ${if (chatAiConfig.youSearchApiKey.isNotBlank()) "You.com" else "GrokCloud"}", "Toggle web search via ${if (chatAiConfig.youSearchApiKey.isNotBlank()) "You.com" else "GrokCloud"}")
+                                    } else pick(isAr, "إعداد مفتاح You.com للبحث في الويب", "Set up a You.com key for web search"),
+                                    onClick = {
+                                        if (canUseWebSearch) onToggleWebSearch(!webSearchEnabled) else onOpenAiSettings()
+                                    }
+                                )
+                                ChatModePill(
+                                    label = pick(isAr, "تفكير", "Think"),
+                                    icon = Icons.Rounded.Psychology,
+                                    selected = deepThinkingEnabled,
+                                    contentDescription = pick(isAr, "تبديل وضع التفكير", "Toggle careful response mode"),
+                                    onClick = { onToggleDeepThinking(!deepThinkingEnabled) }
+                                )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ChatModePill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    val containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val foregroundColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    Surface(
+        onClick = onClick,
+        shape = shape,
+        color = containerColor,
+        modifier = androidx.compose.ui.Modifier.border(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.42f) else MaterialTheme.colorScheme.outlineVariant,
+            shape
+        )
+    ) {
+        Row(
+            modifier = androidx.compose.ui.Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Text(label, color = foregroundColor, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+            Icon(icon, contentDescription = contentDescription, tint = foregroundColor, modifier = androidx.compose.ui.Modifier.size(23.dp))
         }
     }
 }
