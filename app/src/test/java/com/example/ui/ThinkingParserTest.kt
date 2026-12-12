@@ -77,4 +77,30 @@ class ThinkingParserTest {
         assertEquals("| A | B |\n|---|---|\n|x|y|", parsed.answer)
     }
 
+    @Test
+    fun `removes every tagged reasoning block between answer fragments`() {
+        val parsed = ThinkingParser.parse(
+            "We<think>private thought one.</think> need respond<think>private thought two.</think> in Arabic."
+        )
+        assertEquals("private thought one.\n\nprivate thought two.", parsed.thinking)
+        assertEquals("We need respond in Arabic.", parsed.answer)
+        assertTrue(!parsed.isThinking)
+    }
+
+    @Test
+    fun `keeps an incomplete final reasoning block out of the answer during streaming`() {
+        val parsed = ThinkingParser.parse("Keep<think>first thought.</think> these words<think>still reasoning")
+        assertEquals("first thought.\n\nstill reasoning", parsed.thinking)
+        assertEquals("Keep these words", parsed.answer)
+        assertTrue(parsed.isThinking)
+    }
+
+    @Test
+    fun `withholds a partial think tag after a completed reasoning block`() {
+        val parsed = ThinkingParser.parse("Answer<think>private.</think> continues<thi")
+        assertEquals("private.", parsed.thinking)
+        assertEquals("Answer continues", parsed.answer)
+        assertTrue(parsed.isThinking)
+    }
+
 }
