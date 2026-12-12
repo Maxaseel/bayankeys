@@ -318,6 +318,8 @@ private fun BayanAppShell(
     val temporaryChat by viewModel.temporaryChat.collectAsStateWithLifecycle()
     val transcriptionState by transcriptionViewModel.uiState.collectAsStateWithLifecycle()
     var pendingProofreadHistoryId by remember { mutableStateOf<Long?>(null) }
+    var pendingProofreadUserMessageId by remember { mutableStateOf<Long?>(null) }
+    var pendingProofreadSawBusy by remember { mutableStateOf(false) }
 
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
@@ -340,13 +342,28 @@ private fun BayanAppShell(
         navController.navigate(route) { launchSingleTop = true }
     }
 
-    LaunchedEffect(chatMessages, chatBusy, pendingProofreadHistoryId) {
+    LaunchedEffect(chatMessages, chatBusy, pendingProofreadHistoryId, pendingProofreadUserMessageId, pendingProofreadSawBusy) {
         val sourceId = pendingProofreadHistoryId
-        val finalMessage = chatMessages.lastOrNull()
-        if (sourceId != null && !chatBusy && finalMessage != null && !finalMessage.isUser && !finalMessage.responseIncomplete && finalMessage.text.isNotBlank()) {
-            val corrected = ThinkingParser.parse(finalMessage.text).answer.trim()
-            if (corrected.isNotBlank()) transcriptionViewModel.saveCorrectedAlternative(sourceId, corrected)
-            pendingProofreadHistoryId = null
+        val userMessageId = pendingProofreadUserMessageId
+        val requestIndex = userMessageId?.let { id -> chatMessages.indexOfFirst { it.id == id && it.isUser } } ?: -1
+        if (sourceId != null && userMessageId != null) {
+            if (chatBusy) {
+                pendingProofreadSawBusy = true
+            } else if (pendingProofreadSawBusy && requestIndex >= 0) {
+                val correctionResponse = chatMessages.drop(requestIndex + 1).firstOrNull { !it.isUser }
+                if (correctionResponse?.responseIncomplete == true) {
+                    // Keep tracking this request: the user may continue the partial answer.
+                    pendingProofreadSawBusy = false
+                } else {
+                    if (correctionResponse != null && correctionResponse.text.isNotBlank()) {
+                        val corrected = ThinkingParser.parse(correctionResponse.text).answer.trim()
+                        if (corrected.isNotBlank()) transcriptionViewModel.stageCorrectedAlternative(sourceId, corrected)
+                    }
+                    pendingProofreadHistoryId = null
+                    pendingProofreadUserMessageId = null
+                    pendingProofreadSawBusy = false
+                }
+            }
         }
     }
 
@@ -737,16 +754,25 @@ private fun BayanAppShell(
                             onSelectHistory = transcriptionViewModel::selectHistory,
                             onSetMaxWordsPerLine = transcriptionViewModel::setMaxWordsPerLine,
                             onSaveEditedTranscript = transcriptionViewModel::saveEditedTranscript,
+                            onSaveCorrectedAlternative = transcriptionViewModel::saveCorrectedAlternative,
+                            onDiscardCorrectedAlternative = transcriptionViewModel::discardCorrectedAlternative,
+                            onCorrectedAlternativeSaveAcknowledged = transcriptionViewModel::acknowledgeCorrectedAlternativeSaved,
                             onOpenProviderSettings = { navigateTo(Routes.EXTENSIONS) },
                             onChatWithTranscript = { name, transcript ->
                                 viewModel.startChatWithContext(name, transcript)
                                 navigateTo(Routes.CHAT)
                             },
                             onProofreadTranscript = { sourceId, instructions, attachment ->
-                                pendingProofreadHistoryId = sourceId
-                                viewModel.startNewChat(temporary = false)
-                                viewModel.sendChatMessage(instructions, listOf(attachment))
-                                navigateTo(Routes.CHAT)
+                                if (!viewModel.chatBusy.value) {
+                                    viewModel.startNewChat(temporary = false)
+                                    viewModel.sendChatMessage(instructions, listOf(attachment))
+                                    val sentUserMessageId = viewModel.chatMessages.value.lastOrNull { it.isUser }?.id
+                                    val requestStarted = sentUserMessageId != null && viewModel.chatBusy.value
+                                    pendingProofreadHistoryId = sourceId.takeIf { requestStarted }
+                                    pendingProofreadUserMessageId = sentUserMessageId.takeIf { requestStarted }
+                                    pendingProofreadSawBusy = false
+                                    navigateTo(Routes.CHAT)
+                                }
                             },
                             onClearMessage = transcriptionViewModel::clearMessage,
                             onCompletionNoticeConsumed = transcriptionViewModel::acknowledgeCompletionNotice,

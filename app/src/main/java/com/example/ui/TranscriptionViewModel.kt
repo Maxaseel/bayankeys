@@ -53,7 +53,12 @@ data class TranscriptionUiState(
     val currentSrt: String? = null,
     val completedTranscriptId: Long? = null,
     val completedTranscriptCount: Int = 0,
-    val completedFileCount: Int = 0
+    val completedFileCount: Int = 0,
+    val pendingCorrectedTranscriptSourceId: Long? = null,
+    val pendingCorrectedTranscript: String? = null,
+    val isSavingCorrectedTranscript: Boolean = false,
+    val correctedTranscriptSaved: Boolean = false,
+    val correctedTranscriptSaveError: String? = null
 )
 
 class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
@@ -278,22 +283,75 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
         }
     }
 
-    fun saveCorrectedAlternative(sourceId: Long, correctedText: String) {
-        if (correctedText.isBlank()) return
+    /** Holds a corrected reply in transient UI state; this does not create a history record. */
+    fun stageCorrectedAlternative(sourceId: Long, correctedText: String) {
+        val cleaned = correctedText.trim()
+        if (cleaned.isBlank()) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                val source = dao.getTranscriptionById(sourceId) ?: return@withContext
-                dao.upsertTranscription(
-                    source.copy(
-                        id = 0,
-                        originalName = "${source.originalName} — نسخة مصححة",
-                        createdAt = System.currentTimeMillis(),
-                        transcript = correctedText,
-                        wordsJson = "[]"
+            val sourceExists = withContext(Dispatchers.IO) { dao.getTranscriptionById(sourceId) != null }
+            if (!sourceExists) return@launch
+            mutableState.value = mutableState.value.copy(
+                pendingCorrectedTranscriptSourceId = sourceId,
+                pendingCorrectedTranscript = cleaned,
+                isSavingCorrectedTranscript = false,
+                correctedTranscriptSaved = false,
+                correctedTranscriptSaveError = null
+            )
+        }
+    }
+
+    /** Persists the staged corrected copy only after an explicit save action from the user. */
+    fun saveCorrectedAlternative(sourceId: Long, correctedText: String) {
+        if (correctedText.isBlank() || mutableState.value.isSavingCorrectedTranscript) return
+        mutableState.value = mutableState.value.copy(
+            isSavingCorrectedTranscript = true,
+            correctedTranscriptSaveError = null
+        )
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val source = dao.getTranscriptionById(sourceId)
+                        ?: error("The original transcript is no longer available.")
+                    dao.upsertTranscription(
+                        source.copy(
+                            id = 0,
+                            originalName = "${source.originalName} — نسخة مصححة",
+                            createdAt = System.currentTimeMillis(),
+                            transcript = correctedText.trim(),
+                            wordsJson = "[]"
+                        )
                     )
+                }
+            }
+            mutableState.value = if (result.isSuccess) {
+                mutableState.value.copy(
+                    pendingCorrectedTranscriptSourceId = null,
+                    pendingCorrectedTranscript = null,
+                    isSavingCorrectedTranscript = false,
+                    correctedTranscriptSaved = true,
+                    correctedTranscriptSaveError = null
+                )
+            } else {
+                mutableState.value.copy(
+                    isSavingCorrectedTranscript = false,
+                    correctedTranscriptSaveError = result.exceptionOrNull()?.message
+                        ?: "Could not save the corrected transcript."
                 )
             }
         }
+    }
+
+    fun discardCorrectedAlternative() {
+        if (mutableState.value.isSavingCorrectedTranscript) return
+        mutableState.value = mutableState.value.copy(
+            pendingCorrectedTranscriptSourceId = null,
+            pendingCorrectedTranscript = null,
+            correctedTranscriptSaveError = null
+        )
+    }
+
+    fun acknowledgeCorrectedAlternativeSaved() {
+        mutableState.value = mutableState.value.copy(correctedTranscriptSaved = false)
     }
 
     fun setLanguage(languageCode: String?) {

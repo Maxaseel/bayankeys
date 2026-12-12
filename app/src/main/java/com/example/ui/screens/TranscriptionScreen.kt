@@ -105,6 +105,9 @@ fun TranscriptionScreen(
     onSelectHistory: (Long) -> Unit,
     onSetMaxWordsPerLine: (Int) -> Unit,
     onSaveEditedTranscript: (Long, String) -> Unit,
+    onSaveCorrectedAlternative: (Long, String) -> Unit,
+    onDiscardCorrectedAlternative: () -> Unit,
+    onCorrectedAlternativeSaveAcknowledged: () -> Unit,
     onOpenProviderSettings: () -> Unit,
     onChatWithTranscript: (String, String) -> Unit,
     onProofreadTranscript: (Long, String, ChatAttachment) -> Unit,
@@ -146,6 +149,12 @@ fun TranscriptionScreen(
             Toast.LENGTH_SHORT
         ).show()
         onCompletionNoticeConsumed()
+    }
+    LaunchedEffect(state.correctedTranscriptSaved) {
+        if (state.correctedTranscriptSaved) {
+            snackbar.showSnackbar(pick(isAr, "تم حفظ النسخة المصححة في سجل التفريغ", "Corrected copy saved to transcription history"))
+            onCorrectedAlternativeSaveAcknowledged()
+        }
     }
     val matches = remember(transcript, searchQuery) {
         if (searchQuery.isBlank()) emptyList() else Regex(Regex.escape(searchQuery), RegexOption.IGNORE_CASE).findAll(transcript).toList()
@@ -539,6 +548,55 @@ fun TranscriptionScreen(
                     historyExportSelectionMode = false
                     selectedHistoryIds = emptySet()
                 }) { Text(pick(isAr, "إغلاق", "Close")) }
+            }
+        )
+    }
+    val correctedDraft = state.pendingCorrectedTranscript
+    val correctedSourceId = state.pendingCorrectedTranscriptSourceId
+    if (correctedDraft != null && correctedSourceId != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.isSavingCorrectedTranscript) onDiscardCorrectedAlternative()
+            },
+            title = { Text(pick(isAr, "نتيجة تصحيح القواعد", "Grammar correction result")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        pick(
+                            isAr,
+                            "هذه نسخة مؤقتة. لن تُضاف إلى سجل التفريغ إلا إذا اخترت حفظها.",
+                            "This is a temporary copy. It will not be added to transcription history unless you choose to save it."
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())
+                    ) {
+                        Text(correctedDraft, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    state.correctedTranscriptSaveError?.let { error ->
+                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onSaveCorrectedAlternative(correctedSourceId, correctedDraft) },
+                    enabled = !state.isSavingCorrectedTranscript
+                ) {
+                    Text(
+                        if (state.isSavingCorrectedTranscript) pick(isAr, "جارٍ الحفظ…", "Saving…")
+                        else pick(isAr, "حفظ كنسخة في السجل", "Save copy to history")
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDiscardCorrectedAlternative, enabled = !state.isSavingCorrectedTranscript) {
+                    Text(pick(isAr, "تجاهل", "Discard"))
+                }
             }
         )
     }
