@@ -154,8 +154,8 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(horizontal = BayanDimens.spacingMd, vertical = BayanDimens.spacingLg),
+        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
@@ -165,12 +165,12 @@ fun HomeScreen(
             ) {
                 // Hero Card with generated illustration
                 Card(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = BayanShapes.extraLarge,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = BayanDimens.cardElevation),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().height(190.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(208.dp)) {
                         Image(
                             painter = painterResource(id = R.drawable.img_keyboard_hero_1795539755533),
                             contentDescription = pick(isAr, "لوحة بيان الذكية", "Bayan AI Keyboard"),
@@ -250,7 +250,7 @@ fun HomeScreen(
                     title = pick(isAr, "ابدأ بسرعة", "Quick actions"),
                     subtitle = pick(isAr, "أدواتك اليومية في مكان واحد", "Your everyday tools in one place")
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd), modifier = Modifier.fillMaxWidth()) {
                     HomeQuickAction(
                         title = pick(isAr, "الدردشة", "Chat"),
                         description = pick(isAr, "ابدأ محادثة", "Start a chat"),
@@ -266,7 +266,7 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd), modifier = Modifier.fillMaxWidth()) {
                     HomeQuickAction(
                         title = pick(isAr, "ترجمة", "Translate"),
                         description = pick(isAr, "ترجمة نص تجريبي", "Translate test text"),
@@ -381,7 +381,7 @@ fun HomeScreen(
                 // Quick Metrics Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
                 ) {
                     MetricPillCard(
                         icon = Icons.Rounded.SmartToy,
@@ -776,15 +776,23 @@ private fun MetricPillCard(
 ) {
     Card(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
+        shape = BayanShapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        modifier = modifier.border(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant, BayanShapes.large)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            Box(
+                modifier = Modifier
+                    .size(BayanDimens.iconTileSmall)
+                    .clip(BayanShapes.medium)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            }
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
@@ -813,8 +821,8 @@ private fun HomeQuickAction(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = BayanShapes.medium,
-        color = MaterialTheme.colorScheme.surface,
+        shape = BayanShapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier.heightIn(min = BayanDimens.iconTileLarge + BayanDimens.spacingMd)
     ) {

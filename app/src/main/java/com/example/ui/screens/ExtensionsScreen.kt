@@ -84,33 +84,33 @@ fun ExtensionsScreen(
         ExtensionCard(Icons.Rounded.Info, "حول بيان", "About Bayan", onOpenAbout)
     )
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BayanDimens.spacingMd, vertical = BayanDimens.spacingSm),
-        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BayanDimens.spacingMd, vertical = BayanDimens.spacingMd),
+        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
     ) {
         BayanSectionHeader(
             title = pick(isAr, "الإعدادات والملحقات", "Settings & Extensions"),
             subtitle = pick(isAr, "كل أدوات التطبيق في مكان واحد", "All app tools in one place")
         )
         cards.chunked(2).forEach { rowCards ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)) {
                 rowCards.forEach { card ->
                     Surface(
                         onClick = card.onClick,
                         shape = BayanShapes.large,
-                        color = MaterialTheme.colorScheme.surface,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = androidx.compose.foundation.BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = BayanDimens.cardElevation,
-                        modifier = Modifier.weight(1f).heightIn(min = BayanDimens.touchTarget * 2)
+                        modifier = Modifier.weight(1f).heightIn(min = BayanDimens.touchTarget * 2 + BayanDimens.spacingSm)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth().padding(BayanDimens.cardPaddingCompact),
+                            modifier = Modifier.fillMaxWidth().padding(BayanDimens.cardPadding),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
                         ) {
                             BayanIconTile(
                                 icon = card.icon,
                                 contentDescription = pick(isAr, card.ar, card.en),
-                                size = BayanDimens.iconTileSmall
+                                size = BayanDimens.iconTileLarge
                             )
                             Text(
                                 pick(isAr, card.ar, card.en),

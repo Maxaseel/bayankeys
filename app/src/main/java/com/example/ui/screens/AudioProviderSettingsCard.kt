@@ -110,9 +110,9 @@ fun AudioProviderSettingsCard(
     }
 
     BayanCard(modifier = modifier.fillMaxWidth().animateContentSize()) {
-        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -191,7 +191,7 @@ fun AudioProviderSettingsCard(
                     )
                 }
 
-                Text(pick(isAr, "اللغة والتنسيق", "Language & formatting"), fontWeight = FontWeight.SemiBold)
+                Text(pick(isAr, "اللغة والتنسيق", "Language & formatting"), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(pick(isAr, "لغة التفريغ", "Transcription language"), modifier = Modifier.weight(1f))
                     androidx.compose.foundation.layout.Box {

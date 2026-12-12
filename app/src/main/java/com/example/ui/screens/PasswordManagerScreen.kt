@@ -195,8 +195,8 @@ fun PasswordManagerScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
@@ -237,8 +237,8 @@ fun PasswordManagerScreen(
                     modifier = Modifier.fillMaxWidth().height(44.dp).testTag("add_password_button")
                 )
                 copiedNotice?.let { notice ->
-                    Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF10B981).copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
-                        Text(notice, color = Color(0xFF10B981), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        Text(notice, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                     }
                 }
             }
@@ -299,8 +299,8 @@ fun PasswordManagerScreen(
                                 focusManager.clearFocus(force = true)
                                 inspectingEntryId = entry.id
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier
                                 .widthIn(max = 680.dp)
@@ -337,7 +337,7 @@ fun PasswordManagerScreen(
                                             Text(entry.username, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
-                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Inspect credentials", tint = Color(0xFF3B82F6), modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Inspect credentials", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -386,7 +386,7 @@ private fun CredentialPopupDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Outlined.Person, contentDescription = null, tint = Color(0xFF3B82F6))
+                        Icon(Icons.Outlined.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
                             text = entry.username,
                             style = MaterialTheme.typography.bodyMedium,
@@ -411,7 +411,7 @@ private fun CredentialPopupDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFF3B82F6))
+                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
                             text = if (reveal) entry.password else "•".repeat(entry.password.length.coerceIn(8, 14)),
                             style = MaterialTheme.typography.bodyMedium,

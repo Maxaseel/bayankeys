@@ -246,8 +246,8 @@ fun ClipboardDictionaryScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
@@ -403,8 +403,8 @@ private fun ClipCard(
     var dragY by remember(clip.id) { mutableStateOf(0f) }
     var expanded by remember(clip.id) { mutableStateOf(false) }
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (pinned) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        shape = RoundedCornerShape(20.dp),
+        color = if (pinned) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         border = BorderStroke(if (pinned) 1.5.dp else 1.dp, if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
         modifier = modifier
             .then(if (pinned) Modifier.height(if (expanded) 280.dp else 148.dp) else Modifier)
@@ -446,7 +446,7 @@ private fun ClipCard(
             }
         }
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (pinned) Text(pick(isAr, "مثبت", "Pinned"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             Box(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),

@@ -414,20 +414,20 @@ fun ChatScreen(
                 .navigationBarsPadding()
         ) {
             Row(
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 IconButton(onClick = { scope.launch { drawerState.open() } }) {
                     Icon(Icons.Rounded.Menu, contentDescription = pick(isAr, "سجل المحادثات", "Chat history"))
                 }
                 Surface(
                     onClick = { showModelDialog = true },
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = androidx.compose.ui.Modifier.weight(1f)
                 ) {
-                    Row(modifier = androidx.compose.ui.Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
                         Spacer(androidx.compose.ui.Modifier.width(9.dp))
                         Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
@@ -570,9 +570,9 @@ fun ChatScreen(
             }
             BayanCard(
                 modifier = androidx.compose.ui.Modifier.fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 4.dp)
+                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp, top = 6.dp)
                     .imePadding()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f), RoundedCornerShape(28.dp))
             ) {
                 Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 2.dp, vertical = 0.dp)) {
                     OutlinedTextField(
@@ -1046,8 +1046,8 @@ private fun ChatMessageBubble(
     val copyText: (String) -> Unit = { value -> clipboard?.setPrimaryClip(ClipData.newPlainText("Bayan", value)) }
     if (message.isUser) {
         Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 6.dp)) {
-                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 15.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp)) {
+                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 17.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (message.text.isNotBlank()) SelectionContainer { Text(message.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer) }
                     message.attachments.forEach { ChatMediaAttachmentRow(it, isAr) }
                 }

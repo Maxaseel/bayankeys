@@ -150,8 +150,8 @@ fun AiSettingsScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
@@ -786,7 +786,7 @@ private fun StatusFeedbackPill(isSuccess: Boolean, text: String) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (isSuccess) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-        else MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+        else MaterialTheme.colorScheme.errorContainer,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -803,7 +803,7 @@ private fun StatusFeedbackPill(isSuccess: Boolean, text: String) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (isSuccess) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.error
+                color = if (isSuccess) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
             )
         }
     }

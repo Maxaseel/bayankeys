@@ -230,8 +230,8 @@ fun BotAssistantHubScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             Row(
@@ -377,7 +377,7 @@ fun BotAssistantHubScreen(
                             Surface(
                                 onClick = { onRunBuiltinActionInPlayground(action) },
                                 shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(54.dp)
@@ -425,7 +425,7 @@ fun BotAssistantPromoCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
         modifier = modifier
             .fillMaxWidth()
             .border(
@@ -446,13 +446,13 @@ fun BotAssistantPromoCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF4F8FF7)),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SmartToy,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -899,7 +899,7 @@ fun CreateOrEditBotScreen(
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             // Top bar matching Reference Image 1
             item {
@@ -1063,7 +1063,7 @@ fun CreateOrEditBotScreen(
                     Surface(
                         onClick = { showKnowledgeChooser = true },
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
@@ -1077,13 +1077,13 @@ fun CreateOrEditBotScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Add,
                                 contentDescription = null,
-                                tint = Color(0xFF4F8FF7),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = pick(isAr, "إضافة مصدر للمعرفة", "Add knowledge source"),
-                                color = Color(0xFF4F8FF7),
+                                color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )

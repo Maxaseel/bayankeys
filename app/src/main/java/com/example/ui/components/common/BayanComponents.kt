@@ -16,9 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.ui.res.painterResource
-import com.example.R
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -35,13 +35,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.ui.theme.BayanDimens
-import com.example.ui.theme.BayanShapes
 
 @Composable
 fun BayanCard(
@@ -50,14 +51,14 @@ fun BayanCard(
 ) {
     Card(
         modifier = modifier,
-        shape = BayanShapes.large,
+        shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = BayanDimens.cardElevation)
+        border = BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 2.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(BayanDimens.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm),
+            verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd),
             content = content
         )
     }
@@ -72,15 +73,20 @@ fun BayanSectionHeader(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingXs)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        Box(
+            Modifier.size(width = 4.dp, height = if (subtitle.isNullOrBlank()) 28.dp else 38.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.78f))
+        )
         trailingContent?.invoke()
     }
 }
@@ -97,16 +103,15 @@ fun BayanSwitchRow(
     Row(
         modifier = modifier.fillMaxWidth()
             .heightIn(min = BayanDimens.touchTarget)
+            .clip(MaterialTheme.shapes.medium)
             .clickable(enabled = enabled, role = Role.Switch) { onCheckedChange(!checked) }
-            .padding(vertical = BayanDimens.spacingXs),
+            .padding(horizontal = BayanDimens.spacingSm, vertical = BayanDimens.spacingXs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingXs)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            if (!description.isNullOrBlank()) {
-                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            if (!description.isNullOrBlank()) Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
@@ -120,15 +125,12 @@ fun BayanIconTile(
     size: Dp = BayanDimens.iconTileMedium,
     containerColor: Color? = null,
     contentColor: Color? = null,
-    shape: Shape = BayanShapes.medium
+    shape: Shape = MaterialTheme.shapes.medium
 ) {
     val tileColor = containerColor ?: MaterialTheme.colorScheme.primaryContainer
     val iconColor = contentColor ?: MaterialTheme.colorScheme.onPrimaryContainer
-    Box(
-        modifier = modifier.size(size).clip(shape).background(tileColor),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = contentDescription, tint = iconColor, modifier = Modifier.size(size * 0.5f))
+    Box(modifier = modifier.size(size).clip(shape).background(tileColor), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = contentDescription, tint = iconColor, modifier = Modifier.size(size * 0.48f))
     }
 }
 
@@ -143,12 +145,9 @@ fun BayanRadioOption(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        shape = BayanShapes.medium,
+        shape = MaterialTheme.shapes.medium,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            BayanDimens.borderThin,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-        )
+        border = BorderStroke(if (selected) 1.5.dp else BayanDimens.borderThin, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier.defaultMinSize(minHeight = BayanDimens.touchTarget).padding(horizontal = BayanDimens.cardPaddingCompact, vertical = BayanDimens.spacingSm),
@@ -170,14 +169,8 @@ fun BayanRadioOption(
 }
 
 @Composable
-fun BayanTextButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = BayanDimens.touchTarget), enabled = enabled) {
+fun BayanTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = BayanDimens.touchTarget), enabled = enabled, shape = MaterialTheme.shapes.medium) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(BayanDimens.spacingXs))
@@ -187,14 +180,14 @@ fun BayanTextButton(
 }
 
 @Composable
-fun BayanPrimaryButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null
-) {
-    Button(onClick = onClick, modifier = modifier.heightIn(min = BayanDimens.touchTarget), enabled = enabled) {
+fun BayanPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = BayanDimens.touchTarget),
+        enabled = enabled,
+        shape = MaterialTheme.shapes.large,
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 1.dp, pressedElevation = 0.dp)
+    ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(BayanDimens.spacingSm))
