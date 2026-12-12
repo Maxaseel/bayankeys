@@ -223,7 +223,7 @@ object ThinkingParser {
         if (trimmed.length < 120) return trimmed
         val prefixChars = trimmed.take(100).filter(Char::isLetterOrDigit).take(18)
         if (prefixChars.length < 12) return trimmed
-        val pattern = prefixChars.joinToString("\\s*") { Regex.escape(it.toString()) }
+        val pattern = prefixChars.asIterable().joinToString("\\s*") { Regex.escape(it.toString()) }
         val occurrences = Regex(pattern).findAll(trimmed).toList()
         val last = occurrences.lastOrNull() ?: return trimmed
         val first = occurrences.firstOrNull() ?: return trimmed
