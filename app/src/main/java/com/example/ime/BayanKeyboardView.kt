@@ -51,6 +51,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -351,7 +357,7 @@ fun BayanKeyboardView(
         }
     }
     // Keep the clipboard position when the panel is closed and opened again.
-    val clipboardListState = rememberLazyListState()
+    val clipboardListState = rememberLazyStaggeredGridState()
     var commaQuickActionsOpen by remember { mutableStateOf(false) }
     LaunchedEffect(state.panel) {
         if (state.panel != KeyboardPanel.KEYS) commaQuickActionsOpen = false
@@ -2059,7 +2065,7 @@ private fun KeyboardClipboardPanel(
     items: List<ClipboardEntity>,
     searchVisible: Boolean,
     searchQuery: String,
-    listState: LazyListState,
+    listState: LazyStaggeredGridState,
     gradualEnabled: Boolean,
     palette: ResolvedKeyboardPalette,
     height: Dp,
@@ -2078,8 +2084,6 @@ private fun KeyboardClipboardPanel(
     }
     val unpinned = filteredItems.filter { !it.isPinned }
     val pinned = filteredItems.filter { it.isPinned }
-    val pinnedRows = remember(pinned) { pinned.chunked(2) }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2177,15 +2181,17 @@ private fun KeyboardClipboardPanel(
                 )
             }
         } else {
-            LazyColumn(
+            LazyVerticalStaggeredGrid(
+                columns = StaggeredGridCells.Fixed(2),
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalItemSpacing = 8.dp,
                 contentPadding = PaddingValues(bottom = 4.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 // 1. Horizontal Strip for Unpinned items ABOVE the 2-column Pinned Grid
                 if (unpinned.isNotEmpty()) {
-                    item(key = "unpinned_strip") {
+                    item(key = "unpinned_strip", span = StaggeredGridItemSpan.FullLine) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "حديثة (غير مثبتة) • Recent",
@@ -2284,128 +2290,126 @@ private fun KeyboardClipboardPanel(
                     }
                 }
 
-                // 2. Two-Column Grid for Pinned items
-                if (pinnedRows.isNotEmpty()) {
-                    item(key = "pinned_header") {
-                        Text(
-                            text = "النصوص المثبتة • Pinned",
-                            color = palette.accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = LocalBayanFontFamily.current
-                        )
-                    }
-                    items(pinnedRows.size, key = { "prow_$it" }) { rowIdx ->
-                        val pair = pinnedRows[rowIdx]
+                // Pinned section: balanced two-column masonry layout.
+                if (pinned.isNotEmpty()) {
+                    item(key = "pinned_header", span = StaggeredGridItemSpan.FullLine) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            pair.forEachIndexed { pairIndex, clip ->
+                            Text(
+                                text = "النصوص المثبتة • Pinned (${pinned.size})",
+                                color = palette.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = LocalBayanFontFamily.current
+                            )
+                            if (unpinned.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 88.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.key)
-                                        .border(
-                                            width = 1.dp,
-                                            color = palette.accent.copy(alpha = 0.7f),
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .combinedClickable(
-                                            onClick = { onPaste(clip.text) },
-                                            onLongClick = { onGradualPaste(clip.text) }
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(palette.accent.copy(alpha = 0.12f))
+                                        .clickable { unpinned.forEach(onPinToggle) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = clip.text,
-                                        color = palette.text,
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 16.sp,
-                                        fontFamily = LocalBayanFontFamily.current,
-                                        textAlign = TextAlign.Start,
-                                        maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
-                                                .clickable { onGradualPaste(clip.text) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Bolt,
-                                                contentDescription = "لصق تدريجي",
-                                                tint = Color(0xFFF59E0B),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .clickable { onPinToggle(clip) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.PushPin,
-                                                contentDescription = "Unpin",
-                                                tint = palette.accent,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .clickable { onDelete(clip.id) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Delete Clip",
-                                                tint = palette.text.copy(alpha = 0.5f),
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Box(
-                                                modifier = Modifier.size(24.dp).clip(CircleShape)
-                                                    .clickable(enabled = rowIdx * 2 + pairIndex > 0) { onMovePinned(clip, -1) },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(Icons.Rounded.ChevronLeft, "تحريك لليسار", tint = palette.text.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
-                                            }
-                                            Box(
-                                                modifier = Modifier.size(24.dp).clip(CircleShape)
-                                                    .clickable(enabled = rowIdx * 2 + pairIndex < pinned.lastIndex) { onMovePinned(clip, 1) },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(Icons.Rounded.ChevronRight, "تحريك لليمين", tint = palette.text.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
-                                            }
-                                        }
-                                    }
-                                    }
+                                    Icon(Icons.Rounded.PushPin, contentDescription = null, tint = palette.accent, modifier = Modifier.size(13.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("تثبيت الكل", color = palette.accent, fontSize = 10.sp, fontFamily = LocalBayanFontFamily.current)
                                 }
-                            }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
+                    staggeredItems(pinned, key = { "pinned_${it.id}" }) { clip ->
+                        val index = pinned.indexOfFirst { it.id == clip.id }
+                        KeyboardPinnedClipboardCard(
+                            clip = clip,
+                            palette = palette,
+                            maxLines = ((clip.text.length + 49) / 50).coerceIn(2, 5),
+                            canMoveUp = index > 0,
+                            canMoveDown = index in 0 until pinned.lastIndex,
+                            onPaste = { onPaste(clip.text) },
+                            onGradualPaste = { onGradualPaste(clip.text) },
+                            onUnpin = { onPinToggle(clip) },
+                            onDelete = { onDelete(clip.id) },
+                            onMoveUp = { onMovePinned(clip, -1) },
+                            onMoveDown = { onMovePinned(clip, 1) }
+                        )
+                    }
+                }
+            }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun KeyboardPinnedClipboardCard(
+    clip: ClipboardEntity,
+    palette: ResolvedKeyboardPalette,
+    maxLines: Int,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onPaste: () -> Unit,
+    onGradualPaste: () -> Unit,
+    onUnpin: () -> Unit,
+    onDelete: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 88.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(palette.key)
+            .border(1.dp, palette.accent.copy(alpha = 0.62f), RoundedCornerShape(15.dp))
+            .padding(start = 9.dp, end = 5.dp, top = 8.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = clip.text,
+            color = palette.text,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            fontFamily = LocalBayanFontFamily.current,
+            textAlign = TextAlign.Start,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .combinedClickable(onClick = onPaste, onLongClick = onGradualPaste)
+                .padding(vertical = 2.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(29.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF59E0B).copy(alpha = 0.18f))
+                    .clickable(onClick = onGradualPaste),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Bolt, "لصق تدريجي", tint = Color(0xFFF59E0B), modifier = Modifier.size(16.dp))
+            }
+            IconButton(onClick = onUnpin, modifier = Modifier.size(29.dp)) {
+                Icon(Icons.Rounded.PushPin, "إلغاء التثبيت", tint = palette.accent, modifier = Modifier.size(15.dp))
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(29.dp)) {
+                Icon(Icons.Rounded.DeleteOutline, "حذف", tint = palette.text.copy(alpha = 0.65f), modifier = Modifier.size(15.dp))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(25.dp)) {
+                    Icon(Icons.Rounded.KeyboardArrowUp, "تحريك للأعلى", tint = palette.text.copy(alpha = if (canMoveUp) 0.72f else 0.28f), modifier = Modifier.size(17.dp))
+                }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(25.dp)) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, "تحريك للأسفل", tint = palette.text.copy(alpha = if (canMoveDown) 0.72f else 0.28f), modifier = Modifier.size(17.dp))
                 }
             }
         }
     }
+}
 
 @Composable
 private fun KeyboardPasswordsPanel(
