@@ -492,7 +492,7 @@ class ExampleRobolectricTest {
             showNumberRow = true,
             numberRowStyle = NumberRowStyle.WESTERN
         )
-        assertEquals("1", numpadWestern.first().first().label)
+        assertEquals("1", numpadWestern.first()[1].label)
         assertEquals(4, numpadWestern.size)
 
         val numpadArabic = KeyboardLayouts.getRowsFor(
@@ -501,7 +501,7 @@ class ExampleRobolectricTest {
             showNumberRow = true,
             numberRowStyle = NumberRowStyle.ARABIC_EASTERN
         )
-        assertEquals("١", numpadArabic.first().first().label)
+        assertEquals("١", numpadArabic.first()[1].label)
 
         settings.updateSizeConfig {
             it.copy(
