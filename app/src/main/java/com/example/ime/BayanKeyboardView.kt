@@ -576,7 +576,7 @@ fun BayanKeyboardView(
                                                 commaQuickActionsOpen = false
                                                 performHaptic()
                                                 when (spec.kind) {
-                                                    KeyKind.CHARACTER -> {
+                                                    KeyKind.CHARACTER, KeyKind.OPERATOR -> {
                                                         val out = if (state.isShifted || state.isCapsLocked) spec.shiftOutput else spec.output
                                                         onKeyText(out)
                                                     }
@@ -588,6 +588,7 @@ fun BayanKeyboardView(
                                                     KeyKind.NUMBER_PAD_TOGGLE -> onNumberPadToggle()
                                                     KeyKind.LANGUAGE_SWITCH -> onSwitchLanguage(1)
                                                     KeyKind.EMOJI -> onPanelChange(KeyboardPanel.EMOJI)
+                                                    KeyKind.EMOJI_COMMA -> onKeyText(spec.output)
                                                 }
                                             },
                                             onLongPressChar = { ch ->
@@ -1722,8 +1723,8 @@ private fun KeyboardKeyButton(
             noBg -> Color.Transparent
             else -> palette.specialKey
         }
-        KeyKind.BACKSPACE, KeyKind.SYMBOLS_TOGGLE, KeyKind.NUMBER_PAD_TOGGLE, KeyKind.LANGUAGE_SWITCH, KeyKind.EMOJI ->
-            if (noBg) Color.Transparent else palette.specialKey
+        KeyKind.BACKSPACE, KeyKind.SYMBOLS_TOGGLE, KeyKind.NUMBER_PAD_TOGGLE, KeyKind.LANGUAGE_SWITCH, KeyKind.EMOJI, KeyKind.EMOJI_COMMA, KeyKind.OPERATOR ->
+            if (noBg) Color.Transparent else palette.accent
         KeyKind.CHARACTER -> if (noBg) Color.Transparent else palette.keyColorFor(spec.label)
         KeyKind.SPACE -> if (noBg) Color.Transparent else palette.key
     }.let { base ->
@@ -1905,12 +1906,25 @@ private fun KeyboardKeyButton(
                 tint = fgColor,
                 modifier = Modifier.size(if (isPreviewMode) 16.dp else 20.dp)
             )
-            KeyKind.LANGUAGE_SWITCH -> Icon(
-                imageVector = Icons.Rounded.Language,
-                contentDescription = "Switch Language",
-                tint = fgColor,
-                modifier = Modifier.size(if (isPreviewMode) 15.dp else 19.dp)
-            )
+            KeyKind.LANGUAGE_SWITCH -> {
+                if (spec.label == "🌐") {
+                    Icon(
+                        imageVector = Icons.Rounded.Language,
+                        contentDescription = "Switch Language",
+                        tint = fgColor,
+                        modifier = Modifier.size(if (isPreviewMode) 15.dp else 19.dp)
+                    )
+                } else {
+                    Text(
+                        text = spec.label,
+                        color = fgColor,
+                        fontSize = (fontSp * 0.66f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = LocalBayanFontFamily.current,
+                        maxLines = 1
+                    )
+                }
+            }
             KeyKind.SHIFT -> {
                 if (spec.label == "⇧") {
                     Icon(
@@ -1939,16 +1953,34 @@ private fun KeyboardKeyButton(
                     maxLines = 1
                 )
             }
+            KeyKind.EMOJI_COMMA -> {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Rounded.EmojiEmotions,
+                        contentDescription = "Emoji",
+                        tint = fgColor,
+                        modifier = Modifier.size(if (isPreviewMode) 12.dp else 15.dp)
+                    )
+                    Text(
+                        text = spec.output,
+                        color = fgColor,
+                        fontSize = (fontSp * 0.64f).sp,
+                        fontFamily = LocalBayanFontFamily.current,
+                        maxLines = 1
+                    )
+                }
+            }
             else -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = displayLabel,
                         color = fgColor,
                         fontSize = if (spec.kind == KeyKind.SYMBOLS_TOGGLE || spec.kind == KeyKind.NUMBER_PAD_TOGGLE) (fontSp * 0.66f).sp else fontSp.sp,
+                        lineHeight = if (spec.kind == KeyKind.NUMBER_PAD_TOGGLE && spec.label.contains('\n')) 12.sp else TextStyle.Default.lineHeight,
                         fontWeight = FontWeight.Normal,
                         fontFamily = LocalBayanFontFamily.current,
                         textAlign = TextAlign.Center,
-                        maxLines = 1
+                        maxLines = if (spec.kind == KeyKind.NUMBER_PAD_TOGGLE && spec.label.contains('\n')) 2 else 1
                     )
                     if (spec.longPressChars.isNotEmpty() && !isPreviewMode && !isQuickActionsTrigger) {
                         Text(
@@ -2053,7 +2085,8 @@ private fun KeyboardKeyButton(
 }
 
 private fun KeySpec.isCommaQuickActionsTrigger(): Boolean =
-    kind == KeyKind.CHARACTER && (label == "،" || label == "," || output == "،" || output == ",")
+    kind == KeyKind.EMOJI_COMMA ||
+        (kind == KeyKind.CHARACTER && (label == "،" || label == "," || output == "،" || output == ","))
 
 private fun displayLongPressVariant(variant: String): String {
     val consistsOnlyOfCombiningMarks = variant.isNotEmpty() && variant.all { char ->
