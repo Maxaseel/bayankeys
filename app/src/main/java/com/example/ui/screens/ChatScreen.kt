@@ -339,8 +339,8 @@ fun ChatScreen(
         if (messages.isEmpty() || !wasNearBottom) return@LaunchedEffect
         // Wait for a quiet interval so several provider chunks produce one layout pass.
         if (isBusy) delay(120)
-        val lastIndex = listState.layoutInfo.totalItemsCount - 1
-        if (lastIndex >= 0) listState.scrollToItem(lastIndex)
+        // scrollToItem(lastIndex) aligns the last item to the top and makes the screen jump up.
+        animateToLatestMessage()
     }
 
     ModalNavigationDrawer(
@@ -557,7 +557,7 @@ fun ChatScreen(
                         }
                     }
                     items(messages, key = { it.id }) { message -> ChatMessageBubble(
-                        message = message, isAr = isAr, onRegenerate = onRegenerate,
+                        message = message, isAr = isAr, showThinking = deepThinkingEnabled, onRegenerate = onRegenerate,
                         onEdit = { draft = message.text }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id,
                         onContinue = onContinueResponse, canContinue = !isBusy
                     ) }
@@ -1135,6 +1135,7 @@ private fun compactThinkingPreview(text: String): String {
 private fun ChatMessageBubble(
     message: ChatMessage,
     isAr: Boolean,
+    showThinking: Boolean,
     onRegenerate: () -> Unit,
     onEdit: () -> Unit,
     isLastAssistant: Boolean,
@@ -1150,6 +1151,24 @@ private fun ChatMessageBubble(
             Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp)) {
                 Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 17.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (message.text.isNotBlank()) SelectionContainer { Text(message.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                    if (message.text.isNotBlank()) {
+                        Row(
+                            modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            IconButton(
+                                onClick = { copyText(message.text.trim()) },
+                                modifier = androidx.compose.ui.Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = com.example.R.drawable.ic_archive_output_copy),
+                                    contentDescription = pick(isAr, "نسخ رسالتي", "Copy my message"),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = androidx.compose.ui.Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
                     message.attachments.forEach { ChatMediaAttachmentRow(it, isAr) }
                 }
             }
@@ -1177,7 +1196,7 @@ private fun ChatMessageBubble(
             }
             val thought = parsedText.thinking
             val body = parsedText.answer
-            if (!thought.isNullOrBlank()) {
+            if (showThinking && !thought.isNullOrBlank()) {
                 val thinkingPreview = remember(thought) { compactThinkingPreview(thought) }
                 Surface(
                     onClick = { thoughtExpanded = !thoughtExpanded },

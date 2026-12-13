@@ -350,7 +350,7 @@ class AiTranslationService(private val appContext: Context? = null) {
                             val text = normalizeApiMessageContent(delta)
                             val reasoning = normalizeApiMessageContent(delta?.opt("reasoning_content"))
                                 .ifBlank { normalizeApiMessageContent(delta?.opt("reasoning")) }
-                            if (reasoning.isNotEmpty()) {
+                            if (deepThinkingEnabled && reasoning.isNotEmpty()) {
                                 if (!reasoningBlockOpen) {
                                     trySend("<think>")
                                     reasoningBlockOpen = true
