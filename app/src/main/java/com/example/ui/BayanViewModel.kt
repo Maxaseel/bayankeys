@@ -101,6 +101,9 @@ class BayanViewModel(
     val toolbarVisibility: StateFlow<ToolbarVisibilityConfig> = settings.toolbarVisibilityFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ToolbarVisibilityConfig())
 
+    val builtinBotOrder: StateFlow<List<BuiltinBotAction>> = settings.builtinBotOrderFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BuiltinBotAction.entries)
+
     val gradualPasteConfig: StateFlow<GradualPasteConfig> = settings.gradualPasteConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GradualPasteConfig())
 
@@ -965,6 +968,10 @@ class BayanViewModel(
 
     fun updateToolbarVisibility(transform: (ToolbarVisibilityConfig) -> ToolbarVisibilityConfig) {
         viewModelScope.launch { settings.updateToolbarVisibility(transform) }
+    }
+
+    fun updateBuiltinBotOrder(transform: (List<BuiltinBotAction>) -> List<BuiltinBotAction>) {
+        viewModelScope.launch { settings.updateBuiltinBotOrder(transform) }
     }
 
     fun setKeyShape(shape: KeyButtonShape) {

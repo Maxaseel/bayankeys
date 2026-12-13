@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -37,6 +39,10 @@ import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -60,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.Bolt
 import com.example.data.local.ClipboardEntity
 import com.example.data.model.GradualPasteConfig
+import com.example.data.model.BuiltinBotAction
 import com.example.data.model.KeyButtonShape
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardFontStyle
@@ -217,6 +224,7 @@ fun ThemeStudioScreen(
     themeConfig: KeyboardThemeConfig,
     sizeConfig: KeyboardSizeConfig,
     toolbarConfig: ToolbarVisibilityConfig,
+    builtinBotOrder: List<BuiltinBotAction>,
     gradualPasteConfig: GradualPasteConfig,
     enabledLanguages: List<KeyboardLanguage>,
     previewState: KeyboardUiState,
@@ -235,6 +243,7 @@ fun ThemeStudioScreen(
     ) -> Unit,
     onUpdateSizeConfig: ((KeyboardSizeConfig) -> KeyboardSizeConfig) -> Unit,
     onUpdateToolbarConfig: ((ToolbarVisibilityConfig) -> ToolbarVisibilityConfig) -> Unit,
+    onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>) -> Unit,
     onSetKeyShape: (KeyButtonShape) -> Unit,
     onSetFontStyle: (KeyboardFontStyle) -> Unit,
     onUpdateGradualPasteConfig: ((GradualPasteConfig) -> GradualPasteConfig) -> Unit,
@@ -797,91 +806,193 @@ fun ThemeStudioScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                val toolbarRows = remember(toolbarConfig.order) { toolbarConfig.order.chunked(2) }
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    toolbarRows.forEach { pair ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    toolbarConfig.order.forEach { action ->
+                                        val idx = toolbarConfig.order.indexOf(action)
+                                        val visible = toolbarConfig.isVisible(action)
+                                        val fixedMainAction = action in ToolbarAction.defaultOrder()
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (visible) {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                                            },
+                                            border = BorderStroke(
+                                                width = 1.dp,
+                                                color = if (visible) MaterialTheme.colorScheme.outlineVariant
+                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            pair.forEach { action ->
-                                                val idx = toolbarConfig.order.indexOf(action)
-                                                val visible = toolbarConfig.isVisible(action)
-                                                val fixedMainAction = action in ToolbarAction.defaultOrder()
-                                                Surface(
-                                                    onClick = {
-                                                        if (!fixedMainAction) {
-                                                            onUpdateToolbarConfig { it.withVisibility(action, !visible) }
-                                                        }
-                                                    },
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    color = if (visible) {
-                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                                    } else {
-                                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                                    },
-                                                    border = BorderStroke(
-                                                        width = 1.dp,
-                                                        color = if (visible) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                                                        else MaterialTheme.colorScheme.outline
-                                                    ),
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(62.dp)
+                                                    .padding(horizontal = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isAr) action.labelAr else action.labelEn,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    maxLines = 1,
                                                     modifier = Modifier.weight(1f)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.88f))
+                                                        .clickable(enabled = !fixedMainAction) {
+                                                            onUpdateToolbarConfig { it.withVisibility(action, !visible) }
+                                                        },
+                                                    contentAlignment = Alignment.Center
                                                 ) {
-                                                    Column(
-                                                        modifier = Modifier.padding(10.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.SpaceBetween
-                                                        ) {
-                                                            Text(
-                                                                text = if (isAr) action.labelAr else action.labelEn,
-                                                                style = MaterialTheme.typography.labelLarge,
-                                                                maxLines = 1,
-                                                                modifier = Modifier.weight(1f)
-                                                            )
-                                                            Switch(
-                                                                checked = visible,
-                                                                enabled = !fixedMainAction,
-                                                                onCheckedChange = { c ->
-                                                                    if (!fixedMainAction) {
-                                                                        onUpdateToolbarConfig { it.withVisibility(action, c) }
+                                                    Icon(
+                                                        imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                                        contentDescription = if (visible) "إخفاء" else "إظهار",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(RoundedCornerShape(9.dp))
+                                                        .pointerInput(action, toolbarConfig.order) {
+                                                            var distance = 0f
+                                                            detectDragGesturesAfterLongPress(
+                                                                onDrag = { change, dragAmount ->
+                                                                    change.consume()
+                                                                    distance += dragAmount.y
+                                                                    if (kotlin.math.abs(distance) >= 28f) {
+                                                                        val delta = if (distance > 0f) 1 else -1
+                                                                        onUpdateToolbarConfig { it.moveAction(action, delta) }
+                                                                        distance = 0f
                                                                     }
-                                                                }
+                                                                },
+                                                                onDragEnd = { distance = 0f },
+                                                                onDragCancel = { distance = 0f }
                                                             )
-                                                        }
-                                                        Row(
-                                                            modifier = Modifier.fillMaxWidth(),
-                                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                                            verticalAlignment = Alignment.CenterVertically
-                                                        ) {
-                                                            IconButton(
-                                                                onClick = { onUpdateToolbarConfig { it.moveAction(action, -1) } },
-                                                                enabled = idx > 0,
-                                                                modifier = Modifier.size(32.dp)
-                                                            ) {
-                                                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Move Left")
-                                                            }
-                                                            Text(
-                                                                text = "#${idx + 1}",
-                                                                style = MaterialTheme.typography.labelMedium,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                            )
-                                                            IconButton(
-                                                                onClick = { onUpdateToolbarConfig { it.moveAction(action, +1) } },
-                                                                enabled = idx < toolbarConfig.order.lastIndex,
-                                                                modifier = Modifier.size(32.dp)
-                                                            ) {
-                                                                Icon(Icons.Rounded.ChevronRight, contentDescription = "Move Right")
-                                                            }
-                                                        }
-                                                    }
+                                                        },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DragHandle,
+                                                        contentDescription = "سحب ${if (isAr) action.labelAr else action.labelEn}",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(23.dp)
+                                                    )
                                                 }
                                             }
-                                            if (pair.size == 1) {
-                                                Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 3c. Independent AI bot ordering, matching the reference list.
+                        Card(
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.SmartToy, contentDescription = null, tint = Color.White)
+                                    }
+                                    Column {
+                                        Text(
+                                            text = pick(isAr, "إعادة ترتيب بوتات لوحة المفاتيح", "Reorder Keyboard AI Bots"),
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Text(
+                                            text = pick(isAr, "اسحب المقبض لترتيب البوتات كما تريد", "Drag the handle to arrange bots the way you want"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                builtinBotOrder.forEach { action ->
+                                    val index = builtinBotOrder.indexOf(action)
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(58.dp)
+                                                .padding(horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isAr) action.labelAr else action.labelEn,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Icon(
+                                                imageVector = builtinBotActionIcon(action),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .pointerInput(action, builtinBotOrder) {
+                                                        var distance = 0f
+                                                        detectDragGesturesAfterLongPress(
+                                                            onDrag = { change, dragAmount ->
+                                                                change.consume()
+                                                                distance += dragAmount.y
+                                                                if (kotlin.math.abs(distance) >= 28f) {
+                                                                    val delta = if (distance > 0f) 1 else -1
+                                                                    onUpdateBuiltinBotOrder { current ->
+                                                                        current.toMutableList().also { list ->
+                                                                            val from = list.indexOf(action)
+                                                                            val to = (from + delta).coerceIn(0, list.lastIndex)
+                                                                            if (from != to) {
+                                                                                val moved = list.removeAt(from)
+                                                                                list.add(to, moved)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    distance = 0f
+                                                                }
+                                                            },
+                                                            onDragEnd = { distance = 0f },
+                                                            onDragCancel = { distance = 0f }
+                                                        )
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DragHandle,
+                                                    contentDescription = pick(isAr, "سحب ${action.labelAr}", "Drag ${action.labelEn}"),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(23.dp)
+                                                )
                                             }
                                         }
                                     }

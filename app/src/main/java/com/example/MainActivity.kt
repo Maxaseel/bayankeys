@@ -293,6 +293,7 @@ private fun BayanAppShell(
     }
     val sizeConfig by viewModel.sizeConfig.collectAsStateWithLifecycle()
     val toolbarConfig by viewModel.toolbarVisibility.collectAsStateWithLifecycle()
+    val builtinBotOrder by viewModel.builtinBotOrder.collectAsStateWithLifecycle()
     val gradualPasteConfig by viewModel.gradualPasteConfig.collectAsStateWithLifecycle()
     val enabledLanguages by viewModel.enabledLanguages.collectAsStateWithLifecycle()
     val clipboardItems by viewModel.clipboardItems.collectAsStateWithLifecycle()
@@ -681,6 +682,7 @@ private fun BayanAppShell(
                             themeConfig = themeConfig,
                             sizeConfig = sizeConfig,
                             toolbarConfig = toolbarConfig,
+                            builtinBotOrder = builtinBotOrder,
                             gradualPasteConfig = gradualPasteConfig,
                             enabledLanguages = enabledLanguages,
                             previewState = previewState,
@@ -691,6 +693,7 @@ private fun BayanAppShell(
                             onUpdateCustomColors = viewModel::updateCustomColors,
                             onUpdateSizeConfig = viewModel::updateSizeConfig,
                             onUpdateToolbarConfig = viewModel::updateToolbarVisibility,
+                            onUpdateBuiltinBotOrder = viewModel::updateBuiltinBotOrder,
                             onSetKeyShape = viewModel::setKeyShape,
                             onSetFontStyle = viewModel::setKeyboardFontStyle,
                             onUpdateGradualPasteConfig = viewModel::updateGradualPasteConfig,
