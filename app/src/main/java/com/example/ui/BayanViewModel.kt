@@ -104,6 +104,9 @@ class BayanViewModel(
     val builtinBotOrder: StateFlow<List<BuiltinBotAction>> = settings.builtinBotOrderFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BuiltinBotAction.entries)
 
+    val builtinBotHidden: StateFlow<Set<BuiltinBotAction>> = settings.builtinBotHiddenFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
     val gradualPasteConfig: StateFlow<GradualPasteConfig> = settings.gradualPasteConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GradualPasteConfig())
 
@@ -972,6 +975,10 @@ class BayanViewModel(
 
     fun updateBuiltinBotOrder(transform: (List<BuiltinBotAction>) -> List<BuiltinBotAction>) {
         viewModelScope.launch { settings.updateBuiltinBotOrder(transform) }
+    }
+
+    fun updateBuiltinBotHidden(transform: (Set<BuiltinBotAction>) -> Set<BuiltinBotAction>) {
+        viewModelScope.launch { settings.updateBuiltinBotHidden(transform) }
     }
 
     fun setKeyShape(shape: KeyButtonShape) {

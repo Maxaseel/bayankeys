@@ -118,6 +118,7 @@ class SettingsRepository(private val context: Context) {
         val TB_ORDER = stringPreferencesKey("tb_order")
         val TB_HIDDEN = stringPreferencesKey("tb_hidden")
         val BOT_ACTION_ORDER = stringPreferencesKey("bot_action_order")
+        val BOT_ACTION_HIDDEN = stringPreferencesKey("bot_action_hidden")
         val TB_SHOW_PROOFREAD = booleanPreferencesKey("tb_show_proofread")
         val TB_SHOW_BOTS = booleanPreferencesKey("tb_show_bots")
         val TB_SHOW_CLIPBOARD = booleanPreferencesKey("tb_show_clipboard")
@@ -319,6 +320,13 @@ class SettingsRepository(private val context: Context) {
         saved + BuiltinBotAction.entries.filter { it !in saved }
     }
 
+    val builtinBotHiddenFlow: Flow<Set<BuiltinBotAction>> = context.bayanDataStore.data.map { prefs ->
+        prefs[Keys.BOT_ACTION_HIDDEN].orEmpty()
+            .split(",")
+            .mapNotNull { id -> BuiltinBotAction.entries.firstOrNull { it.id == id.trim() } }
+            .toSet()
+    }
+
     suspend fun updateBuiltinBotOrder(transform: (List<BuiltinBotAction>) -> List<BuiltinBotAction>) {
         context.bayanDataStore.edit { prefs ->
             val current = prefs[Keys.BOT_ACTION_ORDER].orEmpty()
@@ -328,6 +336,16 @@ class SettingsRepository(private val context: Context) {
             val base = current + BuiltinBotAction.entries.filter { it !in current }
             val next = transform(base).distinct()
             prefs[Keys.BOT_ACTION_ORDER] = next.joinToString(",") { it.id }
+        }
+    }
+
+    suspend fun updateBuiltinBotHidden(transform: (Set<BuiltinBotAction>) -> Set<BuiltinBotAction>) {
+        context.bayanDataStore.edit { prefs ->
+            val current = prefs[Keys.BOT_ACTION_HIDDEN].orEmpty()
+                .split(",")
+                .mapNotNull { id -> BuiltinBotAction.entries.firstOrNull { it.id == id.trim() } }
+                .toSet()
+            prefs[Keys.BOT_ACTION_HIDDEN] = transform(current).joinToString(",") { it.id }
         }
     }
 

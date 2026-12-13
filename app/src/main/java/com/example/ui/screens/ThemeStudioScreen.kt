@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -224,6 +226,7 @@ fun ThemeStudioScreen(
     sizeConfig: KeyboardSizeConfig,
     toolbarConfig: ToolbarVisibilityConfig,
     builtinBotOrder: List<BuiltinBotAction>,
+    builtinBotHidden: Set<BuiltinBotAction>,
     gradualPasteConfig: GradualPasteConfig,
     enabledLanguages: List<KeyboardLanguage>,
     previewState: KeyboardUiState,
@@ -243,6 +246,7 @@ fun ThemeStudioScreen(
     onUpdateSizeConfig: ((KeyboardSizeConfig) -> KeyboardSizeConfig) -> Unit,
     onUpdateToolbarConfig: ((ToolbarVisibilityConfig) -> ToolbarVisibilityConfig) -> Unit,
     onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>) -> Unit,
+    onUpdateBuiltinBotHidden: ((Set<BuiltinBotAction>) -> Set<BuiltinBotAction>) -> Unit,
     onSetKeyShape: (KeyButtonShape) -> Unit,
     onSetFontStyle: (KeyboardFontStyle) -> Unit,
     onUpdateGradualPasteConfig: ((GradualPasteConfig) -> GradualPasteConfig) -> Unit,
@@ -927,78 +931,39 @@ fun ThemeStudioScreen(
                                             style = MaterialTheme.typography.titleMedium
                                         )
                                         Text(
-                                            text = pick(isAr, "اسحب المقبض لترتيب البوتات كما تريد", "Drag the handle to arrange bots the way you want"),
+                                            text = pick(isAr, "استخدم الأسهم للترتيب والعين للإظهار أو الإخفاء", "Use arrows to reorder and the eye to show or hide"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                builtinBotOrder.forEach { action ->
-                                    val index = builtinBotOrder.indexOf(action)
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(58.dp)
-                                                .padding(horizontal = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Text(
-                                                text = if (isAr) action.labelAr else action.labelEn,
-                                                style = MaterialTheme.typography.titleSmall,
+                                builtinBotOrder.chunked(2).forEach { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { action ->
+                                            val index = builtinBotOrder.indexOf(action)
+                                            val visible = action !in builtinBotHidden
+                                            Surface(
+                                                shape = RoundedCornerShape(14.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                 modifier = Modifier.weight(1f)
-                                            )
-                                            Icon(
-                                                imageVector = builtinBotActionIcon(action),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(RoundedCornerShape(9.dp))
-                                                    .pointerInput(action, builtinBotOrder) {
-                                                        var distance = 0f
-                                                        detectDragGesturesAfterLongPress(
-                                                            onDrag = { change, dragAmount ->
-                                                                change.consume()
-                                                                distance += dragAmount.y
-                                                                if (kotlin.math.abs(distance) >= 28f) {
-                                                                    val delta = if (distance > 0f) 1 else -1
-                                                                    onUpdateBuiltinBotOrder { current ->
-                                                                        current.toMutableList().also { list ->
-                                                                            val from = list.indexOf(action)
-                                                                            val to = (from + delta).coerceIn(0, list.lastIndex)
-                                                                            if (from != to) {
-                                                                                val moved = list.removeAt(from)
-                                                                                list.add(to, moved)
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                    distance = 0f
-                                                                }
-                                                            },
-                                                            onDragEnd = { distance = 0f },
-                                                            onDragCancel = { distance = 0f }
-                                                        )
-                                                    },
-                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.DragHandle,
-                                                    contentDescription = pick(isAr, "سحب ${action.labelAr}", "Drag ${action.labelEn}"),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(23.dp)
-                                                )
+                                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(builtinBotActionIcon(action), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+                                                        Text(if (isAr) action.labelAr else action.labelEn, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1)
+                                                        IconButton(onClick = { onUpdateBuiltinBotHidden { current -> if (action in current) current - action else current + action } }, modifier = Modifier.size(30.dp)) {
+                                                            Icon(if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "إظهار أو إخفاء", tint = MaterialTheme.colorScheme.onSurface)
+                                                        }
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index - 1, list.removeAt(index)) } } }, enabled = index > 0, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = Color.White) }
+                                                        IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index + 1, list.removeAt(index)) } } }, enabled = index < builtinBotOrder.lastIndex, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = Color.White) }
+                                                    }
+                                                }
                                             }
                                         }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                 }
                             }

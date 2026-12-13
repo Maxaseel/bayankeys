@@ -294,6 +294,7 @@ fun BayanKeyboardView(
     sizeConfig: KeyboardSizeConfig,
     toolbarConfig: ToolbarVisibilityConfig = ToolbarVisibilityConfig(),
     builtinBotOrder: List<BuiltinBotAction> = BuiltinBotAction.entries,
+    builtinBotHidden: Set<BuiltinBotAction> = emptySet(),
     gradualPasteConfig: GradualPasteConfig = GradualPasteConfig(),
     clipboardItems: List<ClipboardEntity>,
     passwordEntries: List<PasswordEntryItem> = emptyList(),
@@ -312,6 +313,7 @@ fun BayanKeyboardView(
     onRunCustomBot: (CustomBotItem) -> Unit = {},
     onRunBuiltinBotAction: (BuiltinBotAction) -> Unit = {},
     onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>) -> Unit = {},
+    onUpdateBuiltinBotHidden: ((Set<BuiltinBotAction>) -> Set<BuiltinBotAction>) -> Unit = {},
     onOpenCreateBot: () -> Unit = {},
     onOpenBotsManager: () -> Unit = {},
     onVoiceClick: () -> Unit = {},
@@ -767,6 +769,7 @@ fun BayanKeyboardView(
                         initialTab = state.customizeTabIndex,
                         config = toolbarConfig,
                         builtinBotOrder = builtinBotOrder,
+                        builtinBotHidden = builtinBotHidden,
                         sizeConfig = sizeConfig,
                         themeConfig = themeConfig,
                         gradualPasteConfig = gradualPasteConfig,
@@ -774,6 +777,7 @@ fun BayanKeyboardView(
                         height = panelHeight + 12.dp,
                         onUpdateToolbar = onUpdateToolbarConfig,
                         onUpdateBuiltinBotOrder = onUpdateBuiltinBotOrder,
+                        onUpdateBuiltinBotHidden = onUpdateBuiltinBotHidden,
                         onUpdateSizeConfig = onUpdateSizeConfig,
                         onSetKeyShape = onSetKeyShape,
                         onUpdateGradualPasteConfig = onUpdateGradualPasteConfig,
@@ -792,7 +796,7 @@ fun BayanKeyboardView(
                             palette = palette,
                             height = panelHeight,
                             customBots = customBots,
-                            builtinBotOrder = builtinBotOrder,
+                            builtinBotOrder = builtinBotOrder.filterNot { it in builtinBotHidden },
                             onRunCustomBot = { bot ->
                                 performHaptic()
                                 onRunCustomBot(bot)
@@ -3415,6 +3419,7 @@ private fun KeyboardToolbarCustomizePanel(
     initialTab: Int,
     config: ToolbarVisibilityConfig,
     builtinBotOrder: List<BuiltinBotAction>,
+    builtinBotHidden: Set<BuiltinBotAction>,
     sizeConfig: KeyboardSizeConfig,
     themeConfig: KeyboardThemeConfig,
     gradualPasteConfig: GradualPasteConfig,
@@ -3422,6 +3427,7 @@ private fun KeyboardToolbarCustomizePanel(
     height: Dp,
     onUpdateToolbar: ((ToolbarVisibilityConfig) -> ToolbarVisibilityConfig) -> Unit,
     onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>) -> Unit,
+    onUpdateBuiltinBotHidden: ((Set<BuiltinBotAction>) -> Set<BuiltinBotAction>) -> Unit,
     onUpdateSizeConfig: ((KeyboardSizeConfig) -> KeyboardSizeConfig) -> Unit,
     onSetKeyShape: (KeyButtonShape) -> Unit,
     onUpdateGradualPasteConfig: ((GradualPasteConfig) -> GradualPasteConfig) -> Unit,
@@ -3575,55 +3581,47 @@ private fun KeyboardToolbarCustomizePanel(
                             fontSize = 10.sp,
                             fontFamily = LocalBayanFontFamily.current
                         )
-                        builtinBotOrder.forEach { action ->
-                            val index = builtinBotOrder.indexOf(action)
+                        builtinBotOrder.chunked(2).forEach { pair ->
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(palette.specialKey)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = "${index + 1}. ${action.labelAr}",
-                                    color = palette.text,
-                                    fontSize = 11.sp,
-                                    fontFamily = LocalBayanFontFamily.current,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = {
-                                        if (index > 0) {
-                                            onUpdateBuiltinBotOrder { current ->
-                                                current.toMutableList().also { list ->
-                                                    val moved = list.removeAt(index)
-                                                    list.add(index - 1, moved)
-                                                }
+                                pair.forEach { action ->
+                                    val index = builtinBotOrder.indexOf(action)
+                                    val visible = action !in builtinBotHidden
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(palette.specialKey)
+                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(builtinBotActionIcon(action), null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                                            Text(action.labelAr, color = palette.text, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                            IconButton(
+                                                onClick = { onUpdateBuiltinBotHidden { current -> if (action in current) current - action else current + action } },
+                                                modifier = Modifier.size(26.dp)
+                                            ) {
+                                                Icon(if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "إظهار أو إخفاء", tint = palette.text, modifier = Modifier.size(16.dp))
                                             }
                                         }
-                                    },
-                                    enabled = index > 0,
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", modifier = Modifier.size(18.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (index < builtinBotOrder.lastIndex) {
-                                            onUpdateBuiltinBotOrder { current ->
-                                                current.toMutableList().also { list ->
-                                                    val moved = list.removeAt(index)
-                                                    list.add(index + 1, moved)
-                                                }
-                                            }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index - 1, list.removeAt(index)) } } },
+                                                enabled = index > 0,
+                                                modifier = Modifier.size(28.dp).background(palette.accent, RoundedCornerShape(6.dp))
+                                            ) { Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = Color.White) }
+                                            IconButton(
+                                                onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index + 1, list.removeAt(index)) } } },
+                                                enabled = index < builtinBotOrder.lastIndex,
+                                                modifier = Modifier.size(28.dp).background(palette.accent, RoundedCornerShape(6.dp))
+                                            ) { Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = Color.White) }
                                         }
-                                    },
-                                    enabled = index < builtinBotOrder.lastIndex,
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", modifier = Modifier.size(18.dp))
+                                    }
                                 }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
