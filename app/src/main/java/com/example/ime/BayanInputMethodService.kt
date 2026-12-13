@@ -101,6 +101,7 @@ class BayanInputMethodService :
     private var gradualPasteConfig = GradualPasteConfig()
 
     private val composingWord = StringBuilder()
+    private var finishingCompositionFromSelection = false
     private var previousWord: String? = null
     private var lastShiftTapTime = 0L
 
@@ -340,11 +341,18 @@ class BayanInputMethodService :
         candidatesEnd: Int
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        if (composingWord.isNotEmpty() &&
+        if (!finishingCompositionFromSelection && composingWord.isNotEmpty() &&
             (candidatesStart < 0 || newSelStart != candidatesEnd || newSelEnd != candidatesEnd)
         ) {
-            currentInputConnection?.finishComposingText()
+            // finishComposingText can synchronously trigger another selection callback.
+            // Clear first and guard re-entry to avoid an unbounded callback recursion.
             composingWord.clear()
+            finishingCompositionFromSelection = true
+            try {
+                currentInputConnection?.finishComposingText()
+            } finally {
+                finishingCompositionFromSelection = false
+            }
         }
         if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
             refreshSuggestions()
@@ -559,15 +567,20 @@ class BayanInputMethodService :
     private fun applySuggestion(candidate: SuggestionCandidate) {
         val ic = currentInputConnection ?: return
         val cursorContext = cursorWordContext()
+        val replacesActiveComposition = candidate.replacesComposing && composingWord.isNotEmpty() && cursorContext?.suffix.isNullOrEmpty()
+        val replacesCommittedWord = candidate.replacesComposing && !cursorContext?.currentWord.isNullOrBlank()
         val contextBeforeInsertion = cursorContext?.wordsBeforeCurrentWord
             ?: wordsBeforeCursor(excludeComposing = true).orEmpty()
         dismissRecentClipSuggestion()
+        // Clear before any InputConnection operation: finishing composition may dispatch
+        // onUpdateSelection synchronously, and must not re-enter composition finalization.
+        composingWord.clear()
         ic.beginBatchEdit()
-        if (candidate.replacesComposing && composingWord.isNotEmpty() && cursorContext?.suffix.isNullOrEmpty()) {
+        if (replacesActiveComposition) {
             ic.setComposingText(candidate.text, 1)
             ic.finishComposingText()
             ic.commitText(" ", 1)
-        } else if (candidate.replacesComposing && !cursorContext?.currentWord.isNullOrBlank()) {
+        } else if (replacesCommittedWord) {
             // The cursor can be inside a committed word. Remove only that word's
             // prefix/suffix around the cursor, then insert the selected word.
             ic.finishComposingText()
@@ -583,7 +596,6 @@ class BayanInputMethodService :
         if (candidate.targetLanguageSwitch != null && sizeConfig.autoSwitchLanguage) {
             setActiveLanguage(candidate.targetLanguageSwitch)
         }
-        composingWord.clear()
         learnAndRememberWord(candidate.text, targetLang, contextBeforeInsertion)
 
         refreshSuggestions()
@@ -713,8 +725,8 @@ class BayanInputMethodService :
     private fun handleAiProofread() {
         val ic = currentInputConnection ?: return
         val selectedTextAtTrigger = ic.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }
-        ic.finishComposingText()
         composingWord.clear()
+        ic.finishComposingText()
 
         val (aiTarget, extractedSnapshot) = captureAiTextTarget(ic, selectedTextAtTrigger)
         val allFieldText = aiTarget.fullText
@@ -1159,8 +1171,8 @@ class BayanInputMethodService :
     private fun handleAiTranslate() {
         val ic = currentInputConnection ?: return
         val selectedTextAtTrigger = ic.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }
-        ic.finishComposingText()
         composingWord.clear()
+        ic.finishComposingText()
 
         val (aiTarget, extractedSnapshot) = captureAiTextTarget(ic, selectedTextAtTrigger)
         val allFieldText = aiTarget.fullText
@@ -1539,8 +1551,8 @@ class BayanInputMethodService :
         val isAr = keyboardState.value.activeLanguage == KeyboardLanguage.ARABIC
         when (tool) {
             QuickInputTool.SELECT_ALL -> {
-                ic?.finishComposingText()
                 composingWord.clear()
+                ic?.finishComposingText()
                 if (ic != null && !ic.performContextMenuAction(android.R.id.selectAll)) {
                     val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)?.text
                     if (extracted != null) ic.setSelection(0, extracted.length)
@@ -1548,8 +1560,8 @@ class BayanInputMethodService :
             }
             QuickInputTool.DESELECT_ALL -> {
                 val selectedText = ic?.getSelectedText(0)?.toString()
-                ic?.finishComposingText()
                 composingWord.clear()
+                ic?.finishComposingText()
                 if (ic != null && !selectedText.isNullOrEmpty()) {
                     val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
                     val textLength = extracted?.text?.length
@@ -1595,8 +1607,8 @@ class BayanInputMethodService :
             QuickInputTool.PASTE -> {
                 dismissRecentClipSuggestion()
                 if (ic != null) {
-                    ic.finishComposingText()
                     composingWord.clear()
+                    ic.finishComposingText()
                     if (!ic.performContextMenuAction(android.R.id.paste)) {
                         val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         val text = cb?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
@@ -1722,8 +1734,8 @@ class BayanInputMethodService :
 
     private fun selectCurrentWord() {
         val ic = currentInputConnection ?: return
-        ic.finishComposingText()
         composingWord.clear()
+        ic.finishComposingText()
         val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
         if (extracted != null && extracted.text != null) {
             val full = extracted.text.toString()

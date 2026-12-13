@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import java.net.URI
 
 private const val LINK_ANNOTATION = "chat-url"
 
@@ -20,11 +21,15 @@ object ChatLinkParser {
     private val trailingPunctuation = Regex("[.,!?;:،؛。！？]+$")
 
     fun normalize(raw: String): String {
-        val compact = raw.trim().replace(Regex("\\s+"), "")
+        val compact = raw.trim()
+        if (compact.isBlank() || compact.any(Char::isWhitespace)) return ""
         val withoutPunctuation = compact.trimEnd(')', ']', '}', '»', '،', '؛', '.', ',', '!', '?', ':', ';')
-        return if (withoutPunctuation.startsWith("http://", ignoreCase = true) ||
+        val candidate = if (withoutPunctuation.startsWith("http://", ignoreCase = true) ||
             withoutPunctuation.startsWith("https://", ignoreCase = true)
         ) withoutPunctuation else "https://$withoutPunctuation"
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return ""
+        if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) return ""
+        return uri.toASCIIString()
     }
 
     fun annotationTag(): String = LINK_ANNOTATION
@@ -32,11 +37,15 @@ object ChatLinkParser {
     /** Builds inline Markdown text and annotates both Markdown and plain URLs. */
     fun inlineMarkdown(source: String): AnnotatedString = buildAnnotatedString {
         var cursor = 0
-        val matches = (markdownLink.findAll(source).map { Match(it.range.first, it.range.last + 1, it.groupValues[1], it.groupValues[2]) } +
+        val inlineCodeRanges = Regex("`[^`]*`").findAll(source).map { it.range }.toList()
+        fun isInsideInlineCode(index: Int) = inlineCodeRanges.any { index in it }
+        val matches = (markdownLink.findAll(source)
+            .filterNot { isInsideInlineCode(it.range.first) }
+            .map { Match(it.range.first, it.range.last + 1, it.groupValues[1], it.groupValues[2]) } +
             plainLink.findAll(source).map { match ->
                 val trimmed = trailingPunctuation.replace(match.value, "")
                 Match(match.range.first, match.range.first + trimmed.length, trimmed, trimmed)
-            })
+            }.filterNot { isInsideInlineCode(it.start) })
             .filter { it.start >= cursor }
             .sortedWith(compareBy<Match> { it.start }.thenByDescending { it.end })
 
@@ -45,11 +54,15 @@ object ChatLinkParser {
             appendStyledMarkdown(source.substring(cursor, match.start))
             val visible = match.label
             val destination = normalize(match.destination)
-            pushStringAnnotation(LINK_ANNOTATION, destination)
-            withStyle(SpanStyle(color = Color(0xFF3F67C5), textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) {
-                append(visible)
+            if (destination.isBlank()) {
+                appendStyledMarkdown(visible)
+            } else {
+                pushStringAnnotation(LINK_ANNOTATION, destination)
+                withStyle(SpanStyle(color = Color(0xFF3F67C5), textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)) {
+                    append(visible)
+                }
+                pop()
             }
-            pop()
             cursor = match.end
         }
         appendStyledMarkdown(source.substring(cursor))

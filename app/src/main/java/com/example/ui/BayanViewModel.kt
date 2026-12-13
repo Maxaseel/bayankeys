@@ -286,7 +286,7 @@ class BayanViewModel(
         val originalResponse = continuationSourceId?.let { id ->
             conversation.lastOrNull()?.takeIf { it.id == id && !it.isUser }?.text
         }.orEmpty()
-        val uiUpdateIntervalNanos = 100_000_000L
+        val uiUpdateIntervalNanos = 80_000_000L
         if (continuationSourceId == null) {
             _chatMessages.value = _chatMessages.value + ChatMessage(responseId, "", isUser = false)
         }
@@ -326,36 +326,41 @@ class BayanViewModel(
                 }
                 val streamed = StringBuilder()
                 var lastUiUpdateNanos = 0L
+                var lastPublishedLength = 0
                 val activeChatConfig = chatAiConfig.value
                 val webSearchEnabled = _chatWebSearchEnabled.value &&
                     (activeChatConfig.youSearchApiKey.isNotBlank() || activeChatConfig.aiProvider == AiProviderType.GROKCLOUD) &&
                     continuationSourceId == null
-                aiService.chatStream(
-                    prompt,
-                    attachments,
-                    activeChatConfig,
-                    webSearchEnabled,
-                    searchQuery = currentSearchQuery,
-                    deepThinkingEnabled = _chatDeepThinkingEnabled.value
-                ).collect { chunk ->
-                    if (chunk == CHAT_STREAM_LENGTH_LIMIT_MARKER) {
-                        reachedGenerationLimit = true
-                    } else if (chunk == CHAT_STREAM_INTERRUPTED_MARKER) {
-                        streamEndedUnexpectedly = true
-                    } else {
-                        streamed.append(chunk)
-                        val now = System.nanoTime()
-                        val updateInterval = if (streamed.length > 24_000) 250_000_000L else uiUpdateIntervalNanos
-                        if (now - lastUiUpdateNanos >= updateInterval) {
-                            val mergedText = withContext(Dispatchers.Default) {
-                                val currentStream = streamed.toString()
-                                if (continuationSourceId != null) mergeChatContinuation(originalResponse, currentStream)
-                                else currentStream
+                withContext(Dispatchers.Default) {
+                    aiService.chatStream(
+                        prompt,
+                        attachments,
+                        activeChatConfig,
+                        webSearchEnabled,
+                        searchQuery = currentSearchQuery,
+                        deepThinkingEnabled = _chatDeepThinkingEnabled.value
+                    ).collect { chunk ->
+                        if (chunk == CHAT_STREAM_LENGTH_LIMIT_MARKER) {
+                            reachedGenerationLimit = true
+                        } else if (chunk == CHAT_STREAM_INTERRUPTED_MARKER) {
+                            streamEndedUnexpectedly = true
+                        } else {
+                            streamed.append(chunk)
+                            val now = System.nanoTime()
+                            if (now - lastUiUpdateNanos >= uiUpdateIntervalNanos) {
+                                // Keep the trailing partial word buffered so the visible text
+                                // grows in complete units; the full stream is committed at end.
+                                val currentStream = stableChatStreamPrefix(streamed.toString())
+                                if (currentStream.length <= lastPublishedLength) return@collect
+                                val mergedText = if (continuationSourceId != null) {
+                                    mergeChatContinuation(originalResponse, currentStream)
+                                } else currentStream
+                                _chatMessages.value = _chatMessages.value.map { message ->
+                                    if (message.id == responseId) message.copy(text = mergedText) else message
+                                }
+                                lastPublishedLength = currentStream.length
+                                lastUiUpdateNanos = System.nanoTime()
                             }
-                            _chatMessages.value = _chatMessages.value.map { message ->
-                                if (message.id == responseId) message.copy(text = mergedText) else message
-                            }
-                            lastUiUpdateNanos = System.nanoTime()
                         }
                     }
                 }
@@ -1202,6 +1207,11 @@ class BayanViewModel(
                 }
             )
         }
+    }
+
+    private fun stableChatStreamPrefix(value: String): String {
+        val lastWhitespace = value.indexOfLast(Char::isWhitespace)
+        return if (lastWhitespace < 0) "" else value.substring(0, lastWhitespace + 1)
     }
 
     class Factory(private val app: BayanApplication) : ViewModelProvider.Factory {

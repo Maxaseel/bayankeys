@@ -9,6 +9,7 @@ class ChatLinkParserTest {
     fun `normalizes scheme and surrounding whitespace`() {
         assertEquals("https://example.com/path", ChatLinkParser.normalize("  example.com/path  "))
         assertEquals("https://example.com/path", ChatLinkParser.normalize("https://example.com/path "))
+        assertEquals("", ChatLinkParser.normalize("example .com"))
     }
 
     @Test
@@ -31,5 +32,13 @@ class ChatLinkParserTest {
     fun `does not annotate email local part as a web link`() {
         val text = ChatLinkParser.inlineMarkdown("تواصل مع user@example.com")
         assertTrue(text.getStringAnnotations(ChatLinkParser.annotationTag(), 0, text.length).isEmpty())
+    }
+
+    @Test
+    fun `does not make inline code URLs clickable`() {
+        val text = ChatLinkParser.inlineMarkdown("اكتب `https://example.com` ثم افتح https://example.org")
+        val annotations = text.getStringAnnotations(ChatLinkParser.annotationTag(), 0, text.length)
+        assertEquals(1, annotations.size)
+        assertEquals("https://example.org", annotations.single().item)
     }
 }
