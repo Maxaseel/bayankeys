@@ -787,6 +787,15 @@ fun BayanKeyboardView(
                             review = review,
                             palette = palette,
                             height = panelHeight,
+                            customBots = customBots,
+                            onRunCustomBot = { bot ->
+                                performHaptic()
+                                onRunCustomBot(bot)
+                            },
+                            onRunBuiltinAction = { action ->
+                                performHaptic()
+                                onRunBuiltinBotAction(action)
+                            },
                             onApply = {
                                 performHaptic()
                                 onApplyProofreadDiff()
@@ -3816,6 +3825,9 @@ private fun KeyboardProofreadDiffPanel(
     review: ProofreadDiffReview,
     palette: ResolvedKeyboardPalette,
     height: Dp,
+    customBots: List<CustomBotItem>,
+    onRunCustomBot: (CustomBotItem) -> Unit,
+    onRunBuiltinAction: (BuiltinBotAction) -> Unit,
     onApply: () -> Unit,
     onApplyGradually: () -> Unit,
     onCopy: () -> Unit,
@@ -3868,22 +3880,88 @@ private fun KeyboardProofreadDiffPanel(
         val targetIsRtl = review.targetLanguage == TargetTranslateLanguage.ARABIC ||
             review.targetLanguage == TargetTranslateLanguage.URDU
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(modifier = Modifier.fillMaxWidth().height(30.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .size(26.dp)
+                        .size(46.dp)
                         .clip(CircleShape)
-                        .background(palette.specialKey)
+                        .background(palette.accent)
                         .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "إغلاق النتيجة",
-                        tint = palette.text,
-                        modifier = Modifier.size(16.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
                     )
+                }
+                BuiltinBotAction.entries.forEach { action ->
+                    Surface(
+                        onClick = { onRunBuiltinAction(action) },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(24.dp),
+                        color = palette.specialKey,
+                        contentColor = palette.text,
+                        modifier = Modifier.height(46.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = builtinBotActionIcon(action),
+                                contentDescription = action.labelAr,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = action.labelAr,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = LocalBayanFontFamily.current,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                customBots.forEach { bot ->
+                    val botColor = Color(bot.accentArgb)
+                    Surface(
+                        onClick = { onRunCustomBot(bot) },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(24.dp),
+                        color = botColor.copy(alpha = 0.78f),
+                        contentColor = Color.White,
+                        modifier = Modifier.height(46.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = botIconVector(bot.iconOption),
+                                contentDescription = bot.name,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = bot.name,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = LocalBayanFontFamily.current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

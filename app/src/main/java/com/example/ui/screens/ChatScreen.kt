@@ -243,10 +243,18 @@ fun ChatScreen(
     suspend fun animateToLatestMessage() {
         val lastIndex = listState.layoutInfo.totalItemsCount - 1
         if (lastIndex < 0) return
-        listState.animateScrollToItem(lastIndex)
-        val layout = listState.layoutInfo
-        val lastItem = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
-        val remaining = lastItem?.let { (it.offset + it.size - layout.viewportEndOffset).coerceAtLeast(0) } ?: 0
+        var layout = listState.layoutInfo
+        var lastItem = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
+        if (lastItem == null) {
+            listState.animateScrollToItem(lastIndex)
+            layout = listState.layoutInfo
+            lastItem = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
+        }
+        val remaining = lastItem?.let {
+            (it.offset + it.size - layout.viewportEndOffset).coerceAtLeast(0)
+        } ?: 0
+        // During streaming this is normally a small delta; avoid restarting a full-list
+        // animation for every chunk, which causes visible shaking.
         if (remaining > 0) listState.animateScrollBy(remaining.toFloat())
     }
     val scrollToLatestMessage: () -> Unit = {
