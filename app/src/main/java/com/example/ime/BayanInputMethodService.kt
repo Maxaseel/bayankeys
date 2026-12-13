@@ -199,6 +199,7 @@ class BayanInputMethodService :
                     onBackspace = ::handleBackspace,
                     onShiftToggle = ::handleShiftToggle,
                     onSymbolsToggle = ::handleSymbolsToggle,
+                    onNumberPadToggle = ::handleNumberPadToggle,
                     onSwitchLanguage = ::cycleLanguage,
                     onEnter = ::handleEnter,
                     onSuggestionClick = ::applySuggestion,
@@ -424,7 +425,7 @@ class BayanInputMethodService :
         // Once the user proceeds to type/input without tapping the recent copied chip, hide it from suggestions
         dismissRecentClipSuggestion()
 
-        val isBoundary = text.length == 1 && (text[0] == ' ' || text[0] in ".,!?;:،؛؟")
+        val isBoundary = text.length == 1 && (text[0].isWhitespace() || text[0] in ".,!?;:،؛؟")
         if (isBoundary) {
             if (text[0] == ' ' && sizeConfig.autoCorrectEnabled && composingWord.isNotEmpty()) {
                 val autoCandidate = keyboardState.value.suggestions.firstOrNull {
@@ -508,13 +509,26 @@ class BayanInputMethodService :
 
     private fun handleSymbolsToggle(label: String) {
         val current = keyboardState.value
+        val numberPadSymbolsLabel = if (current.activeLanguage == KeyboardLanguage.ARABIC) "٣٢١؟" else "?123"
         val nextLayer = when (current.layer) {
             KeyboardLayer.LETTERS -> KeyboardLayer.SYMBOLS_1
             KeyboardLayer.SYMBOLS_1 -> if (label == "=\\<") KeyboardLayer.SYMBOLS_2 else KeyboardLayer.LETTERS
             KeyboardLayer.SYMBOLS_2 -> KeyboardLayer.LETTERS
-            KeyboardLayer.NUMPAD -> KeyboardLayer.LETTERS
+            KeyboardLayer.NUMPAD -> if (label == numberPadSymbolsLabel) {
+                KeyboardLayer.SYMBOLS_1
+            } else KeyboardLayer.LETTERS
         }
         keyboardState.value = current.copy(layer = nextLayer)
+    }
+
+    private fun handleNumberPadToggle() {
+        val current = keyboardState.value
+        keyboardState.value = current.copy(
+            layer = if (current.layer == KeyboardLayer.NUMPAD) KeyboardLayer.LETTERS else KeyboardLayer.NUMPAD,
+            panel = KeyboardPanel.KEYS,
+            isShifted = false,
+            isCapsLocked = false
+        )
     }
 
     private fun cycleLanguage(direction: Int) {
@@ -1681,11 +1695,7 @@ class BayanInputMethodService :
                 }
             }
             QuickInputTool.NUMPAD -> {
-                val nextLayer = if (keyboardState.value.layer == KeyboardLayer.NUMPAD) KeyboardLayer.LETTERS else KeyboardLayer.NUMPAD
-                keyboardState.value = keyboardState.value.copy(
-                    layer = nextLayer,
-                    panel = KeyboardPanel.KEYS
-                )
+                handleNumberPadToggle()
             }
             QuickInputTool.ONE_HANDED -> {
                 val nextMode = when (sizeConfig.oneHandedMode) {

@@ -302,6 +302,7 @@ fun BayanKeyboardView(
     onBackspace: () -> Unit,
     onShiftToggle: () -> Unit,
     onSymbolsToggle: (String) -> Unit,
+    onNumberPadToggle: () -> Unit = {},
     onSwitchLanguage: (Int) -> Unit,
     onEnter: () -> Unit,
     onSuggestionClick: (SuggestionCandidate) -> Unit,
@@ -564,7 +565,11 @@ fun BayanKeyboardView(
                                             isCapsLocked = state.isCapsLocked,
                                             palette = palette,
                                             keyHeight = keyHeight,
-                                            fontSp = if (oneHanded) keyFontSp * 0.9f else keyFontSp,
+                                            fontSp = when {
+                                                state.layer == KeyboardLayer.NUMPAD && spec.kind == KeyKind.CHARACTER && spec.label.all(Char::isDigit) -> keyFontSp * 1.45f
+                                                oneHanded -> keyFontSp * 0.9f
+                                                else -> keyFontSp
+                                            },
                                             isPreviewMode = isPreviewMode,
                                             modifier = Modifier.weight(spec.weight),
                                             onTap = {
@@ -580,6 +585,7 @@ fun BayanKeyboardView(
                                                     KeyKind.BACKSPACE -> onBackspace()
                                                     KeyKind.SHIFT -> onShiftToggle()
                                                     KeyKind.SYMBOLS_TOGGLE -> onSymbolsToggle(spec.label)
+                                                    KeyKind.NUMBER_PAD_TOGGLE -> onNumberPadToggle()
                                                     KeyKind.LANGUAGE_SWITCH -> onSwitchLanguage(1)
                                                     KeyKind.EMOJI -> onPanelChange(KeyboardPanel.EMOJI)
                                                 }
@@ -1716,7 +1722,7 @@ private fun KeyboardKeyButton(
             noBg -> Color.Transparent
             else -> palette.specialKey
         }
-        KeyKind.BACKSPACE, KeyKind.SYMBOLS_TOGGLE, KeyKind.LANGUAGE_SWITCH, KeyKind.EMOJI ->
+        KeyKind.BACKSPACE, KeyKind.SYMBOLS_TOGGLE, KeyKind.NUMBER_PAD_TOGGLE, KeyKind.LANGUAGE_SWITCH, KeyKind.EMOJI ->
             if (noBg) Color.Transparent else palette.specialKey
         KeyKind.CHARACTER -> if (noBg) Color.Transparent else palette.keyColorFor(spec.label)
         KeyKind.SPACE -> if (noBg) Color.Transparent else palette.key
@@ -1938,7 +1944,7 @@ private fun KeyboardKeyButton(
                     Text(
                         text = displayLabel,
                         color = fgColor,
-                        fontSize = if (spec.kind == KeyKind.SYMBOLS_TOGGLE) (fontSp * 0.66f).sp else fontSp.sp,
+                        fontSize = if (spec.kind == KeyKind.SYMBOLS_TOGGLE || spec.kind == KeyKind.NUMBER_PAD_TOGGLE) (fontSp * 0.66f).sp else fontSp.sp,
                         fontWeight = FontWeight.Normal,
                         fontFamily = LocalBayanFontFamily.current,
                         textAlign = TextAlign.Center,

@@ -26,6 +26,7 @@ enum class KeyKind {
     SHIFT,
     BACKSPACE,
     SYMBOLS_TOGGLE,
+    NUMBER_PAD_TOGGLE,
     LANGUAGE_SWITCH,
     SPACE,
     ENTER,
@@ -360,11 +361,12 @@ object KeyboardLayouts {
             listOf("ٕ", "ٔ", "ْ", "ٍ", "ٌ", "ً", "ّ", "ٖ", "ٰ", "ٓ", "ِ", "ُ", "َ", "ـ")
         } else listOf(question, "!", "…")
         return listOf(
-            KeySpec(toggleLabel, "", toggleLabel, "", weight = 1.35f, kind = KeyKind.SYMBOLS_TOGGLE),
-            KeySpec(comma, comma, comma, comma, listOf("؛", ":"), weight = 0.9f),
-            KeySpec("🌐", "", "🌐", "", weight = 1.0f, kind = KeyKind.LANGUAGE_SWITCH),
-            KeySpec(language.spaceLabel, " ", language.spaceLabel, " ", weight = 4.2f, kind = KeyKind.SPACE),
-            KeySpec(".", ".", ".", ".", dotLongPress, weight = 0.9f),
+            KeySpec(toggleLabel, "", toggleLabel, "", weight = 1.25f, kind = KeyKind.SYMBOLS_TOGGLE),
+            KeySpec(comma, comma, comma, comma, listOf("؛", ":"), weight = 0.75f),
+            KeySpec(if (language == KeyboardLanguage.ARABIC) "١٢٣" else "123", "", if (language == KeyboardLanguage.ARABIC) "١٢٣" else "123", "", weight = 0.95f, kind = KeyKind.NUMBER_PAD_TOGGLE),
+            KeySpec("🌐", "", "🌐", "", weight = 0.8f, kind = KeyKind.LANGUAGE_SWITCH),
+            KeySpec(language.spaceLabel, " ", language.spaceLabel, " ", weight = 3.5f, kind = KeyKind.SPACE),
+            KeySpec(".", ".", ".", ".", dotLongPress, weight = 0.75f),
             KeySpec(
                 if (isSearchField) "⌕" else "→",
                 if (isSearchField) "" else "\n",
@@ -398,15 +400,19 @@ object KeyboardLayouts {
             else KeySpec(western, western, western, western, listOf(eastern))
 
         val lettersLabel = if (language == KeyboardLanguage.ARABIC) "أ ب ج" else "ABC"
+        val symbolsLabel = if (language == KeyboardLanguage.ARABIC) "٣٢١؟" else "?123"
+        val comma = if (language == KeyboardLanguage.ARABIC) "،" else ","
         return listOf(
-            listOf(d("1", "١"), d("2", "٢"), d("3", "٣"), KeySpec("-", "-", "-", "-")),
-            listOf(d("4", "٤"), d("5", "٥"), d("6", "٦"), KeySpec("+", "+", "+", "+", listOf("*", "/"))),
-            listOf(d("7", "٧"), d("8", "٨"), d("9", "٩"), KeySpec("⌫", "", "⌫", "", kind = KeyKind.BACKSPACE)),
+            listOf(KeySpec("+"), d("1", "١"), d("2", "٢"), d("3", "٣"), KeySpec("%")),
+            listOf(KeySpec("−", "-", "−", "-"), d("4", "٤"), d("5", "٥"), d("6", "٦"), KeySpec("↹", "\t", "↹", "\t")),
+            listOf(KeySpec("*"), d("7", "٧"), d("8", "٨"), d("9", "٩"), KeySpec("⌫", "", "⌫", "", kind = KeyKind.BACKSPACE)),
             listOf(
                 KeySpec(lettersLabel, "", lettersLabel, "", weight = 1.15f, kind = KeyKind.SYMBOLS_TOGGLE),
-                KeySpec(".", ".", ".", ".", listOf(","), weight = 0.85f),
-                d("0", "٠").copy(weight = 1.15f),
-                KeySpec("␣", " ", "␣", " ", weight = 0.85f, kind = KeyKind.SPACE),
+                KeySpec(comma, comma, comma, comma, weight = 0.75f),
+                KeySpec(symbolsLabel, "", symbolsLabel, "", weight = 1.15f, kind = KeyKind.SYMBOLS_TOGGLE),
+                d("0", "٠").copy(weight = 2.1f),
+                KeySpec("=", "=", "=", "="),
+                KeySpec(".", ".", ".", ".", listOf(","), weight = 0.75f),
                 KeySpec("↵", "\n", "↵", "\n", weight = 1.0f, kind = KeyKind.ENTER)
             )
         )
