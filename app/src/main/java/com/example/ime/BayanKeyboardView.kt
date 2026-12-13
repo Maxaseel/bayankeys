@@ -766,12 +766,14 @@ fun BayanKeyboardView(
                     KeyboardToolbarCustomizePanel(
                         initialTab = state.customizeTabIndex,
                         config = toolbarConfig,
+                        builtinBotOrder = builtinBotOrder,
                         sizeConfig = sizeConfig,
                         themeConfig = themeConfig,
                         gradualPasteConfig = gradualPasteConfig,
                         palette = palette,
                         height = panelHeight + 12.dp,
                         onUpdateToolbar = onUpdateToolbarConfig,
+                        onUpdateBuiltinBotOrder = onUpdateBuiltinBotOrder,
                         onUpdateSizeConfig = onUpdateSizeConfig,
                         onSetKeyShape = onSetKeyShape,
                         onUpdateGradualPasteConfig = onUpdateGradualPasteConfig,
@@ -799,7 +801,6 @@ fun BayanKeyboardView(
                                 performHaptic()
                                 onRunBuiltinBotAction(action)
                             },
-                            onUpdateBuiltinBotOrder = onUpdateBuiltinBotOrder,
                             onApply = {
                                 performHaptic()
                                 onApplyProofreadDiff()
@@ -3413,12 +3414,14 @@ private fun KeyboardTranslateTargetPanel(
 private fun KeyboardToolbarCustomizePanel(
     initialTab: Int,
     config: ToolbarVisibilityConfig,
+    builtinBotOrder: List<BuiltinBotAction>,
     sizeConfig: KeyboardSizeConfig,
     themeConfig: KeyboardThemeConfig,
     gradualPasteConfig: GradualPasteConfig,
     palette: ResolvedKeyboardPalette,
     height: Dp,
     onUpdateToolbar: ((ToolbarVisibilityConfig) -> ToolbarVisibilityConfig) -> Unit,
+    onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>) -> Unit,
     onUpdateSizeConfig: ((KeyboardSizeConfig) -> KeyboardSizeConfig) -> Unit,
     onSetKeyShape: (KeyButtonShape) -> Unit,
     onUpdateGradualPasteConfig: ((GradualPasteConfig) -> GradualPasteConfig) -> Unit,
@@ -3544,6 +3547,82 @@ private fun KeyboardToolbarCustomizePanel(
                                             fontFamily = LocalBayanFontFamily.current
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "builtin_bot_order_config") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.key)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "ترتيب بوتات التصحيح والترجمة",
+                            color = palette.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = LocalBayanFontFamily.current
+                        )
+                        Text(
+                            text = "غيّر الترتيب من هنا، وسيظهر الشريط في شاشة النتيجة وفق اختيارك",
+                            color = palette.text.copy(alpha = 0.65f),
+                            fontSize = 10.sp,
+                            fontFamily = LocalBayanFontFamily.current
+                        )
+                        builtinBotOrder.forEach { action ->
+                            val index = builtinBotOrder.indexOf(action)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(palette.specialKey)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${index + 1}. ${action.labelAr}",
+                                    color = palette.text,
+                                    fontSize = 11.sp,
+                                    fontFamily = LocalBayanFontFamily.current,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (index > 0) {
+                                            onUpdateBuiltinBotOrder { current ->
+                                                current.toMutableList().also { list ->
+                                                    val moved = list.removeAt(index)
+                                                    list.add(index - 1, moved)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = index > 0,
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (index < builtinBotOrder.lastIndex) {
+                                            onUpdateBuiltinBotOrder { current ->
+                                                current.toMutableList().also { list ->
+                                                    val moved = list.removeAt(index)
+                                                    list.add(index + 1, moved)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = index < builtinBotOrder.lastIndex,
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -3833,7 +3912,6 @@ private fun KeyboardProofreadDiffPanel(
     builtinBotOrder: List<BuiltinBotAction>,
     onRunCustomBot: (CustomBotItem) -> Unit,
     onRunBuiltinAction: (BuiltinBotAction) -> Unit,
-    onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>),
     onApply: () -> Unit,
     onApplyGradually: () -> Unit,
     onCopy: () -> Unit,
@@ -3844,7 +3922,6 @@ private fun KeyboardProofreadDiffPanel(
     isBusy: Boolean,
     onClose: () -> Unit
 ) {
-    var arrangeBots by remember { mutableStateOf(false) }
     // Keep AI results readable in every keyboard theme, including light themes.
     val resultBackground = Color(0xFF1E1E1E)
     val resultTextColor = Color(0xFFF5F5F5)
@@ -3911,21 +3988,6 @@ private fun KeyboardProofreadDiffPanel(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (arrangeBots) palette.accent else palette.specialKey)
-                        .clickable { arrangeBots = !arrangeBots },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "ترتيب البوتات",
-                        tint = palette.text,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -3933,7 +3995,7 @@ private fun KeyboardProofreadDiffPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    builtinBotOrder.forEachIndexed { index, action ->
+                    builtinBotOrder.forEach { action ->
                         Surface(
                             onClick = { onRunBuiltinAction(action) },
                             enabled = !isBusy,
@@ -3959,26 +4021,6 @@ private fun KeyboardProofreadDiffPanel(
                                     fontFamily = LocalBayanFontFamily.current,
                                     maxLines = 1
                                 )
-                                if (arrangeBots) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.SwapHoriz,
-                                        contentDescription = "تحريك ${action.labelAr}",
-                                        tint = palette.text.copy(alpha = 0.75f),
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clickable {
-                                                val target = (index + 1).coerceAtMost(builtinBotOrder.lastIndex)
-                                                if (target != index) {
-                                                    onUpdateBuiltinBotOrder { current ->
-                                                        current.toMutableList().also { list ->
-                                                            val moved = list.removeAt(index)
-                                                            list.add(target, moved)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                    )
-                                }
                             }
                         }
                     }
