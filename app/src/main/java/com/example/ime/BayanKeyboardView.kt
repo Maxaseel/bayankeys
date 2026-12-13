@@ -3826,7 +3826,30 @@ private fun KeyboardToolbarCustomizePanel(
                                         modifier = Modifier
                                             .size(26.dp)
                                             .clip(RoundedCornerShape(7.dp))
-                                            .background(if (canMoveLeft) palette.specialKey else palette.specialKey.copy(alpha = 0.25f))
+                                            .background(
+                                                if (fixedMainAction) palette.accent.copy(alpha = 0.55f)
+                                                else palette.accent.copy(alpha = 0.9f)
+                                            )
+                                            .clickable(enabled = !fixedMainAction) {
+                                                onUpdateToolbar { it.withVisibility(action, !visible) }
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                            contentDescription = if (visible) "إخفاء ${action.labelAr}" else "إظهار ${action.labelAr}",
+                                            tint = Color.White.copy(alpha = if (fixedMainAction) 0.72f else 1f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(
+                                                if (canMoveLeft) palette.accent.copy(alpha = 0.9f)
+                                                else palette.accent.copy(alpha = 0.28f)
+                                            )
                                             .clickable(enabled = canMoveLeft) {
                                                 onUpdateToolbar { it.moveAction(action, -1) }
                                             },
@@ -3835,7 +3858,7 @@ private fun KeyboardToolbarCustomizePanel(
                                         Icon(
                                             imageVector = Icons.Rounded.ChevronLeft,
                                             contentDescription = "Move Left",
-                                            tint = if (canMoveLeft) palette.text else palette.text.copy(alpha = 0.3f),
+                                            tint = Color.White.copy(alpha = if (canMoveLeft) 1f else 0.6f),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -3851,7 +3874,10 @@ private fun KeyboardToolbarCustomizePanel(
                                         modifier = Modifier
                                             .size(26.dp)
                                             .clip(RoundedCornerShape(7.dp))
-                                            .background(if (canMoveRight) palette.specialKey else palette.specialKey.copy(alpha = 0.25f))
+                                            .background(
+                                                if (canMoveRight) palette.accent.copy(alpha = 0.9f)
+                                                else palette.accent.copy(alpha = 0.28f)
+                                            )
                                             .clickable(enabled = canMoveRight) {
                                                 onUpdateToolbar { it.moveAction(action, +1) }
                                             },
@@ -3860,7 +3886,7 @@ private fun KeyboardToolbarCustomizePanel(
                                         Icon(
                                             imageVector = Icons.Rounded.ChevronRight,
                                             contentDescription = "Move Right",
-                                            tint = if (canMoveRight) palette.text else palette.text.copy(alpha = 0.3f),
+                                            tint = Color.White.copy(alpha = if (canMoveRight) 1f else 0.6f),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
