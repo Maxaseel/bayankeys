@@ -293,6 +293,7 @@ fun BayanKeyboardView(
     themeConfig: KeyboardThemeConfig,
     sizeConfig: KeyboardSizeConfig,
     toolbarConfig: ToolbarVisibilityConfig = ToolbarVisibilityConfig(),
+    builtinBotOrder: List<BuiltinBotAction> = BuiltinBotAction.entries,
     gradualPasteConfig: GradualPasteConfig = GradualPasteConfig(),
     clipboardItems: List<ClipboardEntity>,
     passwordEntries: List<PasswordEntryItem> = emptyList(),
@@ -310,6 +311,7 @@ fun BayanKeyboardView(
     onProofreadClick: () -> Unit,
     onRunCustomBot: (CustomBotItem) -> Unit = {},
     onRunBuiltinBotAction: (BuiltinBotAction) -> Unit = {},
+    onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>) -> Unit = {},
     onOpenCreateBot: () -> Unit = {},
     onOpenBotsManager: () -> Unit = {},
     onVoiceClick: () -> Unit = {},
@@ -788,6 +790,7 @@ fun BayanKeyboardView(
                             palette = palette,
                             height = panelHeight,
                             customBots = customBots,
+                            builtinBotOrder = builtinBotOrder,
                             onRunCustomBot = { bot ->
                                 performHaptic()
                                 onRunCustomBot(bot)
@@ -796,6 +799,7 @@ fun BayanKeyboardView(
                                 performHaptic()
                                 onRunBuiltinBotAction(action)
                             },
+                            onUpdateBuiltinBotOrder = onUpdateBuiltinBotOrder,
                             onApply = {
                                 performHaptic()
                                 onApplyProofreadDiff()
@@ -3826,8 +3830,10 @@ private fun KeyboardProofreadDiffPanel(
     palette: ResolvedKeyboardPalette,
     height: Dp,
     customBots: List<CustomBotItem>,
+    builtinBotOrder: List<BuiltinBotAction>,
     onRunCustomBot: (CustomBotItem) -> Unit,
     onRunBuiltinAction: (BuiltinBotAction) -> Unit,
+    onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>),
     onApply: () -> Unit,
     onApplyGradually: () -> Unit,
     onCopy: () -> Unit,
@@ -3838,6 +3844,7 @@ private fun KeyboardProofreadDiffPanel(
     isBusy: Boolean,
     onClose: () -> Unit
 ) {
+    var arrangeBots by remember { mutableStateOf(false) }
     // Keep AI results readable in every keyboard theme, including light themes.
     val resultBackground = Color(0xFF1E1E1E)
     val resultTextColor = Color(0xFFF5F5F5)
@@ -3880,7 +3887,7 @@ private fun KeyboardProofreadDiffPanel(
         val targetIsRtl = review.targetLanguage == TargetTranslateLanguage.ARABIC ||
             review.targetLanguage == TargetTranslateLanguage.URDU
         // Keep the close action outside the scrolling viewport so it remains visible.
-        // The bot actions themselves are deliberately RTL and use reversed scrolling.
+        // RTL keeps the initial viewport anchored at the right edge like the reference UI.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Row(
                 modifier = Modifier
@@ -3904,17 +3911,29 @@ private fun KeyboardProofreadDiffPanel(
                         modifier = Modifier.size(16.dp)
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (arrangeBots) palette.accent else palette.specialKey)
+                        .clickable { arrangeBots = !arrangeBots },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "ترتيب البوتات",
+                        tint = palette.text,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .horizontalScroll(
-                            rememberScrollState(),
-                            reverseScrolling = true
-                        ),
+                        .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    BuiltinBotAction.entries.forEach { action ->
+                    builtinBotOrder.forEachIndexed { index, action ->
                         Surface(
                             onClick = { onRunBuiltinAction(action) },
                             enabled = !isBusy,
@@ -3940,6 +3959,26 @@ private fun KeyboardProofreadDiffPanel(
                                     fontFamily = LocalBayanFontFamily.current,
                                     maxLines = 1
                                 )
+                                if (arrangeBots) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapHoriz,
+                                        contentDescription = "تحريك ${action.labelAr}",
+                                        tint = palette.text.copy(alpha = 0.75f),
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable {
+                                                val target = (index + 1).coerceAtMost(builtinBotOrder.lastIndex)
+                                                if (target != index) {
+                                                    onUpdateBuiltinBotOrder { current ->
+                                                        current.toMutableList().also { list ->
+                                                            val moved = list.removeAt(index)
+                                                            list.add(target, moved)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                    )
+                                }
                             }
                         }
                     }

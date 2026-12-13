@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
+import com.example.data.model.BuiltinBotAction
 import com.example.data.model.GradualPasteConfig
 import com.example.data.model.GradualPasteMode
 import com.example.data.model.KeyButtonShape
@@ -116,6 +117,7 @@ class SettingsRepository(private val context: Context) {
         // Toolbar Icon Visibility & Order
         val TB_ORDER = stringPreferencesKey("tb_order")
         val TB_HIDDEN = stringPreferencesKey("tb_hidden")
+        val BOT_ACTION_ORDER = stringPreferencesKey("bot_action_order")
         val TB_SHOW_PROOFREAD = booleanPreferencesKey("tb_show_proofread")
         val TB_SHOW_BOTS = booleanPreferencesKey("tb_show_bots")
         val TB_SHOW_CLIPBOARD = booleanPreferencesKey("tb_show_clipboard")
@@ -307,6 +309,26 @@ class SettingsRepository(private val context: Context) {
             order = parsedOrder,
             hiddenActions = hiddenSet
         )
+    }
+
+    val builtinBotOrderFlow: Flow<List<BuiltinBotAction>> = context.bayanDataStore.data.map { prefs ->
+        val saved = prefs[Keys.BOT_ACTION_ORDER].orEmpty()
+            .split(",")
+            .mapNotNull { id -> BuiltinBotAction.entries.firstOrNull { it.id == id.trim() } }
+            .distinct()
+        saved + BuiltinBotAction.entries.filter { it !in saved }
+    }
+
+    suspend fun updateBuiltinBotOrder(transform: (List<BuiltinBotAction>) -> List<BuiltinBotAction>) {
+        context.bayanDataStore.edit { prefs ->
+            val current = prefs[Keys.BOT_ACTION_ORDER].orEmpty()
+                .split(",")
+                .mapNotNull { id -> BuiltinBotAction.entries.firstOrNull { it.id == id.trim() } }
+                .distinct()
+            val base = current + BuiltinBotAction.entries.filter { it !in current }
+            val next = transform(base).distinct()
+            prefs[Keys.BOT_ACTION_ORDER] = next.joinToString(",") { it.id }
+        }
     }
 
     suspend fun isDictionarySeeded(): Boolean =

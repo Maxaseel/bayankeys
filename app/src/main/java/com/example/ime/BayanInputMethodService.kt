@@ -179,6 +179,7 @@ class BayanInputMethodService :
                 val themeConfig by settings.themeConfigFlow.collectAsState(initial = KeyboardThemeConfig())
                 val currentSize by settings.sizeConfigFlow.collectAsState(initial = KeyboardSizeConfig())
                 val toolbarConfig by settings.toolbarVisibilityFlow.collectAsState(initial = ToolbarVisibilityConfig())
+                val builtinBotOrder by settings.builtinBotOrderFlow.collectAsState(initial = BuiltinBotAction.entries)
                 val currentGradualConfig by settings.gradualPasteConfigFlow.collectAsState(initial = GradualPasteConfig())
                 val clips by repository.clipboardItems.collectAsState(initial = emptyList())
                 val passwordEntries by repository.passwordEntries.collectAsState(initial = emptyList())
@@ -190,6 +191,7 @@ class BayanInputMethodService :
                     themeConfig = themeConfig,
                     sizeConfig = currentSize,
                     toolbarConfig = toolbarConfig,
+                    builtinBotOrder = builtinBotOrder,
                     gradualPasteConfig = currentGradualConfig,
                     clipboardItems = clips,
                     passwordEntries = passwordEntries,
@@ -207,6 +209,9 @@ class BayanInputMethodService :
                     onProofreadClick = ::handleAiProofread,
                     onRunCustomBot = ::handleRunCustomBot,
                     onRunBuiltinBotAction = ::handleRunBuiltinBotAction,
+                    onUpdateBuiltinBotOrder = { transform ->
+                        serviceScope.launch { settings.updateBuiltinBotOrder(transform) }
+                    },
                     onOpenCreateBot = ::openCreateBotInApp,
                     onOpenBotsManager = ::openBotsManagerInApp,
                     onVoiceClick = ::handleVoiceClick,
