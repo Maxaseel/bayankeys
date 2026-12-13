@@ -3879,87 +3879,99 @@ private fun KeyboardProofreadDiffPanel(
         val isTranslation = review.targetLanguage != null
         val targetIsRtl = review.targetLanguage == TargetTranslateLanguage.ARABIC ||
             review.targetLanguage == TargetTranslateLanguage.URDU
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        // Keep the close action outside the scrolling viewport so it remains visible.
+        // The bot actions themselves are deliberately RTL and use reversed scrolling.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .horizontalScroll(rememberScrollState()),
+                    .height(44.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(30.dp)
                         .clip(CircleShape)
                         .background(palette.accent)
                         .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        painter = painterResource(com.example.R.drawable.ic_clear_edittext),
                         contentDescription = "إغلاق النتيجة",
                         tint = Color.White,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
-                BuiltinBotAction.entries.forEach { action ->
-                    Surface(
-                        onClick = { onRunBuiltinAction(action) },
-                        enabled = !isBusy,
-                        shape = RoundedCornerShape(24.dp),
-                        color = palette.specialKey,
-                        contentColor = palette.text,
-                        modifier = Modifier.height(46.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(
+                            rememberScrollState(),
+                            reverseScrolling = true
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BuiltinBotAction.entries.forEach { action ->
+                        Surface(
+                            onClick = { onRunBuiltinAction(action) },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(19.dp),
+                            color = palette.specialKey,
+                            contentColor = palette.text,
+                            modifier = Modifier.height(38.dp)
                         ) {
-                            Icon(
-                                imageVector = builtinBotActionIcon(action),
-                                contentDescription = action.labelAr,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = action.labelAr,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = LocalBayanFontFamily.current,
-                                maxLines = 1
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = builtinBotActionIcon(action),
+                                    contentDescription = action.labelAr,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = action.labelAr,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = LocalBayanFontFamily.current,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
-                }
-                customBots.forEach { bot ->
-                    val botColor = Color(bot.accentArgb)
-                    Surface(
-                        onClick = { onRunCustomBot(bot) },
-                        enabled = !isBusy,
-                        shape = RoundedCornerShape(24.dp),
-                        color = botColor.copy(alpha = 0.78f),
-                        contentColor = Color.White,
-                        modifier = Modifier.height(46.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    customBots.forEach { bot ->
+                        val botColor = Color(bot.accentArgb)
+                        Surface(
+                            onClick = { onRunCustomBot(bot) },
+                            enabled = !isBusy,
+                            shape = RoundedCornerShape(19.dp),
+                            color = botColor.copy(alpha = 0.78f),
+                            contentColor = Color.White,
+                            modifier = Modifier.height(38.dp)
                         ) {
-                            Icon(
-                                imageVector = botIconVector(bot.iconOption),
-                                contentDescription = bot.name,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = bot.name,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = LocalBayanFontFamily.current,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = botIconVector(bot.iconOption),
+                                    contentDescription = bot.name,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = bot.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = LocalBayanFontFamily.current,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
