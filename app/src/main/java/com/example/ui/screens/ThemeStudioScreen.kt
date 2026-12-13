@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.DragHandle
-import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -915,7 +914,12 @@ fun ThemeStudioScreen(
                                             .background(MaterialTheme.colorScheme.primary),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Rounded.SmartToy, contentDescription = null, tint = Color.White)
+                                        Icon(
+                                            painter = painterResource(com.example.R.drawable.ic_bot_order_settings),
+                                            contentDescription = null,
+                                            tint = Color.Unspecified,
+                                            modifier = Modifier.size(42.dp)
+                                        )
                                     }
                                     Column {
                                         Text(
