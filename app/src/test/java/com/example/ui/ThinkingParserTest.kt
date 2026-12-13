@@ -103,4 +103,13 @@ class ThinkingParserTest {
         assertTrue(parsed.isThinking)
     }
 
+    @Test
+    fun `removes a long reasoning copy repeated in the visible content`() {
+        val thought = "The user just said مرحبا. I should respond in Arabic since that is the closest language."
+        val parsed = ThinkingParser.parse(
+            "<think>$thought</think>The user just said مرحبا. I should respond in Arabic since that is the closest language. مرحباً كيف يمكنني مساعدتك اليوم؟"
+        )
+        assertEquals("مرحباً كيف يمكنني مساعدتك اليوم؟", parsed.answer)
+    }
+
 }

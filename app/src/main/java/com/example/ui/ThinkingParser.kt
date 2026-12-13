@@ -58,7 +58,7 @@ object ThinkingParser {
             }
             return ParsedAssistantText(
                 thinking = thoughts.filter { it.isNotBlank() }.joinToString("\n\n"),
-                answer = normalizeAnswerSpacing(answer.toString()),
+                answer = removeRepeatedThinking(answer.toString(), thoughts),
                 isThinking = isThinking
             )
         }
@@ -132,6 +132,46 @@ object ThinkingParser {
         val isTagPrefix = xmlOpenPrefix.startsWith(suffix, ignoreCase = true) ||
             suffix.matches(Regex("(?i)<think\\s*"))
         return tagStart.takeIf { isTagPrefix }
+    }
+
+    /**
+     * Some providers put the same internal chain of thought in both reasoning_content and
+     * content. Remove it only when a long beginning and ending of a thought are both present
+     * in the visible answer; ordinary short answers are left untouched.
+     */
+    private fun removeRepeatedThinking(value: String, thoughts: List<String>): String {
+        var result = value
+        thoughts.filter { it.isNotBlank() }.forEach { thought ->
+            val compactThought = compactWithIndices(thought).text
+            if (compactThought.length < 48) return@forEach
+            val compactAnswer = compactWithIndices(result)
+            val startProbe = compactThought.take(32)
+            val endProbe = compactThought.takeLast(32)
+            val start = compactAnswer.text.indexOf(startProbe)
+            val end = compactAnswer.text.indexOf(endProbe, start + startProbe.length)
+            if (start < 0 || end < 0) return@forEach
+
+            var originalStart = compactAnswer.originalIndices[start]
+            val originalEnd = compactAnswer.originalIndices[end + endProbe.length - 1] + 1
+            val prefix = result.substring(0, originalStart)
+            if (prefix.length < 120 && prefix.none { it in '\u0600'..'\u06FF' }) originalStart = 0
+            result = result.removeRange(originalStart, originalEnd)
+        }
+        return normalizeAnswerSpacing(result)
+    }
+
+    private data class CompactText(val text: String, val originalIndices: IntArray)
+
+    private fun compactWithIndices(value: String): CompactText {
+        val compact = StringBuilder(value.length)
+        val indices = ArrayList<Int>(value.length)
+        value.forEachIndexed { index, character ->
+            if (!character.isWhitespace()) {
+                compact.append(character)
+                indices += index
+            }
+        }
+        return CompactText(compact.toString(), indices.toIntArray())
     }
 
     /** Keeps a Markdown table header at the start of its own line, including after </think>. */
