@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -101,6 +102,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -150,6 +153,130 @@ fun botIconVector(option: BotIconOption): ImageVector = when (option) {
     BotIconOption.CAREER -> Icons.Rounded.Work
     BotIconOption.PETS -> Icons.Rounded.Pets
     BotIconOption.AUTOMATION -> Icons.Rounded.QueryStats
+}
+
+private val BotSealShape = GenericShape { size, _ ->
+    val cut = size.minDimension * 0.22f
+    moveTo(size.width / 2f, 0f)
+    lineTo(size.width - cut, cut * 0.4f)
+    lineTo(size.width, size.height / 2f)
+    lineTo(size.width - cut, size.height - cut * 0.4f)
+    lineTo(size.width / 2f, size.height)
+    lineTo(cut, size.height - cut * 0.4f)
+    lineTo(0f, size.height / 2f)
+    lineTo(cut, cut * 0.4f)
+    close()
+}
+
+@Composable
+private fun BotIconPickerGlyph(
+    option: BotIconOption,
+    contentDescription: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val visualStyle = option.ordinal % 5
+    val containerShape = when (visualStyle) {
+        1 -> RoundedCornerShape(15.dp)
+        3 -> BotSealShape
+        else -> CircleShape
+    }
+    val iconTint = if (selected) Color.White else accent
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(containerShape)
+            .background(
+                Brush.linearGradient(
+                    if (selected) listOf(accent, accent.copy(alpha = 0.78f))
+                    else listOf(accent.copy(alpha = 0.24f), accent.copy(alpha = 0.10f))
+                )
+            )
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else accent.copy(alpha = 0.65f),
+                shape = containerShape
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        when (visualStyle) {
+            0 -> Box(
+                Modifier
+                    .size(26.dp)
+                    .rotate(45f)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(iconTint.copy(alpha = 0.16f))
+            )
+            1 -> {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, iconTint.copy(alpha = 0.36f), CircleShape)
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(iconTint.copy(alpha = 0.8f))
+                )
+            }
+            2 -> Icon(
+                imageVector = botIconVector(option),
+                contentDescription = null,
+                tint = iconTint.copy(alpha = 0.22f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 3.dp)
+                    .size(27.dp)
+            )
+            3 -> {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, iconTint.copy(alpha = 0.35f), CircleShape)
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 5.dp, end = 5.dp)
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(iconTint)
+                )
+            }
+            else -> {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 7.dp, bottom = 7.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(iconTint.copy(alpha = 0.8f))
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 7.dp, end = 7.dp)
+                        .size(4.dp)
+                        .clip(CircleShape)
+                        .background(iconTint.copy(alpha = 0.65f))
+                )
+            }
+        }
+        Icon(
+            imageVector = botIconVector(option),
+            contentDescription = contentDescription,
+            tint = iconTint,
+            modifier = Modifier.size(21.dp)
+        )
+    }
 }
 
 fun builtinBotActionIcon(action: BuiltinBotAction): ImageVector = when (action) {
@@ -753,29 +880,16 @@ fun CreateOrEditBotScreen(
                         items(BotIconOption.entries) { option ->
                             val isSelected = selectedIcon == option
                             val bg = Color(option.accentArgb)
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isSelected) bg else bg.copy(alpha = 0.22f))
-                                    .border(
-                                        width = if (isSelected) 2.5.dp else 1.dp,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else bg.copy(alpha = 0.5f),
-                                        shape = CircleShape
-                                    )
-                                    .clickable {
-                                        selectedIcon = option
-                                        selectedColorArgb = option.accentArgb
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = botIconVector(option),
-                                    contentDescription = if (isAr) option.labelAr else option.labelEn,
-                                    tint = if (isSelected) Color.White else bg,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
+                            BotIconPickerGlyph(
+                                option = option,
+                                contentDescription = if (isAr) option.labelAr else option.labelEn,
+                                selected = isSelected,
+                                accent = bg,
+                                onClick = {
+                                    selectedIcon = option
+                                    selectedColorArgb = option.accentArgb
+                                }
+                            )
                         }
                     }
                     Text(

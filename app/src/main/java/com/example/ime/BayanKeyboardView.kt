@@ -1077,7 +1077,7 @@ private fun KeyboardToolbar(
                                 Row(
                                     modifier = Modifier.padding(
                                         horizontal = if (sizeConfig.toolbarButtonStyle == KeyboardToolbarButtonStyle.GOLD_CAPSULE) 8.dp
-                                        else if (isPreviewMode) 7.dp else 12.dp
+                                        else if (isPreviewMode) 7.dp else 8.dp
                                     ),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(
@@ -1096,7 +1096,7 @@ private fun KeyboardToolbar(
                                             imageVector = Icons.Rounded.AutoFixHigh,
                                             contentDescription = if (isArabicUi) "تصحيح" else "AI Proofread",
                                             tint = contentColor,
-                                            modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale)
+                                            modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
                                         )
                                     }
                                     Text(
@@ -1105,7 +1105,7 @@ private fun KeyboardToolbar(
                                         fontSize = when {
                                             isPreviewMode -> 8.sp
                                             sizeConfig.toolbarButtonStyle == KeyboardToolbarButtonStyle.GOLD_CAPSULE -> 13.sp
-                                            else -> 15.sp
+                                            else -> 11.sp
                                         },
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1
@@ -1251,30 +1251,45 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.TRANSLATE -> {
                         val neonColor = Color(0xFF54E8FF)
-                        Box(
-                            modifier = Modifier
-                                .size(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize)
-                                .clip(toolbarStyleShape(sizeConfig.toolbarButtonStyle))
-                                .background(toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette))
-                                .toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, neonColor)
-                                .clickable(enabled = !state.isAiBusy, onClick = onToggleTranslateTarget),
-                            contentAlignment = Alignment.Center
+                        val isGoldStyle = when (sizeConfig.toolbarButtonStyle) {
+                            KeyboardToolbarButtonStyle.GOLD_CHAMPAGNE,
+                            KeyboardToolbarButtonStyle.GOLD_OUTLINE,
+                            KeyboardToolbarButtonStyle.GOLD_CAPSULE,
+                            KeyboardToolbarButtonStyle.GOLD_BRONZE,
+                            KeyboardToolbarButtonStyle.GOLD_MINIMAL -> true
+                            else -> false
+                        }
+                        Surface(
+                            onClick = onToggleTranslateTarget,
+                            enabled = !state.isAiBusy,
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (state.panel == KeyboardPanel.TRANSLATE_TARGET) palette.accent
+                            else if (isGoldStyle) toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette)
+                            else palette.specialKey,
+                            contentColor = if (state.panel == KeyboardPanel.TRANSLATE_TARGET) Color.White
+                            else if (isGoldStyle) toolbarGoldColor(sizeConfig.toolbarButtonStyle, palette)
+                            else palette.text,
+                            border = if (isGoldStyle) toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, neonColor) else null,
+                            modifier = Modifier.height(if (isPreviewMode) 28.dp else 34.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Translate,
-                                contentDescription = "Translate ${state.targetTranslateLang.labelAr}",
-                                tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette, neonColor),
-                                modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
-                            )
-                            Text(
-                                text = state.targetTranslateLang.flagEmoji,
-                                fontSize = 9.sp,
-                                modifier = Modifier.align(Alignment.BottomEnd)
-                                    .padding(end = 1.dp, bottom = 1.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color.White.copy(alpha = 0.96f))
-                                    .padding(horizontal = 1.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = "Translate ${state.targetTranslateLang.labelAr}",
+                                    tint = if (state.panel == KeyboardPanel.TRANSLATE_TARGET) Color.White
+                                    else if (isGoldStyle) toolbarGoldColor(sizeConfig.toolbarButtonStyle, palette)
+                                    else palette.accent,
+                                    modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
+                                )
+                                Text(
+                                    text = state.targetTranslateLang.flagEmoji,
+                                    fontSize = 11.sp
+                                )
+                            }
                         }
                     }
 
