@@ -1037,7 +1037,30 @@ enum class BotIconOption(
     SUPPORT("support", "دعم فني", "Support", 0xFF14B8A6),
     SOCIAL("social", "تسويق ونشر", "Social", 0xFFEF4444),
     LEGAL("legal", "رسمي وقانوني", "Formal", 0xFF6366F1),
-    IDEA_SPARK("idea_spark", "أفكار وإبداع", "Creative", 0xFFEAB308);
+    IDEA_SPARK("idea_spark", "أفكار وإبداع", "Creative", 0xFFEAB308),
+    RESEARCH("research", "باحث", "Researcher", 0xFF14B8A6),
+    PSYCHOLOGY("psychology", "مرشد نفسي", "Wellness", 0xFF818CF8),
+    DESIGN("design", "مصمم", "Designer", 0xFFEC4899),
+    FINANCE("finance", "مستشار مالي", "Finance", 0xFFF59E0B),
+    DATA_ANALYST("data_analyst", "محلل بيانات", "Data Analyst", 0xFF38BDF8),
+    HEALTH("health", "صحة وعافية", "Health", 0xFF22C55E),
+    TRAVEL("travel", "سفر واستكشاف", "Travel", 0xFF0EA5E9),
+    FITNESS("fitness", "لياقة", "Fitness", 0xFFF97316),
+    CHEF("chef", "طاهٍ", "Chef", 0xFFEF4444),
+    MUSIC("music", "موسيقى", "Music", 0xFFA855F7),
+    GAMING("gaming", "ألعاب", "Gaming", 0xFF84CC16),
+    SECURITY("security", "أمن رقمي", "Security", 0xFF64748B),
+    PHOTOGRAPHY("photography", "تصوير", "Photography", 0xFFF472B6),
+    NATURE("nature", "طبيعة", "Nature", 0xFF16A34A),
+    SHOPPING("shopping", "تسوق", "Shopping", 0xFFD97706),
+    PLANNER("planner", "منظم مهام", "Planner", 0xFF6366F1),
+    CLOUD_TOOLS("cloud_tools", "خدمات سحابية", "Cloud Tools", 0xFF0284C7),
+    SPACE("space", "علوم الفضاء", "Space", 0xFF7C3AED),
+    HOME("home", "منزل ذكي", "Smart Home", 0xFF0D9488),
+    CALCULATOR("calculator", "حسابات", "Calculator", 0xFF2563EB),
+    CAREER("career", "تطوير مهني", "Career", 0xFF475569),
+    PETS("pets", "رعاية الحيوانات", "Pets", 0xFFC026D3),
+    AUTOMATION("automation", "أتمتة", "Automation", 0xFF0891B2);
 
     companion object {
         fun fromId(id: String?): BotIconOption =

@@ -1107,7 +1107,7 @@ private fun KeyboardToolbar(
                             modifier = Modifier
                                 .size(btnSize)
                                 .clip(toolbarStyleShape(sizeConfig.toolbarButtonStyle))
-                                .background(toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette))
+                                .background(if (active) palette.accent else palette.specialKey)
                                 .toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, neonColor)
                                 .clickable {
                                     onPanelChange(
@@ -1119,24 +1119,27 @@ private fun KeyboardToolbar(
                             Icon(
                                 imageVector = Icons.Rounded.SmartToy,
                                 contentDescription = "AI Bots Assistant",
-                                tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette, neonColor),
+                                tint = if (active) Color.White else Color(0xFF4F8FF7),
                                 modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
                             )
                         }
                         // Each pinned user bot renders with its own dedicated icon & color right beside Bots
                         pinnedBots.forEach { bot ->
+                            val botColor = Color(bot.accentArgb)
+                            val botShape = toolbarStyleShape(sizeConfig.toolbarButtonStyle)
                             Box(
                                 modifier = Modifier
                                     .size(btnSize)
-                                    .clip(CircleShape)
-                                    .background(KeyboardToolbarButtonColor)
+                                    .clip(botShape)
+                                    .background(botColor.copy(alpha = 0.22f))
+                                    .border(1.dp, botColor.copy(alpha = 0.7f), botShape)
                                     .clickable(enabled = !state.isAiBusy) { onRunCustomBot(bot) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = botIconVector(bot.iconOption),
                                     contentDescription = bot.name,
-                                    tint = Color.White,
+                                    tint = botColor,
                                     modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
                                 )
                             }

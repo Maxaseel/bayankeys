@@ -36,24 +36,47 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.HomeRepairService
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Park
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material.icons.rounded.Spellcheck
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -104,6 +127,29 @@ fun botIconVector(option: BotIconOption): ImageVector = when (option) {
     BotIconOption.SOCIAL -> Icons.Rounded.Campaign
     BotIconOption.LEGAL -> Icons.Rounded.Gavel
     BotIconOption.IDEA_SPARK -> Icons.Rounded.Lightbulb
+    BotIconOption.RESEARCH -> Icons.Rounded.Science
+    BotIconOption.PSYCHOLOGY -> Icons.Rounded.Psychology
+    BotIconOption.DESIGN -> Icons.Rounded.Brush
+    BotIconOption.FINANCE -> Icons.Rounded.Savings
+    BotIconOption.DATA_ANALYST -> Icons.Rounded.Analytics
+    BotIconOption.HEALTH -> Icons.Rounded.HealthAndSafety
+    BotIconOption.TRAVEL -> Icons.Rounded.TravelExplore
+    BotIconOption.FITNESS -> Icons.Rounded.FitnessCenter
+    BotIconOption.CHEF -> Icons.Rounded.Restaurant
+    BotIconOption.MUSIC -> Icons.Rounded.MusicNote
+    BotIconOption.GAMING -> Icons.Rounded.SportsEsports
+    BotIconOption.SECURITY -> Icons.Rounded.Security
+    BotIconOption.PHOTOGRAPHY -> Icons.Rounded.CameraAlt
+    BotIconOption.NATURE -> Icons.Rounded.Park
+    BotIconOption.SHOPPING -> Icons.Rounded.ShoppingBag
+    BotIconOption.PLANNER -> Icons.Rounded.Checklist
+    BotIconOption.CLOUD_TOOLS -> Icons.Rounded.Cloud
+    BotIconOption.SPACE -> Icons.Rounded.RocketLaunch
+    BotIconOption.HOME -> Icons.Rounded.HomeRepairService
+    BotIconOption.CALCULATOR -> Icons.Rounded.Calculate
+    BotIconOption.CAREER -> Icons.Rounded.Work
+    BotIconOption.PETS -> Icons.Rounded.Pets
+    BotIconOption.AUTOMATION -> Icons.Rounded.QueryStats
 }
 
 fun builtinBotActionIcon(action: BuiltinBotAction): ImageVector = when (action) {
@@ -702,7 +748,7 @@ fun CreateOrEditBotScreen(
                         columns = GridCells.Fixed(5),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.height(124.dp)
+                        modifier = Modifier.height(176.dp)
                     ) {
                         items(BotIconOption.entries) { option ->
                             val isSelected = selectedIcon == option
