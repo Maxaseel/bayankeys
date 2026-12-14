@@ -4129,7 +4129,7 @@ private fun KeyboardProofreadDiffPanel(
                     modifier = Modifier
                         .size(30.dp)
                         .clip(CircleShape)
-                        .background(palette.accent)
+                        .background(Color(0xFF659BF5))
                         .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {
