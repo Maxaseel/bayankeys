@@ -1057,7 +1057,8 @@ private fun KeyboardToolbar(
                 when (action) {
                     ToolbarAction.PROOFREAD -> {
                         val buttonSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
-                        val contentColor = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette)
+                        val neonColor = Color(0xFFFF6BD6)
+                        val contentColor = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette, neonColor)
                         val buttonShape = RoundedCornerShape(percent = 50)
                         Surface(
                             onClick = onProofreadClick,
@@ -1065,7 +1066,7 @@ private fun KeyboardToolbar(
                             shape = buttonShape,
                             color = toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette),
                             contentColor = contentColor,
-                            border = toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette),
+                            border = toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, neonColor),
                             modifier = Modifier.height(buttonSize)
                         ) {
                             Row(
@@ -1084,7 +1085,7 @@ private fun KeyboardToolbar(
                                         imageVector = Icons.Rounded.AutoFixHigh,
                                         contentDescription = if (isArabicUi) "تصحيح" else "AI Proofread",
                                         tint = contentColor,
-                                        modifier = Modifier.size((if (isPreviewMode) 13.dp else 20.dp) * sizeConfig.toolbarIconScale)
+                                        modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale)
                                     )
                                 }
                                 Text(
@@ -1101,12 +1102,13 @@ private fun KeyboardToolbar(
                     ToolbarAction.BOTS -> {
                         val btnSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
                         val active = state.panel == KeyboardPanel.BOTS
+                        val neonColor = Color(0xFFB28DFF)
                         Box(
                             modifier = Modifier
                                 .size(btnSize)
                                 .clip(toolbarStyleShape(sizeConfig.toolbarButtonStyle))
                                 .background(toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette))
-                                .toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette)
+                                .toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, neonColor)
                                 .clickable {
                                     onPanelChange(
                                         if (active) KeyboardPanel.KEYS else KeyboardPanel.BOTS
@@ -1117,7 +1119,7 @@ private fun KeyboardToolbar(
                             Icon(
                                 imageVector = Icons.Rounded.SmartToy,
                                 contentDescription = "AI Bots Assistant",
-                                tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette),
+                                tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette, neonColor),
                                 modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
                             )
                         }
@@ -1229,20 +1231,21 @@ private fun KeyboardToolbar(
                     }
 
                     ToolbarAction.TRANSLATE -> {
+                        val neonColor = Color(0xFF54E8FF)
                         Box(
                             modifier = Modifier
                                 .size(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize)
                                 .clip(toolbarStyleShape(sizeConfig.toolbarButtonStyle))
                                 .background(toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette))
-                                .toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette)
+                                .toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, neonColor)
                                 .clickable(enabled = !state.isAiBusy, onClick = onToggleTranslateTarget),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Translate,
                                 contentDescription = "Translate ${state.targetTranslateLang.labelAr}",
-                                tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette),
-                                modifier = Modifier.size(18.dp * sizeConfig.toolbarIconScale)
+                                tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette, neonColor),
+                                modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
                             )
                             Text(
                                 text = state.targetTranslateLang.flagEmoji,
@@ -1400,44 +1403,54 @@ private fun toolbarStyleShape(style: KeyboardToolbarButtonStyle): androidx.compo
     KeyboardToolbarButtonStyle.NEON -> RoundedCornerShape(14.dp)
 }
 
-private fun toolbarStyleColor(style: KeyboardToolbarButtonStyle, palette: ResolvedKeyboardPalette?, active: Boolean = false): Color = when (style) {
+private fun toolbarStyleColor(
+    style: KeyboardToolbarButtonStyle,
+    palette: ResolvedKeyboardPalette?,
+    active: Boolean = false
+): Color = when (style) {
     KeyboardToolbarButtonStyle.BLUE_CIRCLES -> KeyboardToolbarButtonColor
     KeyboardToolbarButtonStyle.THEME_CIRCLES -> palette?.accent ?: KeyboardToolbarButtonColor
     KeyboardToolbarButtonStyle.CLASSIC, KeyboardToolbarButtonStyle.SOFT_KEYS ->
         if (active && palette != null) palette.accent.copy(alpha = .25f) else palette?.specialKey ?: KeyboardToolbarButtonColor
     KeyboardToolbarButtonStyle.GLASS -> palette?.key?.copy(alpha = .78f) ?: KeyboardToolbarButtonColor
     KeyboardToolbarButtonStyle.OUTLINE -> if (active && palette != null) palette.accent.copy(alpha = .16f) else Color.Transparent
-    KeyboardToolbarButtonStyle.NEON -> Color(0xFF173B39)
+    KeyboardToolbarButtonStyle.NEON -> Color(0xFF101A24)
 }
 
-private fun toolbarStyleContentColor(style: KeyboardToolbarButtonStyle, palette: ResolvedKeyboardPalette): Color =
+private fun toolbarStyleContentColor(
+    style: KeyboardToolbarButtonStyle,
+    palette: ResolvedKeyboardPalette,
+    neonColor: Color = Color(0xFF39DCCB)
+): Color =
     when (style) {
         KeyboardToolbarButtonStyle.CLASSIC,
         KeyboardToolbarButtonStyle.SOFT_KEYS,
         KeyboardToolbarButtonStyle.GLASS,
         KeyboardToolbarButtonStyle.OUTLINE -> palette.text
         KeyboardToolbarButtonStyle.BLUE_CIRCLES,
-        KeyboardToolbarButtonStyle.THEME_CIRCLES,
-        KeyboardToolbarButtonStyle.NEON -> Color.White
+        KeyboardToolbarButtonStyle.THEME_CIRCLES -> Color.White
+        KeyboardToolbarButtonStyle.NEON -> neonColor
     }
 
 private fun toolbarStyleBorder(
     style: KeyboardToolbarButtonStyle,
-    palette: ResolvedKeyboardPalette
+    palette: ResolvedKeyboardPalette,
+    neonColor: Color = Color(0xFF39DCCB)
 ): BorderStroke? = when (style) {
     KeyboardToolbarButtonStyle.GLASS -> BorderStroke(1.dp, palette.accent.copy(alpha = .4f))
     KeyboardToolbarButtonStyle.OUTLINE -> BorderStroke(1.5.dp, palette.accent.copy(alpha = .8f))
-    KeyboardToolbarButtonStyle.NEON -> BorderStroke(1.dp, Color(0xFF39DCCB))
+    KeyboardToolbarButtonStyle.NEON -> BorderStroke(1.dp, neonColor)
     else -> null
 }
 
 private fun Modifier.toolbarStyleBorder(
     style: KeyboardToolbarButtonStyle,
-    palette: ResolvedKeyboardPalette?
+    palette: ResolvedKeyboardPalette?,
+    neonColor: Color = Color(0xFF39DCCB)
 ): Modifier = when (style) {
     KeyboardToolbarButtonStyle.GLASS -> border(1.dp, palette?.accent?.copy(alpha = .4f) ?: Color.White.copy(alpha = .4f), toolbarStyleShape(style))
     KeyboardToolbarButtonStyle.OUTLINE -> border(1.5.dp, palette?.accent?.copy(alpha = .8f) ?: Color.White.copy(alpha = .8f), toolbarStyleShape(style))
-    KeyboardToolbarButtonStyle.NEON -> border(1.dp, Color(0xFF39DCCB), toolbarStyleShape(style))
+    KeyboardToolbarButtonStyle.NEON -> border(1.dp, neonColor, toolbarStyleShape(style))
     else -> this
 }
 
