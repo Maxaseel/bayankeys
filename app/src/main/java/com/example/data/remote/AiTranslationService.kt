@@ -20,6 +20,7 @@ import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
 import org.json.JSONArray
@@ -58,6 +59,7 @@ class AiTranslationService(private val appContext: Context? = null) {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val activeChatCall = AtomicReference<Call?>(null)
+    private val activeProviderCall = AtomicReference<Call?>(null)
     @Volatile private var cachedModelsDevJson: String? = null
     @Volatile private var cachedModelsDevAtMs: Long = 0L
     @Volatile private var cachedOpenRouterModelsJson: String? = null
@@ -397,6 +399,20 @@ class AiTranslationService(private val appContext: Context? = null) {
 
     fun cancelActiveChatCall() {
         activeChatCall.getAndSet(null)?.cancel()
+    }
+
+    fun cancelActiveProviderRequest() {
+        activeProviderCall.getAndSet(null)?.cancel()
+    }
+
+    private fun executeProviderRequest(request: Request): Response {
+        val call = client.newCall(request)
+        activeProviderCall.getAndSet(call)?.cancel()
+        return try {
+            call.execute()
+        } finally {
+            activeProviderCall.compareAndSet(call, null)
+        }
     }
 
     private fun buildChatPrompt(message: String, attachments: List<ChatAttachment>): String {
@@ -786,7 +802,7 @@ class AiTranslationService(private val appContext: Context? = null) {
                 .post(JSONObject().put("prompt", prompt).toString().toRequestBody(jsonMediaType))
                 .header("Content-Type", "application/json; charset=utf-8")
                 .build()
-            client.newCall(request).execute().use { response ->
+            executeProviderRequest(request).use { response ->
                 val raw = readLimitedBody(response)
                 if (response.code !in 200..299) {
                     return Result.failure(IllegalStateException("exam1 HTTP ${response.code}: ${extractErrorMessage(raw, response.code)}"))
@@ -883,7 +899,7 @@ class AiTranslationService(private val appContext: Context? = null) {
                 .post(body.toString().toRequestBody(jsonMediaType))
                 .header("Content-Type", "application/json; charset=utf-8")
                 .build()
-            client.newCall(request).execute().use { response ->
+            executeProviderRequest(request).use { response ->
                 val raw = readLimitedBody(response)
                 if (response.code !in 200..299) {
                     return Result.failure(IllegalStateException("grokcloud HTTP ${response.code}: ${extractErrorMessage(raw, response.code)}"))
@@ -951,7 +967,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             .post(bodyJson.toString().toRequestBody(jsonMediaType))
             .build()
 
-        client.newCall(request).execute().use { response ->
+        executeProviderRequest(request).use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))
@@ -993,7 +1009,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             builder.header("Authorization", "Bearer $apiKey")
         }
 
-        client.newCall(builder.build()).execute().use { response ->
+        executeProviderRequest(builder.build()).use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))
@@ -1030,7 +1046,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             .header("Content-Type", "application/json")
             .build()
 
-        client.newCall(request).execute().use { response ->
+        executeProviderRequest(request).use { response ->
             val raw = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))
@@ -1077,7 +1093,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             .post(bodyJson.toString().toRequestBody(jsonMediaType))
             .build()
         return try {
-            client.newCall(request).execute().use { response ->
+            executeProviderRequest(request).use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))
@@ -1117,7 +1133,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             .header("Content-Type", "application/json")
             .build()
         return try {
-            client.newCall(request).execute().use { response ->
+            executeProviderRequest(request).use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))
@@ -1156,7 +1172,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             .header("Content-Type", "application/json")
             .build()
         return try {
-            client.newCall(request).execute().use { response ->
+            executeProviderRequest(request).use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))

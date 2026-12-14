@@ -66,7 +66,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -116,6 +118,7 @@ class BayanInputMethodService :
     private var lastEditorPackage: String? = null
     private var lastSeenClipSignature: String? = null
     private var statusJob: Job? = null
+    private var aiGenerationJob: Job? = null
     private var suggestionJob: Job? = null
     private var gradualPasteJob: Job? = null
     private var speechRecognizer: SpeechRecognizer? = null
@@ -211,6 +214,7 @@ class BayanInputMethodService :
                     onProofreadClick = ::handleAiProofread,
                     onRunCustomBot = ::handleRunCustomBot,
                     onRunBuiltinBotAction = ::handleRunBuiltinBotAction,
+                    onStopAiGeneration = ::stopAiGeneration,
                     onUpdateBuiltinBotOrder = { transform ->
                         serviceScope.launch { settings.updateBuiltinBotOrder(transform) }
                     },
@@ -746,6 +750,18 @@ class BayanInputMethodService :
         return target to extractedSnapshot
     }
 
+    private fun stopAiGeneration() {
+        if (!keyboardState.value.isAiBusy) return
+        aiGenerationJob?.cancel()
+        aiGenerationJob = null
+        aiService.cancelActiveProviderRequest()
+        keyboardState.value = keyboardState.value.copy(isAiBusy = false)
+        showTransientStatus(
+            if (keyboardState.value.activeLanguage == KeyboardLanguage.ARABIC) "تم إيقاف التوليد" else "Generation stopped",
+            isError = false
+        )
+    }
+
     private fun handleAiProofread() {
         val ic = currentInputConnection ?: return
         val selectedTextAtTrigger = ic.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }
@@ -788,8 +804,9 @@ class BayanInputMethodService :
             isErrorStatus = false
         )
 
-        serviceScope.launch {
+        aiGenerationJob = serviceScope.launch {
             val result = aiService.proofreadAndCorrect(targetText, aiConfig)
+            currentCoroutineContext().ensureActive()
             result.fold(
                 onSuccess = { corrected ->
                     // Show colored diff review (Red = wrong, Green = corrected) with Copy / Apply buttons
@@ -925,8 +942,10 @@ class BayanInputMethodService :
             statusMessage = "جارٍ إعادة إنشاء النتيجة للنص الأصلي...",
             isErrorStatus = false
         )
-        serviceScope.launch {
-            retry().fold(
+        aiGenerationJob = serviceScope.launch {
+            val result = retry()
+            currentCoroutineContext().ensureActive()
+            result.fold(
                 onSuccess = { regenerated ->
                     if (review.isApplied) {
                         undoBackupFullText?.let { replaceTextInEditor(it, replaceWholeField = true) }
@@ -977,8 +996,9 @@ class BayanInputMethodService :
             isErrorStatus = false
         )
 
-        serviceScope.launch {
+        aiGenerationJob = serviceScope.launch {
             val result = aiService.runCustomBot(targetText, bot, aiConfig)
+            currentCoroutineContext().ensureActive()
             result.fold(
                 onSuccess = { output ->
                     keyboardState.value = keyboardState.value.copy(
@@ -1047,13 +1067,14 @@ class BayanInputMethodService :
             isErrorStatus = false
         )
 
-        serviceScope.launch {
+        aiGenerationJob = serviceScope.launch {
             val result = aiService.runQuickBotAction(
                 text = targetText,
                 action = action,
                 targetLanguage = targetLang,
                 config = aiConfig
             )
+            currentCoroutineContext().ensureActive()
             result.fold(
                 onSuccess = { output ->
                     keyboardState.value = keyboardState.value.copy(
@@ -1233,8 +1254,9 @@ class BayanInputMethodService :
             isErrorStatus = false
         )
 
-        serviceScope.launch {
+        aiGenerationJob = serviceScope.launch {
             val result = aiService.translateText(targetText, targetLang, aiConfig)
+            currentCoroutineContext().ensureActive()
             result.fold(
                 onSuccess = { translated ->
                     keyboardState.value = keyboardState.value.copy(

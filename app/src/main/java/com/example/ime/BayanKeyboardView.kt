@@ -89,6 +89,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
@@ -140,6 +141,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.decode.GifDecoder
 import kotlin.math.roundToInt
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
@@ -312,6 +316,7 @@ fun BayanKeyboardView(
     onProofreadClick: () -> Unit,
     onRunCustomBot: (CustomBotItem) -> Unit = {},
     onRunBuiltinBotAction: (BuiltinBotAction) -> Unit = {},
+    onStopAiGeneration: () -> Unit = {},
     onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>) -> Unit = {},
     onUpdateBuiltinBotHidden: ((Set<BuiltinBotAction>) -> Set<BuiltinBotAction>) -> Unit = {},
     onOpenCreateBot: () -> Unit = {},
@@ -850,7 +855,7 @@ fun BayanKeyboardView(
         }
     }
         AnimatedVisibility(
-            visible = state.statusMessage != null,
+            visible = state.statusMessage != null && !state.isAiBusy,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 44.dp)
@@ -907,6 +912,78 @@ fun BayanKeyboardView(
                             fontFamily = LocalBayanFontFamily.current,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = state.isAiBusy && !isPreviewMode,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.94f),
+            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.96f)
+        ) {
+            val progressImageLoader = remember(context) {
+                ImageLoader.Builder(context)
+                    .components { add(GifDecoder.Factory()) }
+                    .build()
+            }
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = palette.key.copy(alpha = 0.98f),
+                contentColor = palette.text,
+                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.65f)),
+                shadowElevation = 8.dp,
+                modifier = Modifier.padding(horizontal = 20.dp).widthIn(max = 330.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 12.dp, end = 9.dp, top = 9.dp, bottom = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    AsyncImage(
+                        model = com.example.R.drawable.ic_ai_loading,
+                        imageLoader = progressImageLoader,
+                        contentDescription = null,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = state.statusMessage.orEmpty().ifBlank {
+                                if (isArabicUi) "جارٍ التنفيذ…" else "Working…"
+                            },
+                            color = palette.text,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = LocalBayanFontFamily.current,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (isArabicUi) "يمكنك إيقاف العملية الآن" else "You can stop this anytime",
+                            color = palette.text.copy(alpha = 0.68f),
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            fontFamily = LocalBayanFontFamily.current,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Surface(
+                        onClick = onStopAiGeneration,
+                        shape = CircleShape,
+                        color = Color(0xFFB3261E),
+                        contentColor = Color.White,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Stop,
+                                contentDescription = if (isArabicUi) "إيقاف التوليد" else "Stop generation",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
