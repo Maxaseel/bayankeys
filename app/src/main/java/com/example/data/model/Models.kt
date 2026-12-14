@@ -713,7 +713,15 @@ enum class KeyboardToolbarButtonStyle(val id: String, val labelAr: String) {
     GOLD_OUTLINE("gold_outline", "إطار ذهبي رفيع"),
     GOLD_CAPSULE("gold_capsule", "كبسولات ذهبية فاخرة"),
     GOLD_BRONZE("gold_bronze", "ذهب برونزي دافئ"),
-    GOLD_MINIMAL("gold_minimal", "ذهب حديث بسيط");
+    GOLD_MINIMAL("gold_minimal", "ذهب حديث بسيط"),
+    CYBER_GLASS("cyber_glass", "سايبر جلاس"),
+    TITANIUM_DECK("titanium_deck", "منصة التيتانيوم"),
+    SWISS_MINIMAL("swiss_minimal", "الحد الأدنى السويسري"),
+    HOLOGRAPHIC("holographic", "هولوغرافي"),
+    SOFT_MORPH("soft_morph", "مورف ناعم"),
+    INDUSTRIAL_CONTROL("industrial_control", "لوحة تحكم صناعية"),
+    AURORA_FLOW("aurora_flow", "تدفق الشفق"),
+    NEO_TERMINAL("neo_terminal", "نيو ترمينال");
 
     companion object {
         fun fromId(id: String?): KeyboardToolbarButtonStyle = entries.firstOrNull { it.id == id } ?: BLUE_CIRCLES
