@@ -345,6 +345,27 @@ object KeyboardThemePresets {
         textArgb = 0xFF3B1520
     )
 
+    val auroraFlow = KeyboardThemePreset(
+        id = "aurora_flow",
+        nameEn = "Aurora Flow",
+        nameAr = "تدفق الشفق",
+        isDark = true,
+        backgroundArgb = 0xFF081826,
+        keyArgb = 0xFF132B3A,
+        specialKeyArgb = 0xFF1B3A48,
+        accentArgb = 0xFF63E6BE,
+        textArgb = 0xFFF0FAFF,
+        toolbarArgb = 0xFF0D2231,
+        isNew = true,
+        keyPaletteArgb = listOf(
+            0xFF17394A,
+            0xFF1B4650,
+            0xFF233F58,
+            0xFF2A3D55,
+            0xFF21474A
+        )
+    )
+
     val all = listOf(
         midnightEmerald,
         ivoryPaper,
@@ -353,6 +374,7 @@ object KeyboardThemePresets {
         royalOcean,
         bayanMidnightBlue,
         roseQuartz,
+        auroraFlow,
         KeyboardThemePreset("darkmode_blur_glass", "Blur Glass", "زجاج ضبابي", true, 0xFF45464C, 0xFF686A72, 0xFF55565E, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
         KeyboardThemePreset("darkmode_classic_dark", "Classic Dark", "داكن كلاسيكي", true, 0xFF2D3139, 0xFF444852, 0xFF373C46, 0xFF8AA4FF, 0xFFFFFFFF, isNew = true),
         KeyboardThemePreset("darkmode_forest", "Forest", "الغابة", true, 0xFF303232, 0xFF464847, 0xFF373A39, 0xFF16FF02, 0xFFFFFFFF, isNew = true),
