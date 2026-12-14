@@ -708,7 +708,12 @@ enum class KeyboardToolbarButtonStyle(val id: String, val labelAr: String) {
     SOFT_KEYS("soft_keys", "مفاتيح ناعمة"),
     GLASS("glass", "زجاجي"),
     OUTLINE("outline", "إطار"),
-    NEON("neon", "نيون");
+    NEON("neon", "نيون"),
+    GOLD_CHAMPAGNE("gold_champagne", "ذهب شامباني مطفأ"),
+    GOLD_OUTLINE("gold_outline", "إطار ذهبي رفيع"),
+    GOLD_CAPSULE("gold_capsule", "كبسولات ذهبية فاخرة"),
+    GOLD_BRONZE("gold_bronze", "ذهب برونزي دافئ"),
+    GOLD_MINIMAL("gold_minimal", "ذهب حديث بسيط");
 
     companion object {
         fun fromId(id: String?): KeyboardToolbarButtonStyle = entries.firstOrNull { it.id == id } ?: BLUE_CIRCLES
