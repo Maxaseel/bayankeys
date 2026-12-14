@@ -1125,47 +1125,36 @@ private fun KeyboardToolbar(
                     ToolbarAction.BOTS -> {
                         val btnSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
                         val active = state.panel == KeyboardPanel.BOTS
-                        val neonColor = Color(0xFFB28DFF)
-                        Box(
-                            modifier = Modifier
-                                .size(btnSize)
-                                .clip(toolbarStyleShape(sizeConfig.toolbarButtonStyle))
-                                .background(if (active) palette.accent else palette.specialKey)
-                                .toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, neonColor)
-                                .clickable {
-                                    onPanelChange(
-                                        if (active) KeyboardPanel.KEYS else KeyboardPanel.BOTS
-                                    )
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SmartToy,
-                                contentDescription = "AI Bots Assistant",
-                                tint = if (active) Color.White else Color(0xFF4F8FF7),
-                                modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
-                            )
-                        }
-                        // Each pinned user bot renders with its own dedicated icon & color right beside Bots
-                        pinnedBots.forEach { bot ->
-                            val botColor = Color(bot.accentArgb)
-                            val botShape = toolbarStyleShape(sizeConfig.toolbarButtonStyle)
-                            Box(
-                                modifier = Modifier
-                                    .size(btnSize)
-                                    .clip(botShape)
-                                    .background(botColor.copy(alpha = 0.22f))
-                                    .border(1.dp, botColor.copy(alpha = 0.7f), botShape)
-                                    .clickable(enabled = !state.isAiBusy) { onRunCustomBot(bot) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = botIconVector(bot.iconOption),
-                                    contentDescription = bot.name,
-                                    tint = botColor,
-                                    modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
+                        ToolbarBotIconButton(
+                            icon = Icons.Rounded.SmartToy,
+                            contentDescription = "AI Bots Assistant",
+                            iconColor = if (active) Color.White else Color(0xFF4F8FF7),
+                            active = active,
+                            enabled = true,
+                            size = btnSize,
+                            iconSize = (if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale,
+                            style = sizeConfig.toolbarButtonStyle,
+                            palette = palette,
+                            onClick = {
+                                onPanelChange(
+                                    if (active) KeyboardPanel.KEYS else KeyboardPanel.BOTS
                                 )
                             }
+                        )
+                        pinnedBots.forEach { bot ->
+                            val botColor = Color(bot.accentArgb)
+                            ToolbarBotIconButton(
+                                icon = botIconVector(bot.iconOption),
+                                contentDescription = bot.name,
+                                iconColor = botColor,
+                                active = false,
+                                enabled = !state.isAiBusy,
+                                size = btnSize,
+                                iconSize = (if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale,
+                                style = sizeConfig.toolbarButtonStyle,
+                                palette = palette,
+                                onClick = { onRunCustomBot(bot) }
+                            )
                         }
                     }
 
@@ -1591,6 +1580,113 @@ private fun toolbarStyleElevation(style: KeyboardToolbarButtonStyle): Dp = when 
     KeyboardToolbarButtonStyle.HOLOGRAPHIC -> 2.dp
     KeyboardToolbarButtonStyle.AURORA_FLOW -> 2.dp
     else -> 0.dp
+}
+
+@Composable
+private fun ToolbarBotIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    iconColor: Color,
+    active: Boolean,
+    enabled: Boolean,
+    size: Dp,
+    iconSize: Dp,
+    style: KeyboardToolbarButtonStyle,
+    palette: ResolvedKeyboardPalette,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(durationMillis = 90),
+        label = "bot-toolbar-press"
+    )
+    Box(
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.52f
+            }
+            .toolbarStyleBackground(style, palette, active)
+            .toolbarStyleBorder(style, palette)
+            .toolbarBotAccentBorder(style, iconColor)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = iconColor,
+            modifier = Modifier.size(iconSize)
+        )
+        if (
+            active &&
+            style != KeyboardToolbarButtonStyle.INDUSTRIAL_CONTROL &&
+            style != KeyboardToolbarButtonStyle.NEO_TERMINAL
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(toolbarStyleContentColor(style, palette, active = true))
+            )
+        } else if (style == KeyboardToolbarButtonStyle.INDUSTRIAL_CONTROL) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(if (active) Color(0xFF4ADE80) else iconColor)
+            )
+        }
+        if (style == KeyboardToolbarButtonStyle.NEO_TERMINAL && active) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 3.dp)
+                    .fillMaxWidth(0.42f)
+                    .height(1.dp)
+                    .background(Color(0xFF00FF88))
+            )
+        }
+    }
+}
+
+private fun Modifier.toolbarBotAccentBorder(
+    style: KeyboardToolbarButtonStyle,
+    iconColor: Color
+): Modifier {
+    val shape = toolbarStyleShape(style)
+    return when (style) {
+        KeyboardToolbarButtonStyle.CYBER_GLASS -> border(1.5.dp, iconColor.copy(alpha = .82f), shape)
+        KeyboardToolbarButtonStyle.TITANIUM_DECK -> border(1.dp, iconColor.copy(alpha = .56f), shape)
+        KeyboardToolbarButtonStyle.SWISS_MINIMAL -> border(1.dp, iconColor.copy(alpha = .68f), shape)
+        KeyboardToolbarButtonStyle.HOLOGRAPHIC -> border(
+            1.5.dp,
+            Brush.linearGradient(listOf(Color(0xFF22D3EE), iconColor, Color(0xFFE879F9))),
+            shape
+        )
+        KeyboardToolbarButtonStyle.SOFT_MORPH -> border(1.dp, iconColor.copy(alpha = .18f), shape)
+        KeyboardToolbarButtonStyle.INDUSTRIAL_CONTROL -> border(1.5.dp, iconColor.copy(alpha = .82f), shape)
+        KeyboardToolbarButtonStyle.AURORA_FLOW -> border(
+            1.dp,
+            Brush.linearGradient(listOf(Color(0xFF22D3EE), iconColor, Color(0xFF8B5CF6))),
+            shape
+        )
+        KeyboardToolbarButtonStyle.NEO_TERMINAL -> border(1.dp, iconColor.copy(alpha = .9f), shape)
+        else -> border(1.dp, iconColor.copy(alpha = .7f), shape)
+    }
 }
 
 private fun Modifier.toolbarStyleBackground(
