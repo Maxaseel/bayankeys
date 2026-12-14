@@ -20,6 +20,7 @@ import com.example.data.model.KeyButtonShape
 import com.example.data.model.KeyboardFontStyle
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardSizeConfig
+import com.example.data.model.KeyboardToolbarButtonStyle
 import com.example.data.model.KeyboardThemeConfig
 import com.example.data.model.KeyboardThemePreset
 import com.example.data.model.KeyboardThemePresets
@@ -83,6 +84,7 @@ class SettingsRepository(private val context: Context) {
         val BOTTOM_PADDING = floatPreferencesKey("bottom_padding")
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val NUMBER_ROW_STYLE = stringPreferencesKey("number_row_style")
+        val TOOLBAR_BUTTON_STYLE = stringPreferencesKey("toolbar_button_style")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
         val SOUND_FEEDBACK = booleanPreferencesKey("sound_feedback")
         val AUTO_CAPITALIZE = booleanPreferencesKey("auto_capitalize")
@@ -188,6 +190,7 @@ class SettingsRepository(private val context: Context) {
             bottomPaddingDp = prefs[Keys.BOTTOM_PADDING] ?: 6f,
             showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
             numberRowStyle = NumberRowStyle.fromId(prefs[Keys.NUMBER_ROW_STYLE]),
+            toolbarButtonStyle = KeyboardToolbarButtonStyle.fromId(prefs[Keys.TOOLBAR_BUTTON_STYLE]),
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
             soundFeedback = prefs[Keys.SOUND_FEEDBACK] ?: false,
             autoCapitalize = prefs[Keys.AUTO_CAPITALIZE] ?: true,
@@ -414,6 +417,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.BOTTOM_PADDING] = next.bottomPaddingDp.coerceIn(0f, 32f)
             prefs[Keys.SHOW_NUMBER_ROW] = next.showNumberRow
             prefs[Keys.NUMBER_ROW_STYLE] = next.numberRowStyle.id
+            prefs[Keys.TOOLBAR_BUTTON_STYLE] = next.toolbarButtonStyle.id
             prefs[Keys.HAPTIC_FEEDBACK] = next.hapticFeedback
             prefs[Keys.SOUND_FEEDBACK] = next.soundFeedback
             prefs[Keys.AUTO_CAPITALIZE] = next.autoCapitalize

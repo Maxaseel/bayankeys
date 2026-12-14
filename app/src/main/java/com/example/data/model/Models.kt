@@ -701,6 +701,17 @@ enum class OneHandedMode(val id: String, val labelAr: String, val labelEn: Strin
     }
 }
 
+enum class KeyboardToolbarButtonStyle(val id: String, val labelAr: String) {
+    CLASSIC("classic", "التصميم السابق"),
+    BLUE_CIRCLES("blue_circles", "دوائر زرقاء"),
+    THEME_CIRCLES("theme_circles", "دوائر بلون السمة"),
+    SOFT_KEYS("soft_keys", "مفاتيح ناعمة");
+
+    companion object {
+        fun fromId(id: String?): KeyboardToolbarButtonStyle = entries.firstOrNull { it.id == id } ?: BLUE_CIRCLES
+    }
+}
+
 data class KeyboardSizeConfig(
     val heightScale: Float = 1.0f,
     val fontScale: Float = 1.0f,
@@ -709,6 +720,7 @@ data class KeyboardSizeConfig(
     val bottomPaddingDp: Float = 6f,
     val showNumberRow: Boolean = true,
     val numberRowStyle: NumberRowStyle = NumberRowStyle.WESTERN,
+    val toolbarButtonStyle: KeyboardToolbarButtonStyle = KeyboardToolbarButtonStyle.BLUE_CIRCLES,
     val hapticFeedback: Boolean = true,
     val soundFeedback: Boolean = false,
     val autoCapitalize: Boolean = true,
