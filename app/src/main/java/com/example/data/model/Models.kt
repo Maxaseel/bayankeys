@@ -705,7 +705,10 @@ enum class KeyboardToolbarButtonStyle(val id: String, val labelAr: String) {
     CLASSIC("classic", "التصميم السابق"),
     BLUE_CIRCLES("blue_circles", "دوائر زرقاء"),
     THEME_CIRCLES("theme_circles", "دوائر بلون السمة"),
-    SOFT_KEYS("soft_keys", "مفاتيح ناعمة");
+    SOFT_KEYS("soft_keys", "مفاتيح ناعمة"),
+    GLASS("glass", "زجاجي"),
+    OUTLINE("outline", "إطار"),
+    NEON("neon", "نيون");
 
     companion object {
         fun fromId(id: String?): KeyboardToolbarButtonStyle = entries.firstOrNull { it.id == id } ?: BLUE_CIRCLES
