@@ -254,8 +254,6 @@ enum class KeyboardPanel {
     PROOFREAD_DIFF
 }
 
-private val KeyboardToolbarContainerColor = Color(0xFF659BF5)
-
 data class KeyboardUiState(
     val activeLanguage: KeyboardLanguage = KeyboardLanguage.ARABIC,
     val layer: KeyboardLayer = KeyboardLayer.LETTERS,
@@ -1036,7 +1034,7 @@ private fun KeyboardToolbar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(KeyboardToolbarContainerColor)
+            .background(palette.toolbarBackground)
             .padding(vertical = 3.dp)
     ) {
         Row(
@@ -1610,8 +1608,8 @@ private fun QuickActionsPopupBar(
                 .height(50.dp)
                 .clickable(interactionSource = null, indication = null) { },
             shape = RoundedCornerShape(12.dp),
-            color = KeyboardToolbarContainerColor,
-            contentColor = Color.White,
+            color = palette.toolbarBackground,
+            contentColor = palette.text,
             border = BorderStroke(1.dp, palette.text.copy(alpha = if (palette.isDark) 0.18f else 0.14f)),
             shadowElevation = 6.dp
         ) {
