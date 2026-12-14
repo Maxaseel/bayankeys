@@ -1141,6 +1141,7 @@ private fun KeyboardToolbar(
                             palette = palette,
                             isPreviewMode = isPreviewMode,
                             iconScale = sizeConfig.toolbarIconScale,
+                            fixedBlueCircle = true,
                             onClick = {
                                 onPanelChange(
                                     if (state.panel == KeyboardPanel.CLIPBOARD) KeyboardPanel.KEYS
@@ -1195,6 +1196,7 @@ private fun KeyboardToolbar(
                             palette = palette,
                             isPreviewMode = isPreviewMode,
                             iconScale = sizeConfig.toolbarIconScale,
+                            fixedBlueCircle = true,
                             onClick = {
                                 onPanelChange(
                                     if (state.panel == KeyboardPanel.PASSWORDS) KeyboardPanel.KEYS
@@ -1240,6 +1242,7 @@ private fun KeyboardToolbar(
                             palette = palette,
                             isPreviewMode = isPreviewMode,
                             iconScale = sizeConfig.toolbarIconScale,
+                            fixedBlueCircle = true,
                             onClick = {
                                 onPanelChange(
                                     if (state.panel == KeyboardPanel.EMOJI) KeyboardPanel.KEYS
@@ -1257,6 +1260,7 @@ private fun KeyboardToolbar(
                             palette = palette,
                             isPreviewMode = isPreviewMode,
                             iconScale = sizeConfig.toolbarIconScale,
+                            fixedBlueCircle = true,
                             onClick = onOpenSettings
                         )
                     }
@@ -1405,14 +1409,18 @@ private fun ToolbarIconButton(
     palette: ResolvedKeyboardPalette,
     isPreviewMode: Boolean,
     iconScale: Float,
+    fixedBlueCircle: Boolean = false,
     onClick: () -> Unit
 ) {
     val size = if (isPreviewMode) 28.dp else 34.dp
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (active) palette.accent.copy(alpha = 0.25f) else palette.specialKey)
+            .clip(if (fixedBlueCircle) CircleShape else RoundedCornerShape(9.dp))
+            .background(
+                if (fixedBlueCircle) Color(0xFF659BF5)
+                else if (active) palette.accent.copy(alpha = 0.25f) else palette.specialKey
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -1420,14 +1428,15 @@ private fun ToolbarIconButton(
             Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = contentDescription,
-                tint = Color.Unspecified,
+                tint = if (fixedBlueCircle) Color.White else Color.Unspecified,
                 modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
             )
         } else {
             Icon(
                 imageVector = requireNotNull(icon),
                 contentDescription = contentDescription,
-                tint = if (active) palette.accent else palette.text.copy(alpha = 0.85f),
+                tint = if (fixedBlueCircle) Color.White
+                else if (active) palette.accent else palette.text.copy(alpha = 0.85f),
                 modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
             )
         }
