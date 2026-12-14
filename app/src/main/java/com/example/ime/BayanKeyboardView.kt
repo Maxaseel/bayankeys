@@ -13,7 +13,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -253,6 +252,9 @@ enum class KeyboardPanel {
     TOOLBAR_CUSTOMIZE,
     PROOFREAD_DIFF
 }
+
+private val KeyboardToolbarButtonColor = Color(0xFF659BF5)
+private val KeyboardToolbarButtonSize = 40.dp
 
 data class KeyboardUiState(
     val activeLanguage: KeyboardLanguage = KeyboardLanguage.ARABIC,
@@ -1040,7 +1042,7 @@ private fun KeyboardToolbar(
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
         // User-reorderable toolbar actions (horizontal scroll if needed)
         Row(
@@ -1048,24 +1050,21 @@ private fun KeyboardToolbar(
                 .weight(1f)
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             primaryActions.forEach { action ->
                 when (action) {
                     ToolbarAction.PROOFREAD -> {
+                        val buttonSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
                         Surface(
                             onClick = onProofreadClick,
                             enabled = !state.isAiBusy,
-                            shape = RoundedCornerShape(10.dp),
-                            color = palette.accent,
+                            shape = CircleShape,
+                            color = KeyboardToolbarButtonColor,
                             contentColor = Color.White,
-                            modifier = Modifier.height(if (isPreviewMode) 28.dp else 34.dp)
+                            modifier = Modifier.size(buttonSize)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 if (state.isAiBusy) {
                                     CircularProgressIndicator(
                                         color = Color.White,
@@ -1075,28 +1074,22 @@ private fun KeyboardToolbar(
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.AutoFixHigh,
-                                        contentDescription = "AI Proofread",
-                                        modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale)
+                                        contentDescription = if (isArabicUi) "تصحيح" else "AI Proofread",
+                                        modifier = Modifier.size(20.dp * sizeConfig.toolbarIconScale)
                                     )
                                 }
-                                Text(
-                                    text = if (state.activeLanguage == KeyboardLanguage.ARABIC) "تصحيح" else "Fix AI",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = LocalBayanFontFamily.current
-                                )
                             }
                         }
                     }
 
                     ToolbarAction.BOTS -> {
-                        val btnSize = if (isPreviewMode) 28.dp else 34.dp
+                        val btnSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
                         val active = state.panel == KeyboardPanel.BOTS
                         Box(
                             modifier = Modifier
                                 .size(btnSize)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (active) palette.accent else palette.specialKey)
+                                .clip(CircleShape)
+                                .background(KeyboardToolbarButtonColor)
                                 .clickable {
                                     onPanelChange(
                                         if (active) KeyboardPanel.KEYS else KeyboardPanel.BOTS
@@ -1107,27 +1100,25 @@ private fun KeyboardToolbar(
                             Icon(
                                 imageVector = Icons.Rounded.SmartToy,
                                 contentDescription = "AI Bots Assistant",
-                                tint = if (active) Color.White else Color(0xFF4F8FF7),
-                                modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
+                                tint = Color.White,
+                                modifier = Modifier.size((if (isPreviewMode) 15f else 20f).dp * sizeConfig.toolbarIconScale)
                             )
                         }
                         // Each pinned user bot renders with its own dedicated icon & color right beside Bots
                         pinnedBots.forEach { bot ->
-                            val botColor = Color(bot.accentArgb)
                             Box(
                                 modifier = Modifier
                                     .size(btnSize)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(botColor.copy(alpha = 0.22f))
-                                    .border(1.dp, botColor.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                                    .clip(CircleShape)
+                                    .background(KeyboardToolbarButtonColor)
                                     .clickable(enabled = !state.isAiBusy) { onRunCustomBot(bot) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = botIconVector(bot.iconOption),
                                     contentDescription = bot.name,
-                                    tint = botColor,
-                                    modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
+                                    tint = Color.White,
+                                    modifier = Modifier.size((if (isPreviewMode) 15f else 20f).dp * sizeConfig.toolbarIconScale)
                                 )
                             }
                         }
@@ -1170,21 +1161,31 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.VOICE -> {
                         val micActive = state.isVoiceListening
-                        val btnSize = if (isPreviewMode) 28.dp else 34.dp
+                        val btnSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
                         Box(
                             modifier = Modifier
                                 .size(btnSize)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (micActive) Color(0xFFEF4444) else palette.specialKey)
+                                .clip(CircleShape)
+                                .background(KeyboardToolbarButtonColor)
                                 .clickable(onClick = onVoiceClick),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painter = painterResource(com.example.R.drawable.ic_ks_voice),
                                 contentDescription = "Voice Typing",
-                                tint = if (micActive) Color.White else palette.text.copy(alpha = 0.85f),
-                                modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
+                                tint = Color.White,
+                                modifier = Modifier.size((if (isPreviewMode) 15f else 20f).dp * sizeConfig.toolbarIconScale)
                             )
+                            if (micActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(2.dp)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFEF4444))
+                                )
+                            }
                         }
                     }
 
@@ -1207,30 +1208,25 @@ private fun KeyboardToolbar(
                     }
 
                     ToolbarAction.TRANSLATE -> {
-                        Surface(
-                            onClick = onToggleTranslateTarget,
-                            enabled = !state.isAiBusy,
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (state.panel == KeyboardPanel.TRANSLATE_TARGET) palette.accent else palette.specialKey,
-                            contentColor = if (state.panel == KeyboardPanel.TRANSLATE_TARGET) Color.White else palette.text,
-                            modifier = Modifier.height(if (isPreviewMode) 28.dp else 34.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize)
+                                .clip(CircleShape)
+                                .background(KeyboardToolbarButtonColor)
+                                .clickable(enabled = !state.isAiBusy, onClick = onToggleTranslateTarget),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Translate,
-                                    contentDescription = "Translate",
-                                    tint = if (state.panel == KeyboardPanel.TRANSLATE_TARGET) Color.White else palette.accent,
-                                    modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
-                                )
-                                Text(
-                                    text = state.targetTranslateLang.flagEmoji,
-                                    fontSize = 11.sp
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = "Translate ${state.targetTranslateLang.labelAr}",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp * sizeConfig.toolbarIconScale)
+                            )
+                            Text(
+                                text = state.targetTranslateLang.flagEmoji,
+                                fontSize = 8.sp,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 1.dp, bottom = 1.dp)
+                            )
                         }
                     }
 
@@ -1268,7 +1264,6 @@ private fun KeyboardToolbar(
                         action.quickInputTool()?.let { tool ->
                             ToolbarQuickToolButton(
                                 tool = tool,
-                                palette = palette,
                                 isPreviewMode = isPreviewMode,
                                 iconScale = sizeConfig.toolbarIconScale,
                                 onClick = { onQuickToolClick(tool) }
@@ -1302,29 +1297,20 @@ private fun KeyboardToolbar(
 
         // Undo AI chip when available
         if (state.canUndoAi) {
-            Surface(
-                onClick = onUndoAiClick,
-                shape = RoundedCornerShape(10.dp),
-                color = palette.accent.copy(alpha = 0.2f),
-                contentColor = palette.text,
-                modifier = Modifier.height(if (isPreviewMode) 28.dp else 34.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize)
+                    .clip(CircleShape)
+                    .background(KeyboardToolbarButtonColor)
+                    .clickable(onClick = onUndoAiClick)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Undo,
-                        contentDescription = "Undo AI edit",
-                        modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
-                    )
-                    Text(
-                        text = if (state.activeLanguage == KeyboardLanguage.ARABIC) "تراجع" else "Undo",
-                        fontSize = 10.sp,
-                        fontFamily = LocalBayanFontFamily.current
-                    )
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Undo,
+                    contentDescription = if (state.activeLanguage == KeyboardLanguage.ARABIC) "تراجع" else "Undo",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp * sizeConfig.toolbarIconScale)
+                )
             }
         }
 
@@ -1347,7 +1333,6 @@ private fun KeyboardToolbar(
         if (secondaryActions.isNotEmpty()) {
             KeyboardQuickToolbarRow(
                 actions = secondaryActions,
-                palette = palette,
                 isPreviewMode = isPreviewMode,
                 iconScale = sizeConfig.toolbarIconScale,
                 onQuickToolClick = onQuickToolClick
@@ -1359,19 +1344,18 @@ private fun KeyboardToolbar(
 @Composable
 private fun KeyboardQuickToolbarRow(
     actions: List<ToolbarAction>,
-    palette: ResolvedKeyboardPalette,
     isPreviewMode: Boolean,
     iconScale: Float,
     onQuickToolClick: (QuickInputTool) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         actions.forEach { action ->
             action.quickInputTool()?.let { tool ->
-                ToolbarQuickToolButton(tool, palette, isPreviewMode, iconScale) { onQuickToolClick(tool) }
+                ToolbarQuickToolButton(tool, isPreviewMode, iconScale) { onQuickToolClick(tool) }
             }
         }
     }
@@ -1380,22 +1364,21 @@ private fun KeyboardQuickToolbarRow(
 @Composable
 private fun ToolbarQuickToolButton(
     tool: QuickInputTool,
-    palette: ResolvedKeyboardPalette,
     isPreviewMode: Boolean,
     iconScale: Float,
     onClick: () -> Unit
 ) {
-    val buttonSize = if (isPreviewMode) 28.dp else 34.dp
+    val buttonSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
     Box(
-        modifier = Modifier.size(buttonSize).clip(RoundedCornerShape(9.dp))
-            .background(palette.specialKey).clickable(onClick = onClick),
+        modifier = Modifier.size(buttonSize).clip(CircleShape)
+            .background(KeyboardToolbarButtonColor).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         QuickInputToolIcon(
             tool = tool,
             contentDescription = tool.labelEn,
-            tint = palette.text.copy(alpha = 0.85f),
-            modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
+            tint = Color.White,
+            modifier = Modifier.size((if (isPreviewMode) 15f else 20f).dp * iconScale)
         )
     }
 }
@@ -1409,16 +1392,16 @@ private fun ToolbarIconButton(
     palette: ResolvedKeyboardPalette,
     isPreviewMode: Boolean,
     iconScale: Float,
-    fixedBlueCircle: Boolean = false,
+    fixedBlueCircle: Boolean = true,
     onClick: () -> Unit
 ) {
-    val size = if (isPreviewMode) 28.dp else 34.dp
+    val size = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
     Box(
         modifier = Modifier
             .size(size)
             .clip(if (fixedBlueCircle) CircleShape else RoundedCornerShape(9.dp))
             .background(
-                if (fixedBlueCircle) Color(0xFF659BF5)
+                if (fixedBlueCircle) KeyboardToolbarButtonColor
                 else if (active) palette.accent.copy(alpha = 0.25f) else palette.specialKey
             )
             .clickable(onClick = onClick),
@@ -1429,7 +1412,7 @@ private fun ToolbarIconButton(
                 painter = painterResource(id = iconRes),
                 contentDescription = contentDescription,
                 tint = if (fixedBlueCircle) Color.White else Color.Unspecified,
-                modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
+                modifier = Modifier.size((if (isPreviewMode) 15f else 20f).dp * iconScale)
             )
         } else {
             Icon(
@@ -1437,7 +1420,7 @@ private fun ToolbarIconButton(
                 contentDescription = contentDescription,
                 tint = if (fixedBlueCircle) Color.White
                 else if (active) palette.accent else palette.text.copy(alpha = 0.85f),
-                modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
+                modifier = Modifier.size((if (isPreviewMode) 15f else 20f).dp * iconScale)
             )
         }
     }
@@ -1604,7 +1587,7 @@ private fun QuickActionsPopupBar(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
             modifier = Modifier
-                .width(210.dp)
+                .width(236.dp)
                 .height(50.dp)
                 .clickable(interactionSource = null, indication = null) { },
             shape = RoundedCornerShape(12.dp),
@@ -1640,15 +1623,15 @@ private fun QuickActionsPopupBar(
                         )
                     }
                     .padding(horizontal = 6.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(1.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Children are deliberately declared in RTL reading order: rightmost to leftmost.
-                QuickActionIconButton(com.example.R.drawable.ic_archive_language, "تبديل اللغة", palette, selectedIndex == 0, onSwitchLanguage, preserveOriginalColors = true)
-                QuickActionIconButton(com.example.R.drawable.ic_archive_clipboard, "الحافظة", palette, selectedIndex == 1, onClipboard)
-                QuickActionIconButton(com.example.R.drawable.ic_archive_emoji, "الإيموجي", palette, selectedIndex == 2, onEmoji)
-                QuickActionIconButton(com.example.R.drawable.ic_archive_one_handed, "وضع اليد الواحدة", palette, selectedIndex == 3, onOneHanded)
-                QuickActionIconButton(com.example.R.drawable.ic_archive_settings, "الإعدادات", palette, selectedIndex == 4, onSettings)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_language, "تبديل اللغة", selectedIndex == 0, onSwitchLanguage, preserveOriginalColors = true)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_clipboard, "الحافظة", selectedIndex == 1, onClipboard)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_emoji, "الإيموجي", selectedIndex == 2, onEmoji)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_one_handed, "وضع اليد الواحدة", selectedIndex == 3, onOneHanded)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_settings, "الإعدادات", selectedIndex == 4, onSettings)
             }
         }
     }
@@ -1658,28 +1641,23 @@ private fun QuickActionsPopupBar(
 private fun QuickActionIconButton(
     iconRes: Int,
     description: String,
-    palette: ResolvedKeyboardPalette,
     selected: Boolean,
     onClick: () -> Unit,
     preserveOriginalColors: Boolean = false
 ) {
-    val backgroundColor by animateColorAsState(
-        targetValue = if (selected) palette.accent.copy(alpha = 0.25f) else palette.specialKey,
-        animationSpec = tween(100),
-        label = "quickActionSelection"
-    )
     Box(
         modifier = Modifier
             .size(38.dp)
             .clip(CircleShape)
-            .background(backgroundColor)
+            .background(KeyboardToolbarButtonColor)
+            .then(if (selected) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = description,
-            tint = if (preserveOriginalColors) Color.Unspecified else palette.accent,
+            tint = if (preserveOriginalColors) Color.Unspecified else Color.White,
             modifier = Modifier.size(21.dp)
         )
     }
@@ -1695,7 +1673,7 @@ private fun quickActionIndexAt(
     val horizontalPadding = with(density) { 6.dp.toPx() }
     val verticalPadding = with(density) { 5.dp.toPx() }
     val itemSize = with(density) { 38.dp.toPx() }
-    val itemStride = with(density) { 39.dp.toPx() }
+    val itemStride = with(density) { 45.dp.toPx() }
     if (y < verticalPadding || y >= heightPx - verticalPadding || x < horizontalPadding || x >= widthPx - horizontalPadding) return -1
 
     // In RTL, index zero is the rightmost item (language), then clipboard, emoji, hand, settings.
