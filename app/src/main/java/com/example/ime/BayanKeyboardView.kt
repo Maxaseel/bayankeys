@@ -3667,47 +3667,89 @@ private fun KeyboardToolbarCustomizePanel(
                             fontSize = 10.sp,
                             fontFamily = LocalBayanFontFamily.current
                         )
-                        builtinBotOrder.chunked(2).forEach { pair ->
+                        builtinBotOrder.forEach { action ->
+                            val index = builtinBotOrder.indexOf(action)
+                            val visible = action !in builtinBotHidden
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.specialKey)
+                                    .padding(horizontal = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                pair.forEach { action ->
-                                    val index = builtinBotOrder.indexOf(action)
-                                    val visible = action !in builtinBotHidden
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(palette.specialKey)
-                                            .padding(horizontal = 6.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(builtinBotActionIcon(action), null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                                            Text(action.labelAr, color = palette.text, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                            IconButton(
-                                                onClick = { onUpdateBuiltinBotHidden { current -> if (action in current) current - action else current + action } },
-                                                modifier = Modifier.size(26.dp)
-                                            ) {
-                                                Icon(if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "إظهار أو إخفاء", tint = palette.text, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    builtinBotActionIcon(action),
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Text(
+                                    text = action.labelAr,
+                                    color = palette.text,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = LocalBayanFontFamily.current,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(if (index > 0) palette.accent.copy(alpha = 0.86f) else palette.text.copy(alpha = 0.08f))
+                                        .clickable(enabled = index > 0) {
+                                            onUpdateBuiltinBotOrder { current ->
+                                                current.toMutableList().also { list ->
+                                                    val from = list.indexOf(action)
+                                                    if (from > 0) list.add(from - 1, list.removeAt(from))
+                                                }
                                             }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(
-                                                onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index - 1, list.removeAt(index)) } } },
-                                                enabled = index > 0,
-                                                modifier = Modifier.size(28.dp).background(palette.accent, RoundedCornerShape(6.dp))
-                                            ) { Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = Color.White) }
-                                            IconButton(
-                                                onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index + 1, list.removeAt(index)) } } },
-                                                enabled = index < builtinBotOrder.lastIndex,
-                                                modifier = Modifier.size(28.dp).background(palette.accent, RoundedCornerShape(6.dp))
-                                            ) { Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = Color.White) }
-                                        }
-                                    }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = if (index > 0) Color.White else palette.text.copy(alpha = 0.32f), modifier = Modifier.size(18.dp))
                                 }
-                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(if (index < builtinBotOrder.lastIndex) palette.accent.copy(alpha = 0.86f) else palette.text.copy(alpha = 0.08f))
+                                        .clickable(enabled = index < builtinBotOrder.lastIndex) {
+                                            onUpdateBuiltinBotOrder { current ->
+                                                current.toMutableList().also { list ->
+                                                    val from = list.indexOf(action)
+                                                    if (from in 0 until list.lastIndex) list.add(from + 1, list.removeAt(from))
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = if (index < builtinBotOrder.lastIndex) Color.White else palette.text.copy(alpha = 0.32f), modifier = Modifier.size(18.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(if (visible) palette.accent.copy(alpha = 0.16f) else palette.text.copy(alpha = 0.08f))
+                                        .clickable {
+                                            onUpdateBuiltinBotHidden { current ->
+                                                if (action in current) current - action else current + action
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                        if (visible) "إخفاء البوت" else "إظهار البوت",
+                                        tint = if (visible) palette.accent else palette.text.copy(alpha = 0.72f),
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
                             }
                         }
                     }
