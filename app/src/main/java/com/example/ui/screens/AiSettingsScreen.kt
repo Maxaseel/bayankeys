@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -47,6 +48,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,7 +128,22 @@ fun AiSettingsScreen(
     var youSearchApiKey by remember { mutableStateOf(aiConfig.youSearchApiKey) }
     var showYouSearchKey by remember { mutableStateOf(false) }
     var youSearchSavedBanner by remember { mutableStateOf(false) }
+    val connectionSnackbarHostState = remember { SnackbarHostState() }
     val keyIsOptional = aiConfig.aiProvider.isApiKeyOptional(customBaseUrlInput)
+
+    LaunchedEffect(aiTestState) {
+        when (aiTestState) {
+            is ConnectionTestState.Success -> connectionSnackbarHostState.showSnackbar(
+                message = pick(isAr, "نجح الاتصال بالنموذج المحدد (${aiTestState.latencyMs} مللي ثانية)", "Connected to the selected model (${aiTestState.latencyMs}ms)"),
+                duration = SnackbarDuration.Short
+            )
+            is ConnectionTestState.Error -> connectionSnackbarHostState.showSnackbar(
+                message = aiTestState.message,
+                duration = SnackbarDuration.Long
+            )
+            else -> Unit
+        }
+    }
 
     LaunchedEffect(
         aiConfig.aiProvider,
@@ -159,8 +178,9 @@ fun AiSettingsScreen(
 
     val fetchedModels = (fetchedModelsState as? FetchedModelsState.Success)?.models.orEmpty()
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -600,14 +620,41 @@ fun AiSettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             filteredModels.forEach { modelOption ->
-                                FilterChip(
-                                    selected = modelInput == modelOption,
-                                    onClick = {
-                                        modelInput = modelOption
-                                        aiSavedBanner = false
-                                    },
-                                    label = { Text(modelOption, style = MaterialTheme.typography.labelSmall) }
-                                )
+                                val selectedModel = modelInput == modelOption
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = selectedModel,
+                                        onClick = {
+                                            modelInput = modelOption
+                                            aiSavedBanner = false
+                                        },
+                                        label = { Text(modelOption, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                    if (selectedModel) {
+                                        IconButton(
+                                            onClick = {
+                                                onTestAiConnection(
+                                                    aiConfig.aiProvider,
+                                                    apiKeyInput,
+                                                    modelOption,
+                                                    if (aiConfig.aiProvider == AiProviderType.CUSTOM) customBaseUrlInput else null
+                                                )
+                                            },
+                                            enabled = aiTestState !is ConnectionTestState.Testing,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Speed,
+                                                contentDescription = pick(isAr, "اختبار هذا النموذج", "Test this model"),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -685,7 +732,6 @@ fun AiSettingsScreen(
                             )
                         }
 
-                        ConnectionResultView(isAr = isAr, state = aiTestState)
                     }
                 }
 
@@ -908,6 +954,13 @@ fun AiSettingsScreen(
                 }
             }
         }
+        }
+        SnackbarHost(
+            hostState = connectionSnackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 18.dp, vertical = 18.dp)
+        )
     }
 }
 

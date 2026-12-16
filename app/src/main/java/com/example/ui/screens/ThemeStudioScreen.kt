@@ -503,7 +503,7 @@ fun ThemeStudioScreen(
                                     1 to pick(isAr, "المفاتيح", "Keys"),
                                     2 to pick(isAr, "الوظائف", "Special"),
                                     3 to pick(isAr, "التمييز", "Accent"),
-                                    4 to pick(isAr, "النص", "Text")
+                                    4 to pick(isAr, "لون الأحرف", "Key letters")
                                 )
 
                                 FlowRow(

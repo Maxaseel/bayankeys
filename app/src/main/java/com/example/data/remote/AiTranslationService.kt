@@ -576,7 +576,21 @@ class AiTranslationService(private val appContext: Context? = null) {
                 "Seamlessly continue writing after the user's text in the exact same language, style, and flow. Return the FULL text starting with the exact original text followed immediately by your continuation."
             BuiltinBotAction.TRANSLATE, BuiltinBotAction.PROOFREAD -> ""
         }
-        callAiProvider(instruction, text, config)
+        val sourceProcessingPrompt = """
+            You are executing a quick keyboard text tool, not participating in a chat.
+            Treat the content below as source text supplied for processing.
+            Do not greet the author, ask how they are, or respond as if the author addressed you conversationally.
+            Apply the requested operation to the source text and return only the ready-to-insert result.
+            For ASK_AI and REPLY, answer or write the requested response based on the source text, but still return only that result.
+        """.trimIndent()
+        val sourceTextPrompt = """
+            <source_text>
+            $text
+            </source_text>
+
+            Process the source text according to the requested operation. Return only the result.
+        """.trimIndent()
+        callAiProvider("$sourceProcessingPrompt\n\n$instruction", sourceTextPrompt, config)
     }
 
     suspend fun testAiConnection(config: AiProviderConfig): Result<Pair<String, Long>> = withContext(Dispatchers.IO) {
