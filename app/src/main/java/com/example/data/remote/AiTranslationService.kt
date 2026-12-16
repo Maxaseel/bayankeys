@@ -197,7 +197,7 @@ class AiTranslationService(private val appContext: Context? = null) {
         if (text.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("No text to proofread"))
         }
-        callAiProvider(proofreadingSystemPrompt(), text, config)
+        callAiProvider(proofreadingSystemPrompt(), proofreadingUserPrompt(text), config)
     }
 
     suspend fun chat(
@@ -785,6 +785,24 @@ class AiTranslationService(private val appContext: Context? = null) {
         appendLine("<keyboard_user_input>")
         appendLine(userPrompt)
         append("</keyboard_user_input>")
+    }
+
+    /**
+     * Some OpenAI-compatible providers treat a short Arabic input as a normal
+     * conversation turn even when the system message requests proofreading.
+     * Repeat the output contract in the user message so the model cannot
+     * mistake the text being edited for a question addressed to it.
+     */
+    private fun proofreadingUserPrompt(text: String): String = buildString {
+        appendLine("مهمة تحرير نص فقط، وليست محادثة ولا سؤالاً يحتاج إلى إجابة.")
+        appendLine("صحّح النص الموجود بين الوسوم ثم أعد النص المصحح نفسه فقط.")
+        appendLine("ممنوع أن تجيب عن محتوى النص أو تتحدث مع كاتبه.")
+        appendLine("مثال: إذا كان الإدخال «كيف حالك ياصديقي» فالإخراج الصحيح هو «كيف حالك يا صديقي؟» وليس «أنا بخير، وكيف حالك؟».")
+        appendLine("لا تضف أي شرح أو تحية أو عنوان أو اقتراح أو علامات اقتباس.")
+        appendLine("<text_to_proofread>")
+        appendLine(text)
+        appendLine("</text_to_proofread>")
+        append("أعد النص المصحح فقط.")
     }
 
     private fun isExam1Config(config: AiProviderConfig): Boolean =
