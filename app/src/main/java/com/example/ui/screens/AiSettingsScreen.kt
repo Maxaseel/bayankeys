@@ -112,6 +112,8 @@ fun AiSettingsScreen(
     var customBaseUrlInput by remember { mutableStateOf(aiConfig.aiCustomBaseUrl) }
     var showAiKey by remember { mutableStateOf(false) }
     var aiSavedBanner by remember { mutableStateOf(false) }
+    var modelSearchQuery by remember { mutableStateOf("") }
+    var modelCapabilityFilter by remember { mutableStateOf("all") }
 
     var transProvider by remember { mutableStateOf(aiConfig.translationProvider) }
     var transApiKey by remember { mutableStateOf(aiConfig.translationApiKey) }
@@ -499,6 +501,31 @@ fun AiSettingsScreen(
                             aiConfig.aiProvider.suggestedModels
                         }
 
+                        val modelCapabilityTabs = listOf(
+                            "all" to pick(isAr, "الكل", "All"),
+                            "chat" to pick(isAr, "دردشة", "Chat"),
+                            "reasoning" to pick(isAr, "تفكير", "Reasoning"),
+                            "vision" to pick(isAr, "صور", "Vision"),
+                            "audio" to pick(isAr, "صوت", "Audio"),
+                            "long_context" to pick(isAr, "سياق طويل", "Long context"),
+                            "free" to pick(isAr, "مجاني", "Free")
+                        )
+                        val normalizedModelQuery = modelSearchQuery.trim().lowercase()
+                        val filteredModels = displayModels.filter { model ->
+                            val normalized = model.lowercase()
+                            val matchesSearch = normalizedModelQuery.isBlank() || normalized.contains(normalizedModelQuery)
+                            val matchesCapability = when (modelCapabilityFilter) {
+                                "reasoning" -> listOf("reasoning", "think", "reasoner", "deepseek-r", "-r1", "o1", "o3", "o4").any(normalized::contains)
+                                "vision" -> listOf("vision", "-vl", "/vl", "image", "gemini", "gpt-4o", "4.1").any(normalized::contains)
+                                "audio" -> listOf("audio", "whisper", "speech", "tts").any(normalized::contains)
+                                "long_context" -> listOf("128k", "200k", "256k", "1m", "long", "context").any(normalized::contains)
+                                "free" -> listOf(":free", "free", "gratis").any(normalized::contains)
+                                "chat" -> !listOf("embed", "moderation", "rerank", "image-generation", "tts", "whisper").any(normalized::contains)
+                                else -> true
+                            }
+                            matchesSearch && matchesCapability
+                        }
+
                         if (fetchedModels.isNotEmpty()) {
                             Text(
                                 text = pick(
@@ -511,11 +538,45 @@ fun AiSettingsScreen(
                             )
                         }
 
+                        OutlinedTextField(
+                            value = modelSearchQuery,
+                            onValueChange = { modelSearchQuery = it },
+                            modifier = Modifier.fillMaxWidth().testTag("model_catalog_search"),
+                            singleLine = true,
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            placeholder = { Text(pick(isAr, "ابحث باسم النموذج أو قدرته", "Search model name or capability")) },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp)
+                        ) {
+                            items(modelCapabilityTabs, key = { it.first }) { (id, label) ->
+                                FilterChip(
+                                    selected = modelCapabilityFilter == id,
+                                    onClick = { modelCapabilityFilter = id },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = pick(
+                                isAr,
+                                "${filteredModels.size} نموذج مطابق من أصل ${displayModels.size}",
+                                "${filteredModels.size} matching models out of ${displayModels.size}"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            displayModels.take(24).forEach { modelOption ->
+                            filteredModels.forEach { modelOption ->
                                 FilterChip(
                                     selected = modelInput == modelOption,
                                     onClick = {
