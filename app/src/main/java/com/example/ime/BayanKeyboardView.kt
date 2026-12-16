@@ -2734,10 +2734,10 @@ private fun KeyboardClipboardPanel(
                                             .width(220.dp)
                                             .height(88.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(palette.specialKey)
+                                            .background(palette.key)
                                             .border(
-                                                width = 0.6.dp,
-                                                color = palette.text.copy(alpha = 0.12f),
+                                                width = 0.8.dp,
+                                                color = palette.accent.copy(alpha = 0.34f),
                                                 shape = RoundedCornerShape(10.dp)
                                             )
                                             .combinedClickable(
@@ -2764,11 +2764,11 @@ private fun KeyboardClipboardPanel(
                                             horizontalAlignment = Alignment.CenterHorizontally
                                         ) {
                                             Box(
-                                                modifier = Modifier
-                                                    .size(24.dp)
-                                                    .clip(CircleShape)
-                                                    .background(palette.accent.copy(alpha = 0.16f))
-                                                    .clickable { onGradualPaste(clip.text) },
+                                                    modifier = Modifier
+                                                        .size(24.dp)
+                                                        .clip(CircleShape)
+                                                        .background(palette.accent.copy(alpha = 0.22f))
+                                                        .clickable { onGradualPaste(clip.text) },
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(

@@ -453,6 +453,29 @@ fun AiSettingsScreen(
                                     .testTag("ai_model_input")
                             )
 
+                            IconButton(
+                                onClick = {
+                                    onTestAiConnection(
+                                        aiConfig.aiProvider,
+                                        apiKeyInput,
+                                        modelInput,
+                                        if (aiConfig.aiProvider == AiProviderType.CUSTOM) customBaseUrlInput else null
+                                    )
+                                },
+                                enabled = modelInput.isNotBlank() && aiTestState !is ConnectionTestState.Testing,
+                                modifier = Modifier.testTag("test_selected_model_button")
+                            ) {
+                                if (aiTestState is ConnectionTestState.Testing) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        Icons.Rounded.Speed,
+                                        contentDescription = pick(isAr, "اختبار النموذج المحدد", "Test selected model"),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
                             FilledTonalButton(
                                 onClick = {
                                     when {
