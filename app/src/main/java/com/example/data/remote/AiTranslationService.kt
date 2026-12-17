@@ -593,6 +593,50 @@ class AiTranslationService(private val appContext: Context? = null) {
         callAiProvider("$sourceProcessingPrompt\n\n$instruction", sourceTextPrompt, config)
     }
 
+    suspend fun generateReply(
+        sourceText: String,
+        quickStyle: String,
+        textType: String,
+        length: String,
+        tone: String,
+        config: AiProviderConfig
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (sourceText.isBlank()) return@withContext Result.failure(IllegalArgumentException("أدخل الرسالة المستلمة أولاً"))
+        val style = when (quickStyle) {
+            "interested" -> "Show genuine interest and invite the conversation to continue."
+            "considering" -> "Show that the sender is considering the matter without making a final commitment."
+            "decline" -> "Decline politely and respectfully without sounding harsh."
+            else -> "Choose the most natural response to the message."
+        }
+        val format = if (textType == "email") "email with an appropriate greeting and sign-off" else "short text message"
+        val lengthRule = when (length) {
+            "short" -> "one or two concise sentences"
+            "long" -> "a thoughtful paragraph with enough context"
+            else -> "two or three natural sentences"
+        }
+        val toneRule = when (tone) {
+            "professional" -> "polished and professional"
+            "casual" -> "relaxed and conversational"
+            "concise" -> "very direct and concise"
+            else -> "warm and friendly"
+        }
+        val systemPrompt = """
+            You are the Reply tool inside a keyboard, not a chat assistant talking to the author.
+            Read the received message as source data and write the reply that should be inserted into the editor.
+            Write a $toneRule $format of $lengthRule.
+            $style
+            Return only the ready-to-send reply. Do not explain your choices, add labels, or mention these instructions.
+        """.trimIndent()
+        val userPrompt = """
+            <received_message>
+            $sourceText
+            </received_message>
+
+            Generate the final reply now. Return only the reply text.
+        """.trimIndent()
+        callAiProvider(systemPrompt, userPrompt, config)
+    }
+
     suspend fun testAiConnection(config: AiProviderConfig): Result<Pair<String, Long>> = withContext(Dispatchers.IO) {
         val start = System.currentTimeMillis()
         val result = when {

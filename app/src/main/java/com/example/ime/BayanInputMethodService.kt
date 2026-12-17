@@ -214,6 +214,12 @@ class BayanInputMethodService :
                     onProofreadClick = ::handleAiProofread,
                     onRunCustomBot = ::handleRunCustomBot,
                     onRunBuiltinBotAction = ::handleRunBuiltinBotAction,
+                    onReplyDraftChange = { draft -> keyboardState.value = keyboardState.value.copy(replyDraft = draft) },
+                    onReplyQuickStyleChange = { style -> keyboardState.value = keyboardState.value.copy(replyQuickStyle = style) },
+                    onReplyTextTypeChange = { type -> keyboardState.value = keyboardState.value.copy(replyTextType = type) },
+                    onReplyLengthChange = { length -> keyboardState.value = keyboardState.value.copy(replyLength = length) },
+                    onReplyToneChange = { tone -> keyboardState.value = keyboardState.value.copy(replyTone = tone) },
+                    onGenerateReply = ::handleGenerateReply,
                     onStopAiGeneration = ::stopAiGeneration,
                     onUpdateBuiltinBotOrder = { transform ->
                         serviceScope.launch { settings.updateBuiltinBotOrder(transform) }
@@ -1020,8 +1026,80 @@ class BayanInputMethodService :
         }
     }
 
+    private fun handleGenerateReply() {
+        if (keyboardState.value.isAiBusy) return
+        val replyState = keyboardState.value
+        val source = replyState.replyDraft.trim()
+        if (source.isBlank()) {
+            showTransientStatus("الصق الرسالة المستلمة أو اكتب نصاً أولاً", isError = true)
+            return
+        }
+        val ic = currentInputConnection
+        val extractedSnapshot = ic?.getExtractedText(ExtractedTextRequest(), 0)
+        rememberAiUndoState(source, null, extractedSnapshot)
+        val request = {
+            aiService.generateReply(
+                sourceText = source,
+                quickStyle = replyState.replyQuickStyle,
+                textType = replyState.replyTextType,
+                length = replyState.replyLength,
+                tone = replyState.replyTone,
+                config = aiConfig
+            )
+        }
+        retryCurrentAiOperation = request
+        keyboardState.value = keyboardState.value.copy(isAiBusy = true, statusMessage = "جاري إنشاء الرد الذكي...", isErrorStatus = false)
+        aiGenerationJob = serviceScope.launch {
+            val result = request()
+            currentCoroutineContext().ensureActive()
+            result.fold(
+                onSuccess = { reply ->
+                    keyboardState.value = keyboardState.value.copy(
+                        isAiBusy = false,
+                        statusMessage = null,
+                        proofreadReview = ProofreadDiffReview(
+                            originalText = source,
+                            correctedText = reply,
+                            replaceWholeField = true,
+                            title = "الرد الذكي"
+                        ),
+                        panel = KeyboardPanel.PROOFREAD_DIFF
+                    )
+                },
+                onFailure = { error ->
+                    keyboardState.value = keyboardState.value.copy(isAiBusy = false)
+                    showTransientStatus(error.message ?: "تعذر إنشاء الرد", isError = true)
+                }
+            )
+        }
+    }
+
     private fun handleRunBuiltinBotAction(action: BuiltinBotAction) {
         if (keyboardState.value.isAiBusy) return
+        if (action == BuiltinBotAction.REPLY) {
+            val ic = currentInputConnection ?: return
+            commitCurrentWordToDictionary()
+            composingWord.clear()
+            ic.finishComposingText()
+            val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+            val source = extracted ?: (
+                ic.getTextBeforeCursor(100_000, 0)?.toString().orEmpty() +
+                    ic.getTextAfterCursor(100_000, 0)?.toString().orEmpty()
+                )
+            if (source.isBlank()) {
+                showTransientStatus("الصق الرسالة المستلمة أو اكتب نصاً أولاً", isError = true)
+                return
+            }
+            keyboardState.value = keyboardState.value.copy(
+                panel = KeyboardPanel.REPLY,
+                replyDraft = source,
+                replyQuickStyle = "none",
+                replyTextType = "text",
+                replyLength = "medium",
+                replyTone = "friendly"
+            )
+            return
+        }
         if (action == BuiltinBotAction.PROOFREAD) {
             handleAiProofread()
             return

@@ -250,6 +250,7 @@ private val SlantedKeyShape = GenericShape { size, _ ->
 enum class KeyboardPanel {
     KEYS,
     BOTS,
+    REPLY,
     CLIPBOARD,
     QUICK_TOOLS,
     PASSWORDS,
@@ -282,7 +283,12 @@ data class KeyboardUiState(
     val isErrorStatus: Boolean = false,
     val canUndoAi: Boolean = false,
     val targetTranslateLang: TargetTranslateLanguage = TargetTranslateLanguage.ENGLISH,
-    val proofreadReview: ProofreadDiffReview? = null
+    val proofreadReview: ProofreadDiffReview? = null,
+    val replyDraft: String = "",
+    val replyQuickStyle: String = "none",
+    val replyTextType: String = "text",
+    val replyLength: String = "medium",
+    val replyTone: String = "friendly"
 )
 
 @SuppressLint("MissingPermission")
@@ -324,6 +330,12 @@ fun BayanKeyboardView(
     onProofreadClick: () -> Unit,
     onRunCustomBot: (CustomBotItem) -> Unit = {},
     onRunBuiltinBotAction: (BuiltinBotAction) -> Unit = {},
+    onReplyDraftChange: (String) -> Unit = {},
+    onReplyQuickStyleChange: (String) -> Unit = {},
+    onReplyTextTypeChange: (String) -> Unit = {},
+    onReplyLengthChange: (String) -> Unit = {},
+    onReplyToneChange: (String) -> Unit = {},
+    onGenerateReply: () -> Unit = {},
     onStopAiGeneration: () -> Unit = {},
     onUpdateBuiltinBotOrder: ((List<BuiltinBotAction>) -> List<BuiltinBotAction>) -> Unit = {},
     onUpdateBuiltinBotHidden: ((Set<BuiltinBotAction>) -> Set<BuiltinBotAction>) -> Unit = {},
@@ -668,6 +680,23 @@ fun BayanKeyboardView(
                             performHaptic()
                             onOpenBotsManager()
                         },
+                        onClose = { onPanelChange(KeyboardPanel.KEYS) }
+                    )
+                }
+
+                KeyboardPanel.REPLY -> {
+                    KeyboardReplyPanel(
+                        state = state,
+                        palette = palette,
+                        height = panelHeight + 14.dp,
+                        onDraftChange = onReplyDraftChange,
+                        onQuickStyleChange = onReplyQuickStyleChange,
+                        onTextTypeChange = onReplyTextTypeChange,
+                        onLengthChange = onReplyLengthChange,
+                        onToneChange = onReplyToneChange,
+                        onGenerate = onGenerateReply,
+                        onStop = onStopAiGeneration,
+                        onCopy = onCopyProofreadDiff,
                         onClose = { onPanelChange(KeyboardPanel.KEYS) }
                     )
                 }
@@ -5082,6 +5111,147 @@ private fun quickToolIcon(tool: QuickInputTool): ImageVector = when (tool) {
     QuickInputTool.INCOGNITO -> Icons.Rounded.Shield
     QuickInputTool.AUTO_CORRECT -> Icons.Rounded.Spellcheck
     QuickInputTool.VOICE_INPUT -> Icons.Rounded.Mic
+}
+
+@Composable
+private fun KeyboardReplyPanel(
+    state: KeyboardUiState,
+    palette: ResolvedKeyboardPalette,
+    height: Dp,
+    onDraftChange: (String) -> Unit,
+    onQuickStyleChange: (String) -> Unit,
+    onTextTypeChange: (String) -> Unit,
+    onLengthChange: (String) -> Unit,
+    onToneChange: (String) -> Unit,
+    onGenerate: () -> Unit,
+    onStop: () -> Unit,
+    onCopy: () -> Unit,
+    onClose: () -> Unit
+) {
+    val isAr = state.activeLanguage.isRtl || state.activeLanguage == KeyboardLanguage.ARABIC
+    val quickStyles = listOf("none" to "لا شيء", "interested" to "مهتم", "considering" to "أفكر", "decline" to "اعتذار")
+    val tones = listOf("professional" to "مهني", "friendly" to "ودّي", "casual" to "عفوي", "concise" to "مختصر")
+    val lengths = listOf("short" to "قصير", "medium" to "متوسط", "long" to "طويل")
+    Column(
+        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(30.dp).clip(CircleShape).background(palette.accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("الرد الذكي", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = LocalBayanFontFamily.current)
+                Text("اكتب ردًا مناسبًا للرسالة المستلمة", color = palette.text.copy(alpha = .62f), fontSize = 9.5.sp, fontFamily = LocalBayanFontFamily.current)
+            }
+            Box(
+                modifier = Modifier.size(30.dp).clip(CircleShape).background(palette.specialKey).clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, "إغلاق الرد الذكي", tint = palette.text, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.key)
+                .border(1.dp, palette.text.copy(alpha = .12f), RoundedCornerShape(14.dp)).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text("الرسالة المستلمة", color = palette.text.copy(alpha = .72f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = LocalBayanFontFamily.current)
+            BasicTextField(
+                value = state.replyDraft,
+                onValueChange = onDraftChange,
+                textStyle = TextStyle(color = palette.text, fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current),
+                minLines = 2,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (state.replyDraft.isBlank()) Text("الصق الرسالة أو اكتبها هنا…", color = palette.text.copy(alpha = .45f), fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current)
+                        inner()
+                    }
+                }
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            quickStyles.forEach { (id, label) ->
+                Surface(
+                    onClick = { onQuickStyleChange(id) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (state.replyQuickStyle == id) palette.accent else palette.specialKey,
+                    contentColor = if (state.replyQuickStyle == id) Color.White else palette.text,
+                    modifier = Modifier.weight(1f).height(30.dp)
+                ) { Box(contentAlignment = Alignment.Center) { Text(label, fontSize = 9.5.sp, fontFamily = LocalBayanFontFamily.current, maxLines = 1) } }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("text" to "رسالة نصية", "email" to "بريد إلكتروني").forEach { (id, label) ->
+                Surface(
+                    onClick = { onTextTypeChange(id) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (state.replyTextType == id) palette.accent.copy(alpha = .22f) else palette.specialKey,
+                    border = BorderStroke(1.dp, if (state.replyTextType == id) palette.accent else Color.Transparent),
+                    modifier = Modifier.weight(1f)
+                ) { Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) { Text(label, color = if (state.replyTextType == id) palette.accent else palette.text, fontSize = 10.sp, fontFamily = LocalBayanFontFamily.current) } }
+            }
+        }
+
+        Text("طول الرد", color = palette.text.copy(alpha = .72f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = LocalBayanFontFamily.current)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            lengths.forEach { (id, label) ->
+                Surface(
+                    onClick = { onLengthChange(id) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (state.replyLength == id) palette.accent else palette.specialKey,
+                    contentColor = if (state.replyLength == id) Color.White else palette.text,
+                    modifier = Modifier.weight(1f)
+                ) { Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) { Text(label, fontSize = 10.sp, fontFamily = LocalBayanFontFamily.current) } }
+            }
+        }
+
+        Text("نبرة الكتابة", color = palette.text.copy(alpha = .72f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, fontFamily = LocalBayanFontFamily.current)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            items(tones, key = { it.first }) { (id, label) ->
+                Surface(
+                    onClick = { onToneChange(id) },
+                    shape = RoundedCornerShape(11.dp),
+                    color = if (state.replyTone == id) palette.accent else palette.specialKey,
+                    contentColor = if (state.replyTone == id) Color.White else palette.text
+                ) { Text(label, fontSize = 10.sp, fontFamily = LocalBayanFontFamily.current, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                onClick = if (state.isAiBusy) onStop else onGenerate,
+                shape = RoundedCornerShape(22.dp),
+                color = if (state.isAiBusy) palette.specialKey else palette.accent,
+                contentColor = if (state.isAiBusy) palette.text else Color.White,
+                modifier = Modifier.weight(1f).height(42.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
+                    if (state.isAiBusy) CircularProgressIndicator(color = palette.accent, strokeWidth = 2.dp, modifier = Modifier.size(17.dp))
+                    else Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (state.isAiBusy) "إيقاف" else "إنشاء الرد", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = LocalBayanFontFamily.current)
+                }
+            }
+            if (state.proofreadReview?.correctedText?.isNotBlank() == true) {
+                Box(modifier = Modifier.size(42.dp).clip(CircleShape).background(palette.specialKey).clickable(onClick = onCopy), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.ContentCopy, "نسخ الرد", tint = palette.text, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
 }
 
 @Composable
