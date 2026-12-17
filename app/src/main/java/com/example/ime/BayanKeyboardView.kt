@@ -4751,7 +4751,7 @@ private fun KeyboardProofreadDiffPanel(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = palette.accent.copy(alpha = if (review.isApplied || review.canRedo) 0.55f else 1f),
+                    color = Color(0xFF659BF5),
                     contentColor = Color.White,
                     modifier = Modifier.width(96.dp).height(44.dp).clip(RoundedCornerShape(24.dp))
                         .clickable(enabled = !review.isApplied && !review.canRedo, onClick = onApply)
