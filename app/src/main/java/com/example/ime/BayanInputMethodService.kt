@@ -311,11 +311,14 @@ class BayanInputMethodService :
         captureSystemClipboard()
         val editorAction = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
         val isSearchField = editorAction == EditorInfo.IME_ACTION_SEARCH
+        val inputClass = info?.inputType?.and(InputType.TYPE_MASK_CLASS)
+        val isNumericOnlyField = inputClass == InputType.TYPE_CLASS_NUMBER ||
+            inputClass == InputType.TYPE_CLASS_PHONE
         val keepPasswordsPanel = restarting && keyboardState.value.panel == KeyboardPanel.PASSWORDS
         keyboardState.value = keyboardState.value.copy(
             panel = if (keepPasswordsPanel) KeyboardPanel.PASSWORDS else KeyboardPanel.KEYS,
             customizeTabIndex = 0,
-            layer = KeyboardLayer.LETTERS,
+            layer = if (isNumericOnlyField) KeyboardLayer.NUMPAD else KeyboardLayer.LETTERS,
             isSearchField = isSearchField,
             canUndoAi = false,
             isGradualPasting = false,
@@ -325,7 +328,6 @@ class BayanInputMethodService :
         )
 
         if (info != null && sizeConfig.autoSwitchLanguage) {
-            val inputClass = info.inputType and InputType.TYPE_MASK_CLASS
             val variation = info.inputType and InputType.TYPE_MASK_VARIATION
             val forceEnglish = variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                 variation == InputType.TYPE_TEXT_VARIATION_URI ||
