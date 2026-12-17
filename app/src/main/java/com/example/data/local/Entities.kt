@@ -89,5 +89,14 @@ data class CustomBotEntity(
     val accentArgb: Long = 0xFF3B82F6,
     val knowledgeSourcesJson: String = "[]",
     val isPinnedToToolbar: Boolean = true,
+    @ColumnInfo(defaultValue = "NULL") val groupId: Long? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "bot_groups")
+data class BotGroupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val accentArgb: Long = 0xFF659BF5,
     val updatedAt: Long = System.currentTimeMillis()
 )

@@ -1161,6 +1161,14 @@ data class CustomBotItem(
     val accentArgb: Long = iconOption.accentArgb,
     val knowledgeSources: List<BotKnowledgeSource> = emptyList(),
     val isPinnedToToolbar: Boolean = true,
+    val groupId: Long? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+data class BotGroupItem(
+    val id: Long = 0,
+    val name: String,
+    val accentArgb: Long = 0xFF659BF5,
     val updatedAt: Long = System.currentTimeMillis()
 )
 

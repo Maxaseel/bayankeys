@@ -15,9 +15,9 @@ import com.example.data.model.KeyboardFontStyle
 import com.example.data.model.ThemeMode
 
 private val BayanDarkColorScheme = darkColorScheme(
-    primary = EmeraldGlow,
+    primary = Color(0xFF659BF5),
     onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer,
+    primaryContainer = Color(0xFF659BF5).copy(alpha = 0.22f),
     onPrimaryContainer = DarkOnPrimaryContainer,
     secondary = AmberGold,
     onSecondary = DarkOnSecondary,
@@ -33,7 +33,7 @@ private val BayanDarkColorScheme = darkColorScheme(
     onSurface = DarkOnBackground,
     surfaceVariant = ElevatedSlate,
     onSurfaceVariant = LightMutedText,
-    outline = DarkOutline,
+    outline = Color(0xFF659BF5).copy(alpha = 0.68f),
     outlineVariant = Color(0xFF2A3C37),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
@@ -42,9 +42,9 @@ private val BayanDarkColorScheme = darkColorScheme(
 )
 
 private val BayanLightColorScheme = lightColorScheme(
-    primary = CobaltAccent,
+    primary = Color(0xFF659BF5),
     onPrimary = CrispWhite,
-    primaryContainer = LightPrimaryContainer,
+    primaryContainer = Color(0xFF659BF5).copy(alpha = 0.16f),
     onPrimaryContainer = LightOnPrimaryContainer,
     secondary = LightSecondary,
     onSecondary = CrispWhite,
@@ -60,7 +60,7 @@ private val BayanLightColorScheme = lightColorScheme(
     onSurface = DeepInk,
     surfaceVariant = IvorySurface,
     onSurfaceVariant = MutedSlateText,
-    outline = Color(0xFF71847F),
+    outline = Color(0xFF659BF5).copy(alpha = 0.72f),
     outlineVariant = LightOutline,
     error = Color(0xFFBA1A1A),
     onError = CrispWhite,

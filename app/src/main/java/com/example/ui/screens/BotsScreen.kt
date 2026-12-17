@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -114,6 +116,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.BotIconOption
 import com.example.data.model.BotKnowledgeSource
+import com.example.data.model.BotGroupItem
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
 import com.example.ui.AppStrings.pick
@@ -296,6 +299,7 @@ fun builtinBotActionIcon(action: BuiltinBotAction): ImageVector = when (action) 
 fun BotAssistantHubScreen(
     isAr: Boolean,
     customBots: List<CustomBotItem>,
+    botGroups: List<BotGroupItem> = emptyList(),
     botTestBusy: Boolean,
     botTestResult: Result<String>?,
     onBack: () -> Unit,
@@ -303,6 +307,9 @@ fun BotAssistantHubScreen(
     onEditBotClick: (CustomBotItem) -> Unit,
     onTogglePinBot: (CustomBotItem) -> Unit,
     onDeleteBot: (Long) -> Unit,
+    onCreateBotGroup: (String) -> Unit = {},
+    onDeleteBotGroup: (Long) -> Unit = {},
+    onChangeBotGroup: (Long, Long?) -> Unit = { _, _ -> },
     onTestBot: (CustomBotItem, String) -> Unit,
     onClearBotTestResult: () -> Unit,
     onRunBuiltinActionInPlayground: (BuiltinBotAction) -> Unit,
@@ -310,6 +317,8 @@ fun BotAssistantHubScreen(
 ) {
     var testingBot by remember { mutableStateOf<CustomBotItem?>(null) }
     var testInput by remember { mutableStateOf("") }
+    var showCreateGroup by remember { mutableStateOf(false) }
+    var groupName by remember { mutableStateOf("") }
 
     testingBot?.let { bot ->
         AlertDialog(
@@ -436,6 +445,11 @@ fun BotAssistantHubScreen(
                     Spacer(Modifier.width(4.dp))
                     Text(pick(isAr, "إنشاء بوت", "Create Bot"))
                 }
+                OutlinedButton(onClick = { groupName = ""; showCreateGroup = true }) {
+                    Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(pick(isAr, "مجموعة", "Group"))
+                }
             }
         }
 
@@ -446,6 +460,26 @@ fun BotAssistantHubScreen(
                 botCount = customBots.size,
                 onClick = onCreateBotClick
             )
+        }
+
+        if (botGroups.isNotEmpty()) {
+            item {
+                Text(pick(isAr, "مجموعات البوتات", "Bot groups"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            items(botGroups, key = { "group_${it.id}" }) { group ->
+                val count = customBots.count { it.groupId == group.id }
+                Surface(shape = RoundedCornerShape(14.dp), color = Color(group.accentArgb).copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(Color(group.accentArgb)))
+                        Spacer(Modifier.width(8.dp))
+                        Text(group.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        IconButton(onClick = { onDeleteBotGroup(group.id) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = pick(isAr, "حذف المجموعة", "Delete group"), tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
         }
 
         // User's Custom Bots Section
@@ -518,6 +552,7 @@ fun BotAssistantHubScreen(
                 CustomBotManageCard(
                     isAr = isAr,
                     bot = bot,
+                    groups = botGroups,
                     onRunTest = {
                         testInput = ""
                         onClearBotTestResult()
@@ -525,7 +560,8 @@ fun BotAssistantHubScreen(
                     },
                     onEdit = { onEditBotClick(bot) },
                     onTogglePin = { onTogglePinBot(bot) },
-                    onDelete = { onDeleteBot(bot.id) }
+                    onDelete = { onDeleteBot(bot.id) },
+                    onChangeGroup = { onChangeBotGroup(bot.id, it) }
                 )
             }
         }
@@ -585,6 +621,20 @@ fun BotAssistantHubScreen(
                 }
             }
         }
+    }
+
+    if (showCreateGroup) {
+        AlertDialog(
+            onDismissRequest = { showCreateGroup = false },
+            title = { Text(pick(isAr, "إنشاء مجموعة بوتات", "Create bot group")) },
+            text = {
+                OutlinedTextField(value = groupName, onValueChange = { groupName = it }, singleLine = true, label = { Text(pick(isAr, "اسم المجموعة", "Group name")) }, modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                Button(onClick = { onCreateBotGroup(groupName.trim()); showCreateGroup = false }, enabled = groupName.trim().isNotBlank()) { Text(pick(isAr, "إنشاء", "Create")) }
+            },
+            dismissButton = { TextButton(onClick = { showCreateGroup = false }) { Text(pick(isAr, "إلغاء", "Cancel")) } }
+        )
     }
 }
 
@@ -675,11 +725,14 @@ fun BotAssistantPromoCard(
 private fun CustomBotManageCard(
     isAr: Boolean,
     bot: CustomBotItem,
+    groups: List<BotGroupItem> = emptyList(),
     onRunTest: () -> Unit,
     onEdit: () -> Unit,
     onTogglePin: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onChangeGroup: (Long?) -> Unit = {}
 ) {
+    var showGroupDialog by remember(bot.id) { mutableStateOf(false) }
     val botAccent = Color(bot.accentArgb)
     BayanCard(
         modifier = Modifier
@@ -752,6 +805,12 @@ private fun CustomBotManageCard(
                 overflow = TextOverflow.Ellipsis
             )
 
+            OutlinedButton(onClick = { showGroupDialog = true }, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(bot.groupId?.let { id -> groups.firstOrNull { it.id == id }?.name } ?: pick(isAr, "إضافة إلى مجموعة", "Add to group"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -787,6 +846,22 @@ private fun CustomBotManageCard(
                 }
             }
         }
+    }
+
+    if (showGroupDialog) {
+        AlertDialog(
+            onDismissRequest = { showGroupDialog = false },
+            title = { Text(pick(isAr, "مجموعة البوت", "Bot group")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { onChangeGroup(null); showGroupDialog = false }, modifier = Modifier.fillMaxWidth()) { Text(pick(isAr, "بدون مجموعة", "No group")) }
+                    groups.forEach { group ->
+                        TextButton(onClick = { onChangeGroup(group.id); showGroupDialog = false }, modifier = Modifier.fillMaxWidth()) { Text(group.name) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showGroupDialog = false }) { Text(pick(isAr, "إغلاق", "Close")) } }
+        )
     }
 }
 

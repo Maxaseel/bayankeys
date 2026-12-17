@@ -4,6 +4,7 @@ import com.example.data.local.BayanDao
 import com.example.data.local.ClipboardEntity
 import com.example.data.local.PinnedClipboardPlacement
 import com.example.data.local.CustomBotEntity
+import com.example.data.local.BotGroupEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.LearnedWordEntity
 import com.example.data.local.PasswordEntryEntity
@@ -12,6 +13,7 @@ import com.example.data.local.WordBigramEntity
 import com.example.data.model.BotIconOption
 import com.example.data.model.BotKnowledgeSource
 import com.example.data.model.CustomBotItem
+import com.example.data.model.BotGroupItem
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.PasswordEntryItem
 import com.example.data.model.PasswordServiceBrand
@@ -51,10 +53,15 @@ class BayanRepository(
                 accentArgb = entity.accentArgb,
                 knowledgeSources = BotKnowledgeSource.listFromJson(entity.knowledgeSourcesJson),
                 isPinnedToToolbar = entity.isPinnedToToolbar,
+                groupId = entity.groupId,
                 updatedAt = entity.updatedAt
             )
         }
     }
+    val botGroups: Flow<List<BotGroupItem>> = dao.observeBotGroups().map { rows ->
+        rows.map { BotGroupItem(it.id, it.name, it.accentArgb, it.updatedAt) }
+    }
+
     val passwordEntries: Flow<List<PasswordEntryItem>> = dao.observePasswordEntries().map { rows ->
         rows.map { entity ->
             PasswordEntryItem(
@@ -500,7 +507,8 @@ class BayanRepository(
         iconOption: BotIconOption,
         accentArgb: Long = iconOption.accentArgb,
         knowledgeSources: List<BotKnowledgeSource> = emptyList(),
-        isPinnedToToolbar: Boolean = true
+        isPinnedToToolbar: Boolean = true,
+        groupId: Long? = null
     ): Long = withContext(Dispatchers.IO) {
         val cleanName = name.trim().ifBlank { "مساعد مخصص" }
         val cleanPrompt = prompt.trim()
@@ -513,6 +521,7 @@ class BayanRepository(
                 accentArgb = accentArgb,
                 knowledgeSourcesJson = BotKnowledgeSource.listToJson(knowledgeSources),
                 isPinnedToToolbar = isPinnedToToolbar,
+                groupId = groupId,
                 updatedAt = System.currentTimeMillis()
             )
         )
@@ -530,6 +539,18 @@ class BayanRepository(
 
     suspend fun deleteCustomBot(id: Long) = withContext(Dispatchers.IO) {
         dao.deleteCustomBot(id)
+    }
+
+    suspend fun saveBotGroup(id: Long = 0, name: String, accentArgb: Long = 0xFF659BF5): Long = withContext(Dispatchers.IO) {
+        dao.insertBotGroup(BotGroupEntity(id = id, name = name.trim().ifBlank { "مجموعة بوتات" }, accentArgb = accentArgb))
+    }
+
+    suspend fun deleteBotGroup(id: Long) = withContext(Dispatchers.IO) {
+        dao.deleteBotGroup(id)
+    }
+
+    suspend fun setCustomBotGroup(botId: Long, groupId: Long?) = withContext(Dispatchers.IO) {
+        dao.setCustomBotGroup(botId, groupId)
     }
 
     // --- Smart Suggestions + Spell Correction + Cross-Layout Auto-Switch Detection ---

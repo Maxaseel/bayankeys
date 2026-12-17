@@ -209,4 +209,16 @@ interface BayanDao {
 
     @Query("DELETE FROM custom_bots WHERE id = :id")
     suspend fun deleteCustomBot(id: Long)
+
+    @Query("SELECT * FROM bot_groups ORDER BY updatedAt DESC, id DESC")
+    fun observeBotGroups(): Flow<List<BotGroupEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBotGroup(group: BotGroupEntity): Long
+
+    @Query("DELETE FROM bot_groups WHERE id = :id")
+    suspend fun deleteBotGroup(id: Long)
+
+    @Query("UPDATE custom_bots SET groupId = :groupId, updatedAt = :updatedAt WHERE id = :botId")
+    suspend fun setCustomBotGroup(botId: Long, groupId: Long?, updatedAt: Long = System.currentTimeMillis())
 }

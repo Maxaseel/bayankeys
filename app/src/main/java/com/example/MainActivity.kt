@@ -300,6 +300,7 @@ private fun BayanAppShell(
     val clipboardItems by viewModel.clipboardItems.collectAsStateWithLifecycle()
     val passwordEntries by viewModel.passwordEntries.collectAsStateWithLifecycle()
     val customBots by viewModel.customBots.collectAsStateWithLifecycle()
+    val botGroups by viewModel.botGroups.collectAsStateWithLifecycle()
     val botTestBusy by viewModel.botTestBusy.collectAsStateWithLifecycle()
     val botTestResult by viewModel.botTestResult.collectAsStateWithLifecycle()
     val learnedWords by viewModel.learnedWords.collectAsStateWithLifecycle()
@@ -797,6 +798,7 @@ private fun BayanAppShell(
                         BotAssistantHubScreen(
                             isAr = isAr,
                             customBots = customBots,
+                            botGroups = botGroups,
                             botTestBusy = botTestBusy,
                             botTestResult = botTestResult,
                             onBack = { navController.popBackStack() },
@@ -810,6 +812,9 @@ private fun BayanAppShell(
                             },
                             onTogglePinBot = viewModel::toggleBotPinnedToToolbar,
                             onDeleteBot = viewModel::deleteCustomBot,
+                            onCreateBotGroup = viewModel::saveBotGroup,
+                            onDeleteBotGroup = viewModel::deleteBotGroup,
+                            onChangeBotGroup = viewModel::setCustomBotGroup,
                             onTestBot = viewModel::testCustomBot,
                             onClearBotTestResult = viewModel::clearBotTestResult,
                             onRunBuiltinActionInPlayground = { action ->

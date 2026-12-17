@@ -20,6 +20,7 @@ import com.example.data.model.BotIconOption
 import com.example.data.model.BotKnowledgeSource
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
+import com.example.data.model.BotGroupItem
 import com.example.data.model.GradualPasteConfig
 import com.example.data.model.KeyButtonShape
 import com.example.data.model.KeyboardFontStyle
@@ -140,6 +141,9 @@ class BayanViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val customBots: StateFlow<List<CustomBotItem>> = repository.customBots
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val botGroups: StateFlow<List<BotGroupItem>> = repository.botGroups
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val passwordEntries: StateFlow<List<PasswordEntryItem>> = repository.passwordEntries
@@ -1117,7 +1121,8 @@ class BayanViewModel(
         iconOption: BotIconOption,
         accentArgb: Long = iconOption.accentArgb,
         knowledgeSources: List<BotKnowledgeSource> = emptyList(),
-        isPinnedToToolbar: Boolean = true
+        isPinnedToToolbar: Boolean = true,
+        groupId: Long? = null
     ) {
         viewModelScope.launch {
             repository.saveCustomBot(
@@ -1127,7 +1132,8 @@ class BayanViewModel(
                 iconOption = iconOption,
                 accentArgb = accentArgb,
                 knowledgeSources = knowledgeSources,
-                isPinnedToToolbar = isPinnedToToolbar
+                isPinnedToToolbar = isPinnedToToolbar,
+                groupId = groupId
             )
         }
     }
@@ -1138,6 +1144,18 @@ class BayanViewModel(
 
     fun deleteCustomBot(id: Long) {
         viewModelScope.launch { repository.deleteCustomBot(id) }
+    }
+
+    fun saveBotGroup(name: String, accentArgb: Long = 0xFF659BF5) {
+        viewModelScope.launch { repository.saveBotGroup(name = name, accentArgb = accentArgb) }
+    }
+
+    fun deleteBotGroup(id: Long) {
+        viewModelScope.launch { repository.deleteBotGroup(id) }
+    }
+
+    fun setCustomBotGroup(botId: Long, groupId: Long?) {
+        viewModelScope.launch { repository.setCustomBotGroup(botId, groupId) }
     }
 
     fun testCustomBot(bot: CustomBotItem, inputText: String) {

@@ -5132,8 +5132,13 @@ private fun KeyboardReplyPanel(
     val quickStyles = listOf("none" to "لا شيء", "interested" to "مهتم", "considering" to "أفكر", "decline" to "اعتذار")
     val tones = listOf("professional" to "مهني", "friendly" to "ودّي", "casual" to "عفوي", "concise" to "مختصر")
     val lengths = listOf("short" to "قصير", "medium" to "متوسط", "long" to "طويل")
+    val replyScrollState = rememberScrollState()
     Column(
-        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .verticalScroll(replyScrollState)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
