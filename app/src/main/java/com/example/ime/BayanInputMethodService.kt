@@ -1037,7 +1037,7 @@ class BayanInputMethodService :
         val ic = currentInputConnection
         val extractedSnapshot = ic?.getExtractedText(ExtractedTextRequest(), 0)
         rememberAiUndoState(source, null, extractedSnapshot)
-        val request = {
+        val request: suspend () -> Result<String> = {
             aiService.generateReply(
                 sourceText = source,
                 quickStyle = replyState.replyQuickStyle,
