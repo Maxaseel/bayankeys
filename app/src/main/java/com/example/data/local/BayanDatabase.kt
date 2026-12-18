@@ -125,7 +125,7 @@ abstract class BayanDatabase : RoomDatabase() {
 
         private val MIGRATION_9_10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE custom_bots ADD COLUMN groupId INTEGER")
+                db.execSQL("ALTER TABLE custom_bots ADD COLUMN groupId INTEGER DEFAULT NULL")
                 db.execSQL("""CREATE TABLE IF NOT EXISTS bot_groups (
                     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                     name TEXT NOT NULL,
