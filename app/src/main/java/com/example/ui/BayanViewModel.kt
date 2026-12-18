@@ -19,6 +19,7 @@ import com.example.data.model.AiProviderType
 import com.example.data.model.BotIconOption
 import com.example.data.model.BotKnowledgeSource
 import com.example.data.model.BuiltinBotAction
+import com.example.data.model.KeyboardBackgroundMode
 import com.example.data.model.CustomBotItem
 import com.example.data.model.BotGroupItem
 import com.example.data.model.GradualPasteConfig
@@ -28,6 +29,7 @@ import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardSizeConfig
 import com.example.data.model.KeyboardThemeConfig
 import com.example.data.model.KeyboardThemePreset
+import com.example.data.model.UserKeyboardTheme
 import com.example.data.model.PasswordEntryItem
 import com.example.data.model.PasswordServiceBrand
 import com.example.data.model.ProofreadDiffReview
@@ -95,6 +97,9 @@ class BayanViewModel(
 
     val themeConfig: StateFlow<KeyboardThemeConfig> = settings.themeConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), KeyboardThemeConfig())
+
+    val userKeyboardThemes: StateFlow<List<UserKeyboardTheme>> = settings.userKeyboardThemesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val sizeConfig: StateFlow<KeyboardSizeConfig> = settings.sizeConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), KeyboardSizeConfig())
@@ -951,6 +956,26 @@ class BayanViewModel(
 
     fun applyThemePreset(preset: KeyboardThemePreset) {
         viewModelScope.launch { settings.applyThemePreset(preset) }
+    }
+
+    fun updateKeyboardBackground(
+        mode: KeyboardBackgroundMode? = null,
+        gradientEndArgb: Long? = null,
+        imageUri: String? = null
+    ) {
+        viewModelScope.launch { settings.updateKeyboardBackground(mode, gradientEndArgb, imageUri) }
+    }
+
+    fun saveUserKeyboardTheme(name: String, config: KeyboardThemeConfig) {
+        viewModelScope.launch { settings.saveUserKeyboardTheme(name, config) }
+    }
+
+    fun applyUserKeyboardTheme(theme: UserKeyboardTheme) {
+        viewModelScope.launch { settings.applyUserKeyboardTheme(theme) }
+    }
+
+    fun deleteUserKeyboardTheme(id: String) {
+        viewModelScope.launch { settings.deleteUserKeyboardTheme(id) }
     }
 
     fun updateCustomColors(

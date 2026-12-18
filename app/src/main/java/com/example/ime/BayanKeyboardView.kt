@@ -138,6 +138,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -396,13 +397,25 @@ fun BayanKeyboardView(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .background(palette.background)
+            .background(
+                palette.backgroundGradientEnd?.let { endColor ->
+                    Brush.verticalGradient(listOf(palette.background, endColor))
+                } ?: SolidColor(palette.background)
+            )
             .then(
                 if (!isPreviewMode) {
                     Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                 } else Modifier
             )
     ) {
+        palette.backgroundImageUri?.let { imageUri ->
+            AsyncImage(
+                model = imageUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+        }
         val baseKeyHeight = (if (isPreviewMode) 36.dp else 44.dp) * sizeConfig.heightScale
         // Respect the height slider in the live IME. The former screen-height budget
         // capped keyHeight independently of heightScale, so changing the slider often

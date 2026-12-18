@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,14 +50,19 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,6 +79,7 @@ import com.example.data.local.ClipboardEntity
 import com.example.data.model.GradualPasteConfig
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.KeyButtonShape
+import com.example.data.model.KeyboardBackgroundMode
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardFontStyle
 import com.example.data.model.KeyboardSizeConfig
@@ -80,6 +91,7 @@ import com.example.data.model.PasswordEntryItem
 import com.example.data.model.ThemeMode
 import com.example.data.model.ToolbarAction
 import com.example.data.model.ToolbarVisibilityConfig
+import com.example.data.model.UserKeyboardTheme
 import com.example.ime.BayanKeyboardView
 import com.example.ime.KeyboardPanel
 import com.example.ime.KeyboardUiState
@@ -187,7 +199,7 @@ private val customColorSwatches: List<Long> = listOf(
     0xFFF59E0B, 0xFFD97706, 0xFF0F172A, 0xFFF8FAFC, 0xFF334155, 0xFFEC4899
 )
 
-private enum class ThemeStudioSection { APPEARANCE, KEYBOARD }
+private enum class ThemeStudioSection { APPEARANCE, KEYBOARD, MY_THEMES }
 
 @Composable
 private fun ThemeStudioCategoryCard(
@@ -223,6 +235,7 @@ private fun ThemeStudioCategoryCard(
 fun ThemeStudioScreen(
     isAr: Boolean,
     themeConfig: KeyboardThemeConfig,
+    userKeyboardThemes: List<UserKeyboardTheme>,
     sizeConfig: KeyboardSizeConfig,
     toolbarConfig: ToolbarVisibilityConfig,
     builtinBotOrder: List<BuiltinBotAction>,
@@ -234,6 +247,10 @@ fun ThemeStudioScreen(
     passwordEntries: List<PasswordEntryItem>,
     onSetThemeMode: (ThemeMode) -> Unit,
     onApplyPreset: (KeyboardThemePreset) -> Unit,
+    onUpdateKeyboardBackground: (KeyboardBackgroundMode?, Long?, String?) -> Unit,
+    onSaveUserKeyboardTheme: (String, KeyboardThemeConfig) -> Unit,
+    onApplyUserKeyboardTheme: (UserKeyboardTheme) -> Unit,
+    onDeleteUserKeyboardTheme: (String) -> Unit,
     onUpdateCustomColors: (
         backgroundArgb: Long?,
         keyArgb: Long?,
@@ -261,13 +278,32 @@ fun ThemeStudioScreen(
     var selectedColorTarget by remember { mutableIntStateOf(0) } // 0=bg, 1=key, 2=special, 3=accent, 4=text
     var presetFilter by remember { mutableStateOf("all") }
     var selectedSection by remember { mutableStateOf(ThemeStudioSection.APPEARANCE) }
+    var newThemeName by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val backgroundImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            onUpdateKeyboardBackground(KeyboardBackgroundMode.IMAGE, null, uri.toString())
+        }
+    }
 
     val activeColorArgb = when (selectedColorTarget) {
         0 -> resolved.background.toArgb().toLong() and 0xFFFFFFFFL
         1 -> resolved.key.toArgb().toLong() and 0xFFFFFFFFL
         2 -> resolved.specialKey.toArgb().toLong() and 0xFFFFFFFFL
         3 -> resolved.accent.toArgb().toLong() and 0xFFFFFFFFL
-        else -> resolved.text.toArgb().toLong() and 0xFFFFFFFFL
+        4 -> resolved.text.toArgb().toLong() and 0xFFFFFFFFL
+        else -> themeConfig.gradientEndArgb
+    }
+
+    fun applySelectedColor(argb: Long) {
+        if (selectedColorTarget == 5) {
+            onUpdateKeyboardBackground(null, argb, null)
+        } else {
+            applySingleColor(selectedColorTarget, argb, onUpdateCustomColors)
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -369,6 +405,15 @@ fun ThemeStudioScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Spacer(Modifier.height(10.dp))
+                ThemeStudioCategoryCard(
+                    title = pick(isAr, "موضوعاتي", "My Themes"),
+                    subtitle = pick(isAr, "حفظ مظاهرك وتطبيقها", "Save and apply your designs"),
+                    icon = Icons.Rounded.ColorLens,
+                    selected = selectedSection == ThemeStudioSection.MY_THEMES,
+                    onClick = { selectedSection = ThemeStudioSection.MY_THEMES },
+                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                )
             }
             item {
                 Column(
@@ -475,6 +520,50 @@ fun ThemeStudioScreen(
                             }
                         }
 
+                        Card(
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                        ) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(pick(isAr, "خلفية لوحة المفاتيح", "Keyboard Background"), style = MaterialTheme.typography.titleMedium)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    KeyboardBackgroundMode.entries.forEach { mode ->
+                                        FilterChip(
+                                            selected = themeConfig.backgroundMode == mode,
+                                            onClick = {
+                                                if (mode == KeyboardBackgroundMode.IMAGE) {
+                                                    backgroundImagePicker.launch(arrayOf("image/*"))
+                                                } else {
+                                                    onUpdateKeyboardBackground(mode, null, null)
+                                                    if (mode == KeyboardBackgroundMode.GRADIENT) selectedColorTarget = 5
+                                                }
+                                            },
+                                            label = { Text(if (isAr) mode.labelAr else mode.labelEn) }
+                                        )
+                                    }
+                                }
+                                if (themeConfig.backgroundMode == KeyboardBackgroundMode.IMAGE) {
+                                    TextButton(onClick = { backgroundImagePicker.launch(arrayOf("image/*")) }) {
+                                        Text(
+                                            if (themeConfig.backgroundImageUri == null) {
+                                                pick(isAr, "اختيار صورة من الجهاز", "Choose an image")
+                                            } else {
+                                                pick(isAr, "تغيير صورة الخلفية", "Change background image")
+                                            }
+                                        )
+                                    }
+                                }
+                                if (themeConfig.backgroundMode == KeyboardBackgroundMode.GRADIENT) {
+                                    Text(
+                                        pick(isAr, "اختر «لون التدرج» أدناه لتخصيص الطرف الثاني.", "Select Gradient End below to customize the second color."),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
                         // 2. Full Custom Color Editor
                         Card(
                             shape = RoundedCornerShape(24.dp),
@@ -498,13 +587,18 @@ fun ThemeStudioScreen(
                                     )
                                 }
 
-                                val colorTargets = listOf(
+                                val colorTargets = buildList {
+                                    addAll(listOf(
                                     0 to pick(isAr, "الخلفية", "Background"),
                                     1 to pick(isAr, "المفاتيح", "Keys"),
                                     2 to pick(isAr, "الوظائف", "Special"),
                                     3 to pick(isAr, "التمييز", "Accent"),
                                     4 to pick(isAr, "لون الأحرف", "Key letters")
-                                )
+                                    ))
+                                    if (themeConfig.backgroundMode == KeyboardBackgroundMode.GRADIENT) {
+                                        add(5 to pick(isAr, "لون التدرج", "Gradient end"))
+                                    }
+                                }
 
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -516,7 +610,8 @@ fun ThemeStudioScreen(
                                             1 -> resolved.key
                                             2 -> resolved.specialKey
                                             3 -> resolved.accent
-                                            else -> resolved.text
+                                            4 -> resolved.text
+                                            else -> Color(themeConfig.gradientEndArgb)
                                         }
                                         FilterChip(
                                             selected = selectedColorTarget == idx,
@@ -553,7 +648,7 @@ fun ThemeStudioScreen(
                                                     shape = CircleShape
                                                 )
                                                 .clickable {
-                                                    applySingleColor(selectedColorTarget, argb, onUpdateCustomColors)
+                                                    applySelectedColor(argb)
                                                 }
                                         )
                                     }
@@ -566,15 +661,15 @@ fun ThemeStudioScreen(
 
                                 ColorChannelSlider("R", r, Color(0xFFEF4444)) { newR ->
                                     val next = (0xFFL shl 24) or (newR.roundToInt().toLong() shl 16) or (g.roundToInt().toLong() shl 8) or b.roundToInt().toLong()
-                                    applySingleColor(selectedColorTarget, next, onUpdateCustomColors)
+                                    applySelectedColor(next)
                                 }
                                 ColorChannelSlider("G", g, Color(0xFF10B981)) { newG ->
                                     val next = (0xFFL shl 24) or (r.roundToInt().toLong() shl 16) or (newG.roundToInt().toLong() shl 8) or b.roundToInt().toLong()
-                                    applySingleColor(selectedColorTarget, next, onUpdateCustomColors)
+                                    applySelectedColor(next)
                                 }
                                 ColorChannelSlider("B", b, Color(0xFF3B82F6)) { newB ->
                                     val next = (0xFFL shl 24) or (r.roundToInt().toLong() shl 16) or (g.roundToInt().toLong() shl 8) or newB.roundToInt().toLong()
-                                    applySingleColor(selectedColorTarget, next, onUpdateCustomColors)
+                                    applySelectedColor(next)
                                 }
 
                                 SettingToggleRow(
@@ -1051,6 +1146,102 @@ fun ThemeStudioScreen(
                                     checked = sizeConfig.learningEnabled,
                                     onCheckedChange = { c -> onUpdateSizeConfig { it.copy(learningEnabled = c) } }
                                 )
+                            }
+                        }
+                    }
+
+                    if (selectedSection == ThemeStudioSection.MY_THEMES) {
+                        Card(
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                        ) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Text(
+                                    pick(isAr, "إنشاء مظهر جديد", "Create a theme"),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    pick(
+                                        isAr,
+                                        "عدّل الألوان والخلفية وشكل المفاتيح والخط، ثم احفظ المظهر باسمك.",
+                                        "Customize colors, background, key shape and font, then save your design by name."
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = newThemeName,
+                                    onValueChange = { newThemeName = it.take(40) },
+                                    label = { Text(pick(isAr, "اسم المظهر", "Theme name")) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    onClick = {
+                                        onSaveUserKeyboardTheme(newThemeName.trim(), themeConfig)
+                                        newThemeName = ""
+                                    },
+                                    enabled = newThemeName.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.Save, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(pick(isAr, "حفظ المظهر", "Save theme"))
+                                }
+                            }
+                        }
+
+                        if (userKeyboardThemes.isEmpty()) {
+                            Text(
+                                pick(isAr, "لم تحفظ أي مظاهر بعد. أنشئ مظهرك الأول من هنا.", "No saved themes yet. Create your first theme here."),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
+                            )
+                        } else {
+                            userKeyboardThemes.forEach { userTheme ->
+                                val config = userTheme.config
+                                val previewPreset = KeyboardThemePreset(
+                                    id = userTheme.id,
+                                    nameEn = userTheme.name,
+                                    nameAr = userTheme.name,
+                                    isDark = config.resolvePalette(isSystemInDarkTheme()).isDark,
+                                    backgroundArgb = config.backgroundArgb,
+                                    keyArgb = config.keyArgb,
+                                    specialKeyArgb = config.specialKeyArgb,
+                                    accentArgb = config.accentArgb,
+                                    textArgb = config.textArgb
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        MiniKeyboardPreview(previewPreset)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                userTheme.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Button(onClick = { onApplyUserKeyboardTheme(userTheme) }) {
+                                                Text(pick(isAr, "تطبيق", "Apply"))
+                                            }
+                                            IconButton(onClick = { onDeleteUserKeyboardTheme(userTheme.id) }) {
+                                                Icon(
+                                                    Icons.Rounded.DeleteOutline,
+                                                    contentDescription = pick(isAr, "حذف المظهر", "Delete theme"),
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

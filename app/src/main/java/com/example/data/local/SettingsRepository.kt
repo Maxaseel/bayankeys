@@ -14,6 +14,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
 import com.example.data.model.BuiltinBotAction
+import com.example.data.model.KeyboardBackgroundMode
 import com.example.data.model.GradualPasteConfig
 import com.example.data.model.GradualPasteMode
 import com.example.data.model.KeyButtonShape
@@ -62,6 +63,10 @@ class SettingsRepository(private val context: Context) {
         val SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
         val KEY_SHAPE = stringPreferencesKey("key_shape")
         val FONT_STYLE = stringPreferencesKey("font_style")
+        val BACKGROUND_MODE = stringPreferencesKey("keyboard_background_mode")
+        val GRADIENT_END_ARGB = longPreferencesKey("keyboard_gradient_end_argb")
+        val BACKGROUND_IMAGE_URI = stringPreferencesKey("keyboard_background_image_uri")
+        val USER_KEYBOARD_THEMES = stringPreferencesKey("user_keyboard_themes")
 
         // Gradual Paste & Typing
         val GP_ENABLED = booleanPreferencesKey("gp_enabled")
@@ -161,8 +166,15 @@ class SettingsRepository(private val context: Context) {
             keyCornerRadiusDp = prefs[Keys.KEY_CORNER_RADIUS] ?: 9f,
             showKeyBorders = prefs[Keys.SHOW_KEY_BORDERS] ?: true,
             keyShape = KeyButtonShape.fromId(prefs[Keys.KEY_SHAPE]),
-            fontStyle = KeyboardFontStyle.fromId(prefs[Keys.FONT_STYLE])
+            fontStyle = KeyboardFontStyle.fromId(prefs[Keys.FONT_STYLE]),
+            backgroundMode = KeyboardBackgroundMode.fromId(prefs[Keys.BACKGROUND_MODE]),
+            gradientEndArgb = prefs[Keys.GRADIENT_END_ARGB] ?: defaultPreset.keyArgb,
+            backgroundImageUri = prefs[Keys.BACKGROUND_IMAGE_URI]
         )
+    }
+
+    val userKeyboardThemesFlow: Flow<List<UserKeyboardTheme>> = context.bayanDataStore.data.map { prefs ->
+        decodeUserKeyboardThemes(prefs[Keys.USER_KEYBOARD_THEMES].orEmpty())
     }
 
     val gradualPasteConfigFlow: Flow<GradualPasteConfig> = context.bayanDataStore.data.map { prefs ->
@@ -380,6 +392,9 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SPECIAL_KEY_ARGB] = preset.specialKeyArgb
             prefs[Keys.ACCENT_ARGB] = preset.accentArgb
             prefs[Keys.TEXT_ARGB] = preset.textArgb
+            prefs[Keys.BACKGROUND_MODE] = KeyboardBackgroundMode.SOLID.id
+            prefs[Keys.GRADIENT_END_ARGB] = preset.keyArgb
+            prefs.remove(Keys.BACKGROUND_IMAGE_URI)
         }
     }
 
@@ -405,6 +420,134 @@ class SettingsRepository(private val context: Context) {
             showBorders?.let { prefs[Keys.SHOW_KEY_BORDERS] = it }
         }
     }
+
+    suspend fun updateKeyboardBackground(
+        mode: KeyboardBackgroundMode? = null,
+        gradientEndArgb: Long? = null,
+        imageUri: String? = null
+    ) {
+        context.bayanDataStore.edit { prefs ->
+            mode?.let {
+                prefs[Keys.THEME_MODE] = ThemeMode.CUSTOM.id
+                prefs[Keys.BACKGROUND_MODE] = it.id
+            }
+            gradientEndArgb?.let {
+                prefs[Keys.THEME_MODE] = ThemeMode.CUSTOM.id
+                prefs[Keys.GRADIENT_END_ARGB] = it
+            }
+            imageUri?.let {
+                prefs[Keys.THEME_MODE] = ThemeMode.CUSTOM.id
+                prefs[Keys.BACKGROUND_IMAGE_URI] = it
+                prefs[Keys.BACKGROUND_MODE] = KeyboardBackgroundMode.IMAGE.id
+            }
+        }
+    }
+
+    suspend fun saveUserKeyboardTheme(name: String, config: KeyboardThemeConfig) {
+        val cleanName = name.trim().take(40)
+        if (cleanName.isBlank()) return
+        val saved = UserKeyboardTheme(
+            id = java.util.UUID.randomUUID().toString(),
+            name = cleanName,
+            config = config.copy(themeMode = ThemeMode.CUSTOM)
+        )
+        context.bayanDataStore.edit { prefs ->
+            val current = decodeUserKeyboardThemes(prefs[Keys.USER_KEYBOARD_THEMES].orEmpty())
+            prefs[Keys.USER_KEYBOARD_THEMES] = encodeUserKeyboardThemes((listOf(saved) + current).take(50))
+        }
+    }
+
+    suspend fun deleteUserKeyboardTheme(id: String) {
+        context.bayanDataStore.edit { prefs ->
+            val remaining = decodeUserKeyboardThemes(prefs[Keys.USER_KEYBOARD_THEMES].orEmpty())
+                .filterNot { it.id == id }
+            prefs[Keys.USER_KEYBOARD_THEMES] = encodeUserKeyboardThemes(remaining)
+        }
+    }
+
+    suspend fun applyUserKeyboardTheme(theme: UserKeyboardTheme) {
+        val config = theme.config
+        context.bayanDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = ThemeMode.CUSTOM.id
+            prefs[Keys.PRESET_ID] = config.presetId
+            prefs[Keys.BG_ARGB] = config.backgroundArgb
+            prefs[Keys.KEY_ARGB] = config.keyArgb
+            prefs[Keys.SPECIAL_KEY_ARGB] = config.specialKeyArgb
+            prefs[Keys.ACCENT_ARGB] = config.accentArgb
+            prefs[Keys.TEXT_ARGB] = config.textArgb
+            prefs[Keys.KEY_CORNER_RADIUS] = config.keyCornerRadiusDp
+            prefs[Keys.SHOW_KEY_BORDERS] = config.showKeyBorders
+            prefs[Keys.KEY_SHAPE] = config.keyShape.id
+            prefs[Keys.FONT_STYLE] = config.fontStyle.id
+            prefs[Keys.BACKGROUND_MODE] = config.backgroundMode.id
+            prefs[Keys.GRADIENT_END_ARGB] = config.gradientEndArgb
+            if (config.backgroundImageUri == null) {
+                prefs.remove(Keys.BACKGROUND_IMAGE_URI)
+            } else {
+                prefs[Keys.BACKGROUND_IMAGE_URI] = config.backgroundImageUri
+            }
+        }
+    }
+
+    private fun encodeUserKeyboardThemes(themes: List<UserKeyboardTheme>): String = JSONArray().apply {
+        themes.forEach { theme ->
+            val config = theme.config
+            put(JSONObject().apply {
+                put("id", theme.id)
+                put("name", theme.name)
+                put("createdAt", theme.createdAt)
+                put("presetId", config.presetId)
+                put("backgroundArgb", config.backgroundArgb)
+                put("keyArgb", config.keyArgb)
+                put("specialKeyArgb", config.specialKeyArgb)
+                put("accentArgb", config.accentArgb)
+                put("textArgb", config.textArgb)
+                put("keyCornerRadiusDp", config.keyCornerRadiusDp.toDouble())
+                put("showKeyBorders", config.showKeyBorders)
+                put("keyShape", config.keyShape.id)
+                put("fontStyle", config.fontStyle.id)
+                put("backgroundMode", config.backgroundMode.id)
+                put("gradientEndArgb", config.gradientEndArgb)
+                put("backgroundImageUri", config.backgroundImageUri ?: JSONObject.NULL)
+            })
+        }
+    }.toString()
+
+    private fun decodeUserKeyboardThemes(encoded: String): List<UserKeyboardTheme> = runCatching {
+        val array = JSONArray(encoded)
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val createdAt = item.optLong("createdAt", 0L)
+                val config = KeyboardThemeConfig(
+                    themeMode = ThemeMode.CUSTOM,
+                    presetId = item.optString("presetId", KeyboardThemePresets.midnightEmerald.id),
+                    backgroundArgb = item.optLong("backgroundArgb", KeyboardThemePresets.midnightEmerald.backgroundArgb),
+                    keyArgb = item.optLong("keyArgb", KeyboardThemePresets.midnightEmerald.keyArgb),
+                    specialKeyArgb = item.optLong("specialKeyArgb", KeyboardThemePresets.midnightEmerald.specialKeyArgb),
+                    accentArgb = item.optLong("accentArgb", KeyboardThemePresets.midnightEmerald.accentArgb),
+                    textArgb = item.optLong("textArgb", KeyboardThemePresets.midnightEmerald.textArgb),
+                    keyCornerRadiusDp = item.optDouble("keyCornerRadiusDp", 9.0).toFloat().coerceIn(2f, 18f),
+                    showKeyBorders = item.optBoolean("showKeyBorders", true),
+                    keyShape = KeyButtonShape.fromId(item.optString("keyShape")),
+                    fontStyle = KeyboardFontStyle.fromId(item.optString("fontStyle")),
+                    backgroundMode = KeyboardBackgroundMode.fromId(item.optString("backgroundMode")),
+                    gradientEndArgb = item.optLong("gradientEndArgb", KeyboardThemePresets.midnightEmerald.keyArgb),
+                    backgroundImageUri = if (item.isNull("backgroundImageUri")) null else {
+                        item.optString("backgroundImageUri").takeIf(String::isNotBlank)
+                    }
+                )
+                add(
+                    UserKeyboardTheme(
+                        id = item.optString("id").ifBlank { "legacy-$createdAt-$index" },
+                        name = item.optString("name").ifBlank { "My Theme" },
+                        config = config,
+                        createdAt = createdAt
+                    )
+                )
+            }
+        }.sortedByDescending { it.createdAt }
+    }.getOrDefault(emptyList())
 
     suspend fun updateSizeConfig(transform: (KeyboardSizeConfig) -> KeyboardSizeConfig) {
         val current = sizeConfigFlow.first()

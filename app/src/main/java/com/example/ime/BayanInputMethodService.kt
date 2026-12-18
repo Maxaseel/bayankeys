@@ -1678,30 +1678,58 @@ class BayanInputMethodService :
         when (tool) {
             QuickInputTool.SELECT_ALL -> {
                 composingWord.clear()
-                ic?.finishComposingText()
-                if (ic != null && !ic.performContextMenuAction(android.R.id.selectAll)) {
-                    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)?.text
-                    if (extracted != null) ic.setSelection(0, extracted.length)
+                if (ic != null) {
+                    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
+                    val text = extracted?.text
+                    if (extracted != null && text != null && extracted.startOffset == 0 &&
+                        extracted.partialStartOffset < 0 && extracted.partialEndOffset < 0
+                    ) {
+                        ic.beginBatchEdit()
+                        try {
+                            ic.setSelection(0, text.length)
+                        } finally {
+                            ic.endBatchEdit()
+                        }
+                    } else {
+                        // Some editors expose only a partial or no extracted text. Let the editor
+                        // handle select-all in those cases rather than guessing absolute offsets.
+                        val handled = ic.performContextMenuAction(android.R.id.selectAll)
+                        if (!handled && extracted != null && text != null) {
+                            val start = extracted.startOffset.coerceAtLeast(0)
+                            ic.beginBatchEdit()
+                            try {
+                                ic.setSelection(start, start + text.length)
+                            } finally {
+                                ic.endBatchEdit()
+                            }
+                        }
+                    }
                 }
             }
             QuickInputTool.DESELECT_ALL -> {
-                val selectedText = ic?.getSelectedText(0)?.toString()
                 composingWord.clear()
-                ic?.finishComposingText()
-                if (ic != null && !selectedText.isNullOrEmpty()) {
+                if (ic != null) {
+                    val selectedText = ic.getSelectedText(0)?.toString()
                     val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-                    val textLength = extracted?.text?.length
-                    if (extracted != null && textLength != null &&
-                        extracted.selectionStart >= 0 && extracted.selectionEnd >= 0
-                    ) {
-                        val cursor = maxOf(extracted.selectionStart, extracted.selectionEnd)
-                            .coerceIn(0, textLength)
-                        ic.setSelection(cursor, cursor)
-                    } else {
-                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
-                        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
+                    val selectionStart = extracted?.selectionStart ?: -1
+                    val selectionEnd = extracted?.selectionEnd ?: -1
+                    val hasSelection = (selectionStart >= 0 && selectionEnd >= 0 &&
+                        selectionStart != selectionEnd) || !selectedText.isNullOrEmpty()
+                    if (hasSelection) {
+                        ic.beginBatchEdit()
+                        try {
+                            if (selectionStart >= 0 && selectionEnd >= 0) {
+                                val cursor = maxOf(selectionStart, selectionEnd)
+                                ic.setSelection(cursor, cursor)
+                            } else {
+                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
+                            }
+                        } finally {
+                            ic.endBatchEdit()
+                        }
+                        showTransientStatus(if (isAr) "تم إلغاء التحديد" else "Selection cleared", isError = false)
                     }
-                    showTransientStatus(if (isAr) "تم إلغاء التحديد" else "Selection cleared", isError = false)
                 }
             }
             QuickInputTool.SELECT_WORD -> selectCurrentWord()

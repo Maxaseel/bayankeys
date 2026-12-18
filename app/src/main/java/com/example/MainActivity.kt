@@ -283,6 +283,7 @@ private fun BayanAppShell(
     val chatModelPricing by viewModel.chatModelPricing.collectAsStateWithLifecycle()
     val chatModelCapabilities by viewModel.chatModelCapabilities.collectAsStateWithLifecycle()
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
+    val userKeyboardThemes by viewModel.userKeyboardThemes.collectAsStateWithLifecycle()
     val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val effectiveDark = when (appThemeMode) {
@@ -682,6 +683,7 @@ private fun BayanAppShell(
                         ThemeStudioScreen(
                             isAr = isAr,
                             themeConfig = themeConfig,
+                            userKeyboardThemes = userKeyboardThemes,
                             sizeConfig = sizeConfig,
                             toolbarConfig = toolbarConfig,
                             builtinBotOrder = builtinBotOrder,
@@ -693,6 +695,10 @@ private fun BayanAppShell(
                             passwordEntries = passwordEntries,
                             onSetThemeMode = viewModel::setThemeMode,
                             onApplyPreset = viewModel::applyThemePreset,
+                            onUpdateKeyboardBackground = viewModel::updateKeyboardBackground,
+                            onSaveUserKeyboardTheme = viewModel::saveUserKeyboardTheme,
+                            onApplyUserKeyboardTheme = viewModel::applyUserKeyboardTheme,
+                            onDeleteUserKeyboardTheme = viewModel::deleteUserKeyboardTheme,
                             onUpdateCustomColors = viewModel::updateCustomColors,
                             onUpdateSizeConfig = viewModel::updateSizeConfig,
                             onUpdateToolbarConfig = viewModel::updateToolbarVisibility,

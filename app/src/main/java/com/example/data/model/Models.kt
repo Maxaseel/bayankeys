@@ -244,6 +244,24 @@ enum class ThemeMode(val id: String, val labelEn: String, val labelAr: String) {
     }
 }
 
+enum class KeyboardBackgroundMode(val id: String, val labelEn: String, val labelAr: String) {
+    SOLID("solid", "Solid", "صلب"),
+    GRADIENT("gradient", "Gradient", "متدرج"),
+    IMAGE("image", "Image", "صورة");
+
+    companion object {
+        fun fromId(id: String?): KeyboardBackgroundMode =
+            entries.firstOrNull { it.id == id } ?: SOLID
+    }
+}
+
+data class UserKeyboardTheme(
+    val id: String,
+    val name: String,
+    val config: KeyboardThemeConfig,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 data class KeyboardThemePreset(
     val id: String,
     val nameEn: String,
@@ -610,7 +628,10 @@ data class KeyboardThemeConfig(
     val keyCornerRadiusDp: Float = 9f,
     val showKeyBorders: Boolean = true,
     val keyShape: KeyButtonShape = KeyButtonShape.ROUNDED,
-    val fontStyle: KeyboardFontStyle = KeyboardFontStyle.CAIRO
+    val fontStyle: KeyboardFontStyle = KeyboardFontStyle.CAIRO,
+    val backgroundMode: KeyboardBackgroundMode = KeyboardBackgroundMode.SOLID,
+    val gradientEndArgb: Long = KeyboardThemePresets.midnightEmerald.keyArgb,
+    val backgroundImageUri: String? = null
 ) {
     fun resolvePalette(isSystemDark: Boolean): ResolvedKeyboardPalette {
         val useDark = when (themeMode) {
@@ -629,7 +650,13 @@ data class KeyboardThemeConfig(
                 isDark = useDark,
                 cornerRadiusDp = keyCornerRadiusDp,
                 showBorders = showKeyBorders,
-                keyShape = keyShape
+                keyShape = keyShape,
+                backgroundGradientEnd = if (backgroundMode == KeyboardBackgroundMode.GRADIENT) {
+                    Color(gradientEndArgb)
+                } else null,
+                backgroundImageUri = if (backgroundMode == KeyboardBackgroundMode.IMAGE) {
+                    backgroundImageUri
+                } else null
             )
             ThemeMode.SYSTEM -> {
                 val preset = if (isSystemDark) {
@@ -694,7 +721,9 @@ data class ResolvedKeyboardPalette(
     val showBorders: Boolean,
     val keyShape: KeyButtonShape = KeyButtonShape.ROUNDED,
     val toolbarBackground: Color = Color.Transparent,
-    val keyPalette: List<Color> = emptyList()
+    val keyPalette: List<Color> = emptyList(),
+    val backgroundGradientEnd: Color? = null,
+    val backgroundImageUri: String? = null
 )
 
 enum class NumberRowStyle(
