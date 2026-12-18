@@ -18,7 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -128,6 +128,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -240,27 +241,35 @@ fun ChatScreen(
     DisposableEffect(Unit) {
         onDispose { onLeaveChat() }
     }
-    suspend fun animateToLatestMessage() {
-        val lastIndex = listState.layoutInfo.totalItemsCount - 1
-        if (lastIndex < 0) return
+    suspend fun snapToLatestMessage() {
         var layout = listState.layoutInfo
+        if (layout.totalItemsCount == 0) return
+        var lastIndex = layout.totalItemsCount - 1
         var lastItem = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
         if (lastItem == null) {
-            listState.animateScrollToItem(lastIndex)
+            // Never align the last row to the top: that exposes an old portion of the
+            // conversation and makes the viewport appear to jump while a reply streams.
+            var attempts = 0
+            while (listState.canScrollForward && attempts < 10) {
+                val consumed = listState.scrollBy(1_000_000f)
+                if (consumed <= 0f) break
+                attempts++
+            }
             layout = listState.layoutInfo
+            lastIndex = layout.totalItemsCount - 1
             lastItem = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
         }
         val remaining = lastItem?.let {
             (it.offset + it.size - layout.viewportEndOffset).coerceAtLeast(0)
         } ?: 0
-        // During streaming this is normally a small delta; avoid restarting a full-list
-        // animation for every chunk, which causes visible shaking.
-        if (remaining > 0) listState.animateScrollBy(remaining.toFloat())
+        // Streaming updates arrive frequently; apply only the small required delta rather
+        // than starting/cancelling overlapping scroll animations for each text chunk.
+        if (remaining > 0) listState.scrollBy(remaining.toFloat())
     }
     val scrollToLatestMessage: () -> Unit = {
         scope.launch {
             delay(220)
-            animateToLatestMessage()
+            snapToLatestMessage()
         }
     }
     fun enqueueAttachments(uris: List<Uri>) {
@@ -334,21 +343,18 @@ fun ChatScreen(
         snapshotFlow {
             val layout = listState.layoutInfo
             val total = layout.totalItemsCount
-            val lastItem = layout.visibleItemsInfo.lastOrNull { it.index == total - 1 }
-            total == 0 || (lastItem != null && lastItem.offset + lastItem.size <= layout.viewportEndOffset + 96)
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()
+            total == 0 || !listState.canScrollForward || (
+                lastVisible != null && lastVisible.index >= (total - 2).coerceAtLeast(0) &&
+                    lastVisible.offset + lastVisible.size <= layout.viewportEndOffset + 96
+                )
         }.collect { nearBottom -> wasNearBottom = nearBottom }
     }
-    LaunchedEffect(messages.size, messages.lastOrNull()?.id) {
-        if (messages.isNotEmpty() && wasNearBottom) {
-            animateToLatestMessage()
-        }
-    }
-    LaunchedEffect(messages.lastOrNull()?.text, isBusy, wasNearBottom) {
+    LaunchedEffect(messages.size, messages.lastOrNull()?.id, messages.lastOrNull()?.text, isBusy, wasNearBottom) {
         if (messages.isEmpty() || !wasNearBottom) return@LaunchedEffect
-        // Wait for a quiet interval so several provider chunks produce one layout pass.
-        if (isBusy) delay(120)
-        // scrollToItem(lastIndex) aligns the last item to the top and makes the screen jump up.
-        animateToLatestMessage()
+        // Wait for the new message height to be measured, then follow it without animation.
+        withFrameNanos { }
+        snapToLatestMessage()
     }
 
     ModalNavigationDrawer(
