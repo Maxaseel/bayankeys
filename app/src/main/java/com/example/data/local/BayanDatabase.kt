@@ -125,11 +125,28 @@ abstract class BayanDatabase : RoomDatabase() {
 
         private val MIGRATION_9_10 = object : Migration(9, 10) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE custom_bots ADD COLUMN groupId INTEGER DEFAULT NULL")
+                db.execSQL("""CREATE TABLE custom_bots_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    name TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    iconId TEXT NOT NULL,
+                    accentArgb INTEGER NOT NULL,
+                    knowledgeSourcesJson TEXT NOT NULL,
+                    isPinnedToToolbar INTEGER NOT NULL,
+                    groupId INTEGER DEFAULT NULL,
+                    updatedAt INTEGER NOT NULL
+                )""")
+                db.execSQL("""INSERT INTO custom_bots_new (
+                    id, name, prompt, iconId, accentArgb, knowledgeSourcesJson,
+                    isPinnedToToolbar, groupId, updatedAt
+                ) SELECT id, name, prompt, iconId, accentArgb, knowledgeSourcesJson,
+                    isPinnedToToolbar, NULL, updatedAt FROM custom_bots""")
+                db.execSQL("DROP TABLE custom_bots")
+                db.execSQL("ALTER TABLE custom_bots_new RENAME TO custom_bots")
                 db.execSQL("""CREATE TABLE IF NOT EXISTS bot_groups (
                     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
                     name TEXT NOT NULL,
-                    accentArgb INTEGER NOT NULL DEFAULT 4284871669,
+                    accentArgb INTEGER NOT NULL,
                     updatedAt INTEGER NOT NULL
                 )""")
             }
