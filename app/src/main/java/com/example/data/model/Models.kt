@@ -580,6 +580,16 @@ object KeyboardThemePresets {
         KeyboardThemePreset("asset_trending_secret_garden", "Trending · secret-garden", "رائج · secret-garden", false, 0xFFACA5A7, 0xFFEFE5E8, 0xFFCEC5C8, 0xFFEA3C59, 0xFFEA3C59, isNew = true),
         KeyboardThemePreset("asset_trending_sparkle_horse", "Trending · sparkle-horse", "رائج · sparkle-horse", false, 0xFFAEAEAF, 0xFFF2F2F3, 0xFFD0D0D1, 0xFFFFFFFF, 0xFF000000, isNew = true),
         KeyboardThemePreset("asset_trending_under_the_sea", "Trending · under-the-sea", "رائج · under-the-sea", false, 0xFF518EAB, 0xFF70C5EE, 0xFF60A9CD, 0xFFFFFFFF, 0xFF407FF5, isNew = true),
+        KeyboardThemePreset("zip_classic_graphite", "Archive · Classic Graphite", "الأرشيف · غرافيت كلاسيكي", true, 0xFF080808, 0xFF707070, 0xFF303030, 0xFFBDBDBD, 0xFFFFFFFF, isNew = true),
+        KeyboardThemePreset("zip_blush_candy", "Archive · Blush Candy", "الأرشيف · وردي كريمي", false, 0xFFFFF1DF, 0xFFFFF8EB, 0xFFE99AAF, 0xFFD4678B, 0xFF7A4057, isNew = true),
+        KeyboardThemePreset("zip_prism_neon", "Archive · Prism Neon", "الأرشيف · طيف نيون", true, 0xFF071219, 0xFF123D43, 0xFF102A3A, 0xFF13C8C2, 0xFFF3FFFF, isNew = true, keyPaletteArgb = listOf(0xFF16492E, 0xFF0D5960, 0xFF14506A, 0xFF30214D, 0xFF1B3D50)),
+        KeyboardThemePreset("zip_rose_edge", "Archive · Rose Edge", "الأرشيف · حواف وردية", true, 0xFF10030A, 0xFF0B080D, 0xFF24101C, 0xFFFF4D93, 0xFFFFF4FA, isNew = true),
+        KeyboardThemePreset("zip_blue_steel", "Archive · Blue Steel", "الأرشيف · أزرق فولاذي", false, 0xFFC8CBE1, 0xFF2C416E, 0xFF1C315A, 0xFF639BF5, 0xFFFFFFFF, toolbarArgb = 0xFFBEC3DD, isNew = true),
+        KeyboardThemePreset("zip_ocean_grid", "Archive · Ocean Grid", "الأرشيف · شبكة المحيط", true, 0xFF00649D, 0xFF5E646A, 0xFF292D32, 0xFF11A9D8, 0xFFFFFFFF, isNew = true),
+        KeyboardThemePreset("zip_soft_silver", "Archive · Soft Silver", "الأرشيف · فضي ناعم", false, 0xFFC9C9C9, 0xFFE5E5E5, 0xFFADADAD, 0xFF7D878A, 0xFF454545, isNew = true),
+        KeyboardThemePreset("zip_obsidian_outline", "Archive · Obsidian Outline", "الأرشيف · إطار سبج", true, 0xFF030303, 0xFF080808, 0xFF181818, 0xFF858A90, 0xFFF5F5F5, isNew = true),
+        KeyboardThemePreset("zip_urban_charcoal", "Archive · Urban Charcoal", "الأرشيف · فحم حضري", true, 0xFF030303, 0xFF414141, 0xFF1E1E1E, 0xFFA8A8A8, 0xFFFFFFFF, isNew = true),
+        KeyboardThemePreset("zip_cyan_glow", "Archive · Cyan Glow", "الأرشيف · وهج سماوي", true, 0xFF303030, 0xFF414141, 0xFF343434, 0xFFA4F7FA, 0xFFE5FFFF, isNew = true),
     )
 }
 
@@ -839,6 +849,7 @@ enum class ToolbarAction(
     TRANSLATE("translate", "الترجمة", "Translate"),
     EMOJI("emoji", "الرموز التعبيرية", "Emoji"),
     SETTINGS("settings", "الإعدادات", "Settings"),
+    TEXT_DECORATION("text_decoration", "زخرفة الكتابة", "Text decoration"),
     TOOL_SELECT_ALL("quick_select_all", "تحديد الكل", "Select All"),
     TOOL_DESELECT_ALL("quick_deselect_all", "إلغاء تحديد الكل", "Deselect All"),
     TOOL_SELECT_WORD("quick_select_word", "اختيار كلمة", "Select Word"),
@@ -871,7 +882,7 @@ enum class ToolbarAction(
         fun fromId(id: String?): ToolbarAction? = entries.firstOrNull { it.id == id }
 
         fun defaultOrder(): List<ToolbarAction> = listOf(
-            PROOFREAD, TRANSLATE, CLIPBOARD, BOTS, EMOJI, QUICK_TOOLS, PASSWORDS, SETTINGS
+            PROOFREAD, TRANSLATE, CLIPBOARD, BOTS, EMOJI, QUICK_TOOLS, PASSWORDS, TEXT_DECORATION, SETTINGS
         )
     }
 }

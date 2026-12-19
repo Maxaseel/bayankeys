@@ -136,6 +136,7 @@ class SettingsRepository(private val context: Context) {
         val TB_SHOW_TRANSLATE = booleanPreferencesKey("tb_show_translate")
         val TB_SHOW_EMOJI = booleanPreferencesKey("tb_show_emoji")
         val TB_SHOW_SETTINGS = booleanPreferencesKey("tb_show_settings")
+        val DECORATION_STYLE_INDEX = intPreferencesKey("decoration_style_index")
         val CHAT_SESSIONS = stringPreferencesKey("chat_sessions")
 
         fun aiKeyFor(providerId: String) = stringPreferencesKey("ai_key_$providerId")
@@ -302,7 +303,12 @@ class SettingsRepository(private val context: Context) {
         val parsedOrder = if (savedOrder.isEmpty()) {
             ToolbarAction.defaultOrder() + ToolbarAction.entries.filter { it.isQuickInputTool }
         } else {
-            savedOrder + ToolbarAction.entries.filter { it !in savedOrder }
+            val mergedOrder = savedOrder.toMutableList()
+            val missingMainActions = ToolbarAction.defaultOrder().filter { it !in mergedOrder }
+            val settingsPosition = mergedOrder.indexOf(ToolbarAction.SETTINGS)
+                .takeIf { it >= 0 } ?: mergedOrder.size
+            mergedOrder.addAll(settingsPosition, missingMainActions)
+            mergedOrder + ToolbarAction.entries.filter { it !in mergedOrder }
         }
         val rawHidden = prefs[Keys.TB_HIDDEN]
         val hiddenSet = if (rawHidden != null) {
@@ -326,6 +332,16 @@ class SettingsRepository(private val context: Context) {
             order = parsedOrder,
             hiddenActions = hiddenSet
         )
+    }
+
+    val decorationStyleIndexFlow: Flow<Int> = context.bayanDataStore.data.map { prefs ->
+        (prefs[Keys.DECORATION_STYLE_INDEX] ?: 0).coerceIn(0, 42)
+    }
+
+    suspend fun setDecorationStyleIndex(index: Int) {
+        context.bayanDataStore.edit { prefs ->
+            prefs[Keys.DECORATION_STYLE_INDEX] = index.coerceIn(0, 42)
+        }
     }
 
     val builtinBotOrderFlow: Flow<List<BuiltinBotAction>> = context.bayanDataStore.data.map { prefs ->

@@ -257,6 +257,7 @@ enum class KeyboardPanel {
     PASSWORDS,
     EMOJI,
     TRANSLATE_TARGET,
+    TEXT_DECORATION,
     TOOLBAR_CUSTOMIZE,
     PROOFREAD_DIFF
 }
@@ -270,6 +271,7 @@ data class KeyboardUiState(
     val isShifted: Boolean = false,
     val isCapsLocked: Boolean = false,
     val panel: KeyboardPanel = KeyboardPanel.KEYS,
+    val decorationStyleIndex: Int = 0,
     val customizeTabIndex: Int = 0,
     val suggestions: List<SuggestionCandidate> = emptyList(),
     val recentClipSuggestion: String? = null,
@@ -370,12 +372,16 @@ fun BayanKeyboardView(
     onMovePinned: (ClipboardEntity, Int) -> Unit = { _, _ -> },
     onClipboardSearchVisibleChange: (Boolean) -> Unit = {},
     onClipboardSearchQueryChange: (String) -> Unit = {},
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onDecorationStyleSelected: (Int) -> Unit = {}
 ) {
     val palette = themeConfig.resolvePalette(isSystemInDarkTheme())
     val appLanguage = LocalConfiguration.current.locales[0]?.language.orEmpty()
     val isArabicUi = appLanguage.equals("ar", ignoreCase = true)
     val context = LocalContext.current
+    val decorationStyles = remember(context) {
+        context.resources.getStringArray(com.example.R.array.arabic_decoration_list).toList()
+    }
     KeyboardLayouts.initializeFromAssets(context)
     val haptic = LocalHapticFeedback.current
     @Suppress("DEPRECATION")
@@ -814,6 +820,21 @@ fun BayanKeyboardView(
                         onSelect = {
                             performHaptic()
                             onSelectTranslateTarget(it)
+                        },
+                        onClose = { onPanelChange(KeyboardPanel.KEYS) }
+                    )
+                }
+
+                KeyboardPanel.TEXT_DECORATION -> {
+                    ArabicDecorationPanel(
+                        styles = decorationStyles,
+                        selectedIndex = state.decorationStyleIndex,
+                        palette = palette,
+                        height = panelHeight,
+                        isArabicUi = isArabicUi,
+                        onSelect = { styleIndex ->
+                            performHaptic()
+                            onDecorationStyleSelected(styleIndex)
                         },
                         onClose = { onPanelChange(KeyboardPanel.KEYS) }
                     )
@@ -1336,6 +1357,25 @@ private fun KeyboardToolbar(
                                 onPanelChange(
                                     if (state.panel == KeyboardPanel.EMOJI) KeyboardPanel.KEYS
                                     else KeyboardPanel.EMOJI
+                                )
+                            }
+                        )
+                    }
+
+                    ToolbarAction.TEXT_DECORATION -> {
+                        ToolbarIconButton(
+                            iconRes = com.example.R.drawable.ic_toolbar_decoration,
+                            contentDescription = if (isArabicUi) "زخرفة الكتابة" else "Text decoration",
+                            active = state.panel == KeyboardPanel.TEXT_DECORATION || state.decorationStyleIndex > 0,
+                            palette = palette,
+                            isPreviewMode = isPreviewMode,
+                            iconScale = sizeConfig.toolbarIconScale,
+                            style = sizeConfig.toolbarButtonStyle,
+                            fixedBlueCircle = true,
+                            onClick = {
+                                onPanelChange(
+                                    if (state.panel == KeyboardPanel.TEXT_DECORATION) KeyboardPanel.KEYS
+                                    else KeyboardPanel.TEXT_DECORATION
                                 )
                             }
                         )

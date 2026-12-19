@@ -18,7 +18,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -126,6 +125,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -135,6 +135,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -171,6 +174,7 @@ import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
 import com.example.ui.ChatAttachmentTextExtractor
 import kotlinx.coroutines.Dispatchers
@@ -237,40 +241,65 @@ fun ChatScreen(
     var drawerSearch by remember { mutableStateOf("") }
     var showDrawerOptions by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    var wasNearBottom by remember { mutableStateOf(true) }
+    var shouldFollowLatest by remember(activeChatSessionId) { mutableStateOf(true) }
+    var userScrollRevision by remember(activeChatSessionId) { mutableStateOf(0) }
+    val expectedLastItemIndex = (if (messages.isEmpty()) 1 else 0) + messages.size +
+        (if (isBusy) 1 else 0) + (if (errorMessage.isNullOrBlank()) 0 else 1) - 1
+    val expectedLastItemIndexState by rememberUpdatedState(expectedLastItemIndex)
+    val latestScrollKey by rememberUpdatedState(
+        listOf(
+            activeChatSessionId,
+            messages.size,
+            messages.lastOrNull()?.id,
+            messages.lastOrNull()?.text,
+            isBusy,
+            errorMessage,
+            expectedLastItemIndex
+        )
+    )
     DisposableEffect(Unit) {
         onDispose { onLeaveChat() }
     }
-    suspend fun snapToLatestMessage() {
-        var layout = listState.layoutInfo
-        if (layout.totalItemsCount == 0) return
-        var lastIndex = layout.totalItemsCount - 1
-        var lastItem = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
-        if (lastItem == null) {
-            // Never align the last row to the top: that exposes an old portion of the
-            // conversation and makes the viewport appear to jump while a reply streams.
-            var attempts = 0
-            while (listState.canScrollForward && attempts < 10) {
-                val consumed = listState.scrollBy(1_000_000f)
-                if (consumed <= 0f) break
-                attempts++
+    fun isNearLatestMessage(): Boolean {
+        val layout = listState.layoutInfo
+        val total = layout.totalItemsCount
+        val lastVisible = layout.visibleItemsInfo.lastOrNull()
+        return total == 0 || !listState.canScrollForward || (
+            lastVisible != null && lastVisible.index >= (total - 2).coerceAtLeast(0) &&
+                lastVisible.offset + lastVisible.size <= layout.viewportEndOffset + 96
+            )
+    }
+    val userScrollConnection = remember(listState, activeChatSessionId) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset,
+                available: androidx.compose.ui.geometry.Offset,
+                source: NestedScrollSource
+            ): androidx.compose.ui.geometry.Offset {
+                if (source == NestedScrollSource.UserInput) userScrollRevision++
+                return androidx.compose.ui.geometry.Offset.Zero
             }
-            layout = listState.layoutInfo
-            lastIndex = layout.totalItemsCount - 1
-            lastItem = layout.visibleItemsInfo.lastOrNull { it.index == lastIndex }
         }
-        val remaining = lastItem?.let {
-            (it.offset + it.size - layout.viewportEndOffset).coerceAtLeast(0)
-        } ?: 0
-        // Streaming updates arrive frequently; apply only the small required delta rather
-        // than starting/cancelling overlapping scroll animations for each text chunk.
-        if (remaining > 0) listState.scrollBy(remaining.toFloat())
+    }
+    LaunchedEffect(userScrollRevision) {
+        if (userScrollRevision == 0) return@LaunchedEffect
+        withFrameNanos { }
+        shouldFollowLatest = isNearLatestMessage()
+    }
+    suspend fun snapToLatestMessage() {
+        val lastIndex = expectedLastItemIndexState
+        if (lastIndex >= 0) listState.scrollToItem(lastIndex, Int.MAX_VALUE)
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { latestScrollKey to shouldFollowLatest }
+            .collectLatest { (_, followLatest) ->
+                if (!followLatest) return@collectLatest
+                withFrameNanos { }
+                snapToLatestMessage()
+            }
     }
     val scrollToLatestMessage: () -> Unit = {
-        scope.launch {
-            delay(220)
-            snapToLatestMessage()
-        }
+        shouldFollowLatest = true
     }
     fun enqueueAttachments(uris: List<Uri>) {
         uris.forEach { uri ->
@@ -337,24 +366,6 @@ fun ChatScreen(
             delay(80)
             action()
         }
-    }
-
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            val layout = listState.layoutInfo
-            val total = layout.totalItemsCount
-            val lastVisible = layout.visibleItemsInfo.lastOrNull()
-            total == 0 || !listState.canScrollForward || (
-                lastVisible != null && lastVisible.index >= (total - 2).coerceAtLeast(0) &&
-                    lastVisible.offset + lastVisible.size <= layout.viewportEndOffset + 96
-                )
-        }.collect { nearBottom -> wasNearBottom = nearBottom }
-    }
-    LaunchedEffect(messages.size, messages.lastOrNull()?.id, messages.lastOrNull()?.text, isBusy, wasNearBottom) {
-        if (messages.isEmpty() || !wasNearBottom) return@LaunchedEffect
-        // Wait for the new message height to be measured, then follow it without animation.
-        withFrameNanos { }
-        snapToLatestMessage()
     }
 
     ModalNavigationDrawer(
@@ -537,7 +548,10 @@ fun ChatScreen(
                     text = { Text(error) }
                 )
             }
-            Box(modifier = androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                modifier = androidx.compose.ui.Modifier.weight(1f).fillMaxWidth()
+                    .nestedScroll(userScrollConnection)
+            ) {
                 LazyColumn(
                     state = listState,
                     modifier = androidx.compose.ui.Modifier.fillMaxSize(),
@@ -589,7 +603,7 @@ fun ChatScreen(
                         }
                     }
                 }
-                if (!wasNearBottom && listState.layoutInfo.totalItemsCount > 0) {
+                if (!shouldFollowLatest && listState.layoutInfo.totalItemsCount > 0) {
                     Surface(
                         onClick = { scrollToLatestMessage() },
                         shape = CircleShape,
@@ -1099,10 +1113,12 @@ private fun AssistantResponseContent(
     markdown: String,
     isAr: Boolean,
     onCopy: (String) -> Unit,
-    attachments: List<ChatAttachment>
+    attachments: List<ChatAttachment>,
+    isStreaming: Boolean
 ) {
     var parsedContent by remember { mutableStateOf<ParsedAssistantMedia?>(null) }
-    LaunchedEffect(markdown) {
+    LaunchedEffect(markdown, isStreaming) {
+        if (isStreaming) return@LaunchedEffect
         val parsed = withContext(Dispatchers.Default) {
             val parts = splitChatResponseMedia(normalizeApiMessageContent(markdown))
             ParsedAssistantMedia(
@@ -1116,7 +1132,13 @@ private fun AssistantResponseContent(
     val currentContent = parsedContent?.takeIf { it.source == markdown }
     val renderedImages = currentContent?.renderedImages.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (currentContent != null) {
+        if (isStreaming || currentContent == null) {
+            if (markdown.isNotBlank()) {
+                SelectionContainer {
+                    Text(markdown, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        } else {
             currentContent.parts.forEach { part ->
                 when {
                     part.imageSource != null -> GeneratedChatImageCard(
@@ -1263,7 +1285,7 @@ private fun ChatMessageBubble(
                     }
                 }
             }
-            AssistantResponseContent(body, isAr, copyText, message.attachments)
+            AssistantResponseContent(body, isAr, copyText, message.attachments, isLastAssistant && !canContinue)
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { copyText(body.trim()) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) {
                     Icon(

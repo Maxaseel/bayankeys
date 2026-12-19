@@ -898,8 +898,8 @@ fun ThemeStudioScreen(
                                 Text(
                                     text = pick(
                                         isAr,
-                                        "عند إيقاف إظهار الأدوات تختفي الأدوات المحددة فقط؛ تبقى الأزرار الرئيسية الثمانية ظاهرة دائماً. عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه.",
-                                        "Hiding selected tools never hides the eight main buttons. When the second row is enabled, selected tools move there."
+                                        "عند إيقاف إظهار الأدوات تختفي الأدوات المحددة فقط؛ تبقى الأزرار الرئيسية التسعة ظاهرة دائماً. عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه.",
+                                        "Hiding selected tools never hides the nine main buttons. When the second row is enabled, selected tools move there."
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

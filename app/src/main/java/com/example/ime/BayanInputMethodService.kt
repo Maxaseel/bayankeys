@@ -101,6 +101,9 @@ class BayanInputMethodService :
     private var sizeConfig = KeyboardSizeConfig()
     private var aiConfig = AiProviderConfig()
     private var gradualPasteConfig = GradualPasteConfig()
+    private val decorationStyles: List<String> by lazy {
+        resources.getStringArray(com.example.R.array.arabic_decoration_list).toList()
+    }
 
     private val composingWord = StringBuilder()
     private var finishingCompositionFromSelection = false
@@ -157,6 +160,14 @@ class BayanInputMethodService :
         serviceScope.launch {
             settings.gradualPasteConfigFlow.collectLatest { gradualPasteConfig = it }
         }
+        serviceScope.launch {
+            settings.decorationStyleIndexFlow.collectLatest { styleIndex ->
+                keyboardState.value = keyboardState.value.copy(
+                    decorationStyleIndex = styleIndex,
+                    suggestions = if (styleIndex == 0) keyboardState.value.suggestions else emptyList()
+                )
+            }
+        }
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -203,6 +214,15 @@ class BayanInputMethodService :
                     customBots = customBots,
                     isPreviewMode = false,
                     onKeyText = ::handleTextInput,
+                    onDecorationStyleSelected = { styleIndex ->
+                        val selectedStyle = styleIndex.coerceIn(0, decorationStyles.lastIndex)
+                        keyboardState.value = keyboardState.value.copy(
+                            decorationStyleIndex = selectedStyle,
+                            suggestions = emptyList()
+                        )
+                        serviceScope.launch { settings.setDecorationStyleIndex(selectedStyle) }
+                        if (selectedStyle == 0) refreshSuggestions()
+                    },
                     onBackspace = ::handleBackspace,
                     onShiftToggle = ::handleShiftToggle,
                     onSymbolsToggle = ::handleSymbolsToggle,
@@ -301,7 +321,8 @@ class BayanInputMethodService :
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         stopGradualPaste()
-        if (lastEditorPackage != info?.packageName) {
+        val sameEditorPackage = lastEditorPackage == info?.packageName
+        if (!sameEditorPackage) {
             editUndoSnapshot = null
             editRedoSnapshot = null
             lastEditorPackage = info?.packageName
@@ -314,9 +335,11 @@ class BayanInputMethodService :
         val inputClass = info?.inputType?.and(InputType.TYPE_MASK_CLASS)
         val isNumericOnlyField = inputClass == InputType.TYPE_CLASS_NUMBER ||
             inputClass == InputType.TYPE_CLASS_PHONE
-        val keepPasswordsPanel = restarting && keyboardState.value.panel == KeyboardPanel.PASSWORDS
+        val panelBeforeRestart = keyboardState.value.panel
+        val keepPanelOnRestart = (restarting && panelBeforeRestart == KeyboardPanel.PASSWORDS) ||
+            (panelBeforeRestart == KeyboardPanel.QUICK_TOOLS && sameEditorPackage)
         keyboardState.value = keyboardState.value.copy(
-            panel = if (keepPasswordsPanel) KeyboardPanel.PASSWORDS else KeyboardPanel.KEYS,
+            panel = if (keepPanelOnRestart) panelBeforeRestart else KeyboardPanel.KEYS,
             customizeTabIndex = 0,
             layer = if (isNumericOnlyField) KeyboardLayer.NUMPAD else KeyboardLayer.LETTERS,
             isSearchField = isSearchField,
@@ -435,6 +458,12 @@ class BayanInputMethodService :
         }
     }
 
+    private fun composingTextForEditor(): String = ArabicTextDecorator.transform(
+        text = composingWord.toString(),
+        styleIndex = keyboardState.value.decorationStyleIndex,
+        styleExamples = decorationStyles
+    )
+
     private fun handleTextInput(text: String) {
         if (keyboardState.value.panel == KeyboardPanel.CLIPBOARD && keyboardState.value.isClipboardSearchVisible) {
             keyboardState.value = keyboardState.value.copy(
@@ -449,7 +478,9 @@ class BayanInputMethodService :
 
         val isBoundary = text.length == 1 && (text[0].isWhitespace() || text[0] in ".,!?;:،؛؟")
         if (isBoundary) {
-            if (text[0] == ' ' && sizeConfig.autoCorrectEnabled && composingWord.isNotEmpty()) {
+            if (text[0] == ' ' && keyboardState.value.decorationStyleIndex == 0 &&
+                sizeConfig.autoCorrectEnabled && composingWord.isNotEmpty()
+            ) {
                 val autoCandidate = keyboardState.value.suggestions.firstOrNull {
                     it.isSpellCorrection && !it.text.equals(composingWord.toString(), ignoreCase = true)
                 }
@@ -473,7 +504,7 @@ class BayanInputMethodService :
                 setActiveLanguage(KeyboardLanguage.ARABIC)
             }
             composingWord.append(text)
-            ic.setComposingText(composingWord.toString(), 1)
+            ic.setComposingText(composingTextForEditor(), 1)
             if (keyboardState.value.isShifted && !keyboardState.value.isCapsLocked &&
                 keyboardState.value.activeLanguage != KeyboardLanguage.ARABIC
             ) {
@@ -499,7 +530,7 @@ class BayanInputMethodService :
             if (composingWord.isEmpty()) {
                 ic.commitText("", 1)
             } else {
-                ic.setComposingText(composingWord.toString(), 1)
+                ic.setComposingText(composingTextForEditor(), 1)
             }
         } else {
             val selected = ic.getSelectedText(0)
@@ -601,6 +632,7 @@ class BayanInputMethodService :
     }
 
     private fun applySuggestion(candidate: SuggestionCandidate) {
+        if (keyboardState.value.decorationStyleIndex > 0) return
         val ic = currentInputConnection ?: return
         val cursorContext = cursorWordContext()
         val replacesActiveComposition = candidate.replacesComposing && composingWord.isNotEmpty() && cursorContext?.suffix.isNullOrEmpty()
@@ -708,6 +740,10 @@ class BayanInputMethodService :
 
     private fun refreshSuggestions() {
         suggestionJob?.cancel()
+        if (keyboardState.value.decorationStyleIndex > 0) {
+            keyboardState.value = keyboardState.value.copy(suggestions = emptyList())
+            return
+        }
         suggestionJob = serviceScope.launch {
             val cursorContext = cursorWordContext()
             val currentWord = cursorContext?.query ?: composingWord.toString()
@@ -1711,24 +1747,33 @@ class BayanInputMethodService :
                 if (ic != null) {
                     val selectedText = ic.getSelectedText(0)?.toString()
                     val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-                    val selectionStart = extracted?.selectionStart ?: -1
-                    val selectionEnd = extracted?.selectionEnd ?: -1
+                    val extractedStart = extracted?.startOffset ?: -1
+                    val extractedLength = extracted?.text?.length ?: -1
+                    val selectionStartInExtracted = extracted?.selectionStart ?: -1
+                    val selectionEndInExtracted = extracted?.selectionEnd ?: -1
+                    val selectionStart = if (extractedStart >= 0 && selectionStartInExtracted >= 0) {
+                        extractedStart + selectionStartInExtracted
+                    } else {
+                        -1
+                    }
+                    val selectionEnd = if (extractedStart >= 0 && selectionEndInExtracted >= 0) {
+                        extractedStart + selectionEndInExtracted
+                    } else {
+                        -1
+                    }
+                    val selectionIsInSnapshot = selectionStart >= 0 && selectionEnd >= 0 &&
+                        selectionStart != selectionEnd &&
+                        (extractedLength < 0 || maxOf(selectionStart, selectionEnd) <= extractedStart + extractedLength)
                     val hasSelection = (selectionStart >= 0 && selectionEnd >= 0 &&
                         selectionStart != selectionEnd) || !selectedText.isNullOrEmpty()
-                    if (hasSelection) {
+                    if (hasSelection && selectionIsInSnapshot) {
                         ic.beginBatchEdit()
                         try {
-                            if (selectionStart >= 0 && selectionEnd >= 0) {
-                                val cursor = maxOf(selectionStart, selectionEnd)
-                                ic.setSelection(cursor, cursor)
-                            } else {
-                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
-                                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT))
-                            }
+                            val cursor = maxOf(selectionStart, selectionEnd)
+                            ic.setSelection(cursor, cursor)
                         } finally {
                             ic.endBatchEdit()
                         }
-                        showTransientStatus(if (isAr) "تم إلغاء التحديد" else "Selection cleared", isError = false)
                     }
                 }
             }
