@@ -1,22 +1,150 @@
 <div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+
+<img src="https://raw.githubusercontent.com/Maxaseel/bayankeys/main/app/src/main/res/drawable/img_keyboard_hero_1795539755533.jpg" alt="Bayan Keys" width="820">
+
+# بَيان كِيز · Bayan Keys
+
+**لوحة مفاتيح ذكية ثنائية اللغة، تكتب وتُصحّح وتترجم وتُدير يومك الرقمي — من لوحة المفاتيح نفسها.**
+
+![Kotlin](https://img.shields.io/badge/Kotlin-2.x-7F52FF?logo=kotlin&logoColor=white)
+![Android](https://img.shields.io/badge/Android-24%2B-3DDC84?logo=android&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
+![Version](https://img.shields.io/badge/version-1.0.10-orange)
+![Build](https://github.com/Maxaseel/bayankeys/actions/workflows/android-apk.yml/badge.svg)
+
+[المميزات](#-المميزات) · [التشغيل](#-التشغيل-محلياً) · [البناء](##-بناء-apk) · [سجل التحديثات](https://github.com/Maxaseel/bayankeys/blob/main/CHANGELOG.md)
+
 </div>
 
-# Run and deploy your AI Studio app
+---
 
-This contains everything you need to run your app locally.
+## نظرة عامة
 
-View your app in AI Studio: https://ai.studio/apps/97681ad0-35f6-4f3d-8cf4-bdaf1323274b
+**Bayan Keys** تطبيق أندرويد مكتوب بالكامل بـ **Kotlin** و**Jetpack Compose**، يحوّل لوحة المفاتيح من أداة إدخال إلى مساعد ذكي متكامل: كتابة عربية/إنجليزية مريحة، تدقيق لغوي فوري، ترجمة، محادثة مع نماذج ذكاء اصطناعي متعددة، إدارة الحافظة وكلمات المرور، وتفريغ الصوت إلى نص — كل ذلك بواجهة عربية مصمّمة بعناية.
 
-## Run Locally
+> 📱 جرّب التطبيق مباشرة في [Google AI Studio](https://ai.studio/apps/97681ad0-35f6-4f3d-8cf4-bdaf1323274b).
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+---
 
+## ✨ المميزات
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+### ⌨️ لوحة مفاتيح ثنائية اللغة
+- تخطيطات **عربية وإنجليزية**، مع مفاتيح منبثقة ورموز تدعم مجموعة واسعة من اللغات.
+- شريط أدوات قابل للتخصيص بالكامل: أضف الأدوات إلى الشريط الرئيسي أو شريط ثانٍ، وتحكّم بحجم الأيقونات.
+- تبويبات إعدادات واضحة وعصرية للشريط والحجم واللغات والمظهر.
+
+### 🪄 تدقيق لغوي فوري
+- تصحيح الأخطاء الإملائية والنحوية أثناء الكتابة مع اقتراحات ذكية وفلتر تدقيق تلقائي.
+- الكلمات التي يتعلمها التطبيق تبقى **مخفية عن الواجهة** وتُستخدم داخلياً لتحسين الاقتراحات.
+
+### 🤖 مساعد ذكي متعدد المزودات
+- محادثة مع أكثر من مزوّد للذكاء الاصطناعي، مع اختيار النموذج وإدارة المفاتيح من شاشة إعدادات مخصّصة.
+- إرفاقات وصور ونسخ للردود وتدفق محادثة متواصل.
+- **مساعدات مخصّصة (Bots)** لإدارة سيناريوهات متعددة داخل التطبيق.
+
+### 🌍 ترجمة فورية
+- ترجمة عبر واجهات API متعددة، وإعدادات مستقلة للمزوّدات واللغات داخل شاشة الذكاء الاصطناعي.
+
+### 📋 حافظة ذكية وتثبيت النصوص
+- ثبّت نصوصك المهمة في أعلى الحافظة، وأعد ترتيبها بالسحب لأعلى/لأسفل مع حفظ الترتيب بعد إعادة التشغيل.
+- قاموس كلمات مدمج ولصق ذكي.
+
+### 🎨 استوديو الثيمات
+- ألوان وخيارات مظهر قابلة للتخصيص، ووضع داكن، وعاينة حيّة للوحة أثناء تغيير الإعدادات.
+- خطوط عربية مدمجة (Cairo و IBM Plex Sans Arabic) لتجربة قراءة مريحة.
+
+### 🔐 مدير كلمات المرور
+- إنشاء الحسابات وحفظ بيانات الدخول والبحث فيها بواجهة عربية متكاملة.
+
+### 🎙️ تفريغ الصوت إلى نص
+- شاشة تفريغ وسجلّ للملفات، مع إعدادات مزوّد الصوت ضمن الإضافات.
+
+### 💾 نسخ احتياطي واستعادة
+- تصدير نسخة **JSON** تشمل قاموس الكلمات المتعلّمة وإعدادات المستخدم، واستعادتها من ملف يختاره المستخدم.
+- حفظ إعدادات اللوحة والشريط واللغات والمظهر واللصق الذكي.
+
+---
+
+## 🚀 التشغيل محلياً
+
+**المتطلبات:** [Android Studio](https://developer.android.com/studio) مع Android SDK 36، وJava 17، وGradle 9.3.1.
+
+1. افتح Android Studio واختر **Open** ثم مجلد المشروع.
+2. اسمح له بإصلاح أي عدم توافق أثناء الاستيراد.
+3. أنشئ ملف `.env` في جذر المشروع واضبط `GEMINI_API_KEY` بمفتاحك الخاص (راجع `.env.example`).
+4. احذف هذا السطر من `app/build.gradle.kts` عند التشغيل المحلي:
+   ```kotlin
+   signingConfig = signingConfigs.getByName("debugConfig")
+   ```
+5. شغّل التطبيق على محاكٍ أو جهاز حقيقي (الحد الأدنى Android 7.0 / API 24).
+6. إذا كان التطبيق منشوراً مسبقاً في AI Studio، اطلب [إعادة ضبط مفتاح الرفع](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) من Google Play Console.
+
+> 🔑 المفاتيح لا تُضمّن في APK إلا إذا كانت مُفعّلة في `.env`؛ لا تضع مفاتيحك الحقيقية في `.env.example`.
+
+---
+
+## 📦 بناء APK
+
+يوجد [Workflow جاهز](.github/workflows/android-apk.yml) يعمل عند الدفع إلى `main` أو عبر `workflow_dispatch`:
+
+- تشغيل اختبارات الوحدة وRobolectric (لا تمنع بناء APK).
+- توليد مفتاح debug مؤقت.
+- بناء **debug APK** و**unsigned release APK**.
+- رفعهما كأدوات (artifacts) تبقى 14 يوماً.
+
+أو محلياً:
+
+```bash
+gradle --no-daemon :app:testDebugUnitTest
+gradle --no-daemon :app:assembleDebug
+gradle --no-daemon :app:assembleRelease -PunsignedRelease=true
+```
+
+---
+
+## 🧪 الاختبارات
+
+تغطي الاختبارات محاكاة النص والاقتراحات، تخطيطات اللوحة، تحليل الروابط والوسائط، قوالب النماذج، وتحليل التفريغ، من ضمنها اختبارات Robolectric.
+
+```bash
+gradle --no-daemon :app:testDebugUnitTest
+```
+
+---
+
+## 📁 هيكل المشروع
+
+```text
+app/src/main/java/com/example/
+├── ime/            # لوحة المفاتيح، التخطيطات، والمعالجة الذكية للنص
+├── ui/screens/     # الرئيسية، المحادثة، الإعدادات، الثيمات، الحافظة،
+│                   # كلمات المرور، المساعدات، التفريغ، النسخ الاحتياطي
+├── data/           # مزوّدات الذكاء الاصطناعي والترجمة والتخزين المحلي
+└── util/           # أدوات مساعدة
+app/src/main/assets/ # قوالب الذكاء الاصطناعي، بيانات CLDR، ورموز الإيموجي
+```
+
+---
+
+## 📄 حقوق وتراخيص
+
+- بيانات تسميات الإيموجي من **Unicode CLDR** — راجع [`CLDR-UNICODE-LICENSE.txt`](app/src/main/assets/CLDR-UNICODE-LICENSE.txt).
+- المكتبات والإسناد مذكورة في [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+---
+
+## 🔗 روابط مفيدة
+
+| الرابط | الوصف |
+|---|---|
+| [AI Studio App](https://ai.studio/apps/97681ad0-35f6-4f3d-8cf4-bdaf1323274b) | تجربة التطبيق مباشرة |
+| [CHANGELOG](CHANGELOG.md) | سجل الإصدارات والتحسينات |
+| [UI_REDESIGN_AUDIT](UI_REDESIGN_AUDIT.md) | تدقيق واجهات إعادة التصميم |
+| [GitHub](https://github.com/Maxaseel/bayankeys) | المستودع الرسمي |
+| [Issues](https://github.com/Maxaseel/bayankeys/issues) | الإبلاغ عن المشكلات |
+
+<div align="center">
+
+**صُنع بحب للعربية 🤍 — لوحة مفاتيح تفهمك، لا تكتب فقط.**
+
+</div>
