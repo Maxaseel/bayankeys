@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -5462,9 +5463,9 @@ private fun KeyboardTextEditPanel(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextEditArrowButton(Icons.Rounded.KeyboardArrowLeft, palette) { onToolClick(QuickInputTool.CURSOR_LEFT) }
+                    TextEditArrowButton(Icons.AutoMirrored.Rounded.ArrowBack, palette) { onToolClick(QuickInputTool.CURSOR_LEFT) }
                     TextEditArrowButton(Icons.Rounded.KeyboardArrowDown, palette) { onToolClick(QuickInputTool.CURSOR_DOWN) }
-                    TextEditArrowButton(Icons.Rounded.KeyboardArrowRight, palette) { onToolClick(QuickInputTool.CURSOR_RIGHT) }
+                    TextEditArrowButton(Icons.AutoMirrored.Rounded.ArrowForward, palette) { onToolClick(QuickInputTool.CURSOR_RIGHT) }
                 }
             }
 
