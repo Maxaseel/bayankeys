@@ -2,6 +2,7 @@ package com.example.data.local
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -43,7 +44,8 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.bayanDataStore: DataStore<Preferences> by preferencesDataStore(name = "bayan_settings")
+@VisibleForTesting
+internal val Context.bayanDataStore: DataStore<Preferences> by preferencesDataStore(name = "bayan_settings")
 
 class SettingsRepository(private val context: Context) {
 
@@ -881,18 +883,68 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun importSettingsJson(settingsJson: JSONArray) {
+        val customAiKey = Keys.aiKeyFor(AiProviderType.CUSTOM.id)
+        val legacyChatKey = Keys.chatAiKeyFor(AiProviderType.CUSTOM.id)
+        val credentialKeys = setOf(customAiKey, Keys.CHAT_CUSTOM_API_KEY, legacyChatKey, Keys.TRANSLATION_API_KEY)
+        val bindingNames = (credentialKeys + setOf(
+            Keys.AI_CUSTOM_BASE_URL, Keys.CHAT_CUSTOM_BASE_URL, Keys.TRANSLATION_ENDPOINT, Keys.TRANSLATION_PROVIDER
+        )).map { it.name }.toSet()
+
+        // Match the readers' fallbacks and request defaults. Compare the full endpoint:
+        // different paths on a shared host can belong to different services.
+        fun customEndpoint(prefs: Preferences, chat: Boolean): String {
+            val base = (if (chat) prefs[Keys.CHAT_CUSTOM_BASE_URL] else null)
+                ?: prefs[Keys.AI_CUSTOM_BASE_URL]
+            return base.orEmpty().trim().ifBlank { AiProviderType.CUSTOM.defaultBaseUrl }
+        }
+
+        fun translationDestination(prefs: Preferences): Pair<TranslationProviderType, String> {
+            val provider = TranslationProviderType.fromId(prefs[Keys.TRANSLATION_PROVIDER])
+            val endpoint = prefs[Keys.TRANSLATION_ENDPOINT].orEmpty().trim().ifBlank { provider.defaultEndpoint }
+            return provider to endpoint
+        }
+
         context.bayanDataStore.edit { prefs ->
+            val previousAiEndpoint = customEndpoint(prefs, chat = false)
+            val previousChatEndpoint = customEndpoint(prefs, chat = true)
+            val previousTranslationDestination = translationDestination(prefs)
+            val importedCredentials = mutableSetOf<Preferences.Key<String>>()
             for (index in 0 until settingsJson.length()) {
                 val item = settingsJson.optJSONObject(index) ?: continue
                 val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
                 val type = item.optString("type")
+                if (name in bindingNames && type != "string") continue
                 when (type) {
                     "boolean" -> prefs[booleanPreferencesKey(name)] = item.optBoolean("value")
                     "int" -> prefs[intPreferencesKey(name)] = item.optInt("value")
                     "long" -> prefs[longPreferencesKey(name)] = item.optLong("value")
                     "float" -> prefs[floatPreferencesKey(name)] = item.optDouble("value").toFloat()
-                    "string" -> prefs[stringPreferencesKey(name)] = item.optString("value")
+                    "string" -> {
+                        val key = stringPreferencesKey(name)
+                        prefs[key] = item.optString("value")
+                        if (key in credentialKeys) importedCredentials += key
+                    }
                 }
+            }
+
+            if (previousAiEndpoint != customEndpoint(prefs, chat = false) && customAiKey !in importedCredentials) {
+                prefs.remove(customAiKey)
+            }
+            if (previousChatEndpoint != customEndpoint(prefs, chat = true)) {
+                if (legacyChatKey !in importedCredentials) prefs.remove(legacyChatKey)
+                if (Keys.CHAT_CUSTOM_API_KEY !in importedCredentials) {
+                    if (legacyChatKey in importedCredentials) {
+                        prefs.remove(Keys.CHAT_CUSTOM_API_KEY)
+                    } else {
+                        // An absent chat key would fall back to the keyboard's custom key.
+                        prefs[Keys.CHAT_CUSTOM_API_KEY] = ""
+                    }
+                }
+            }
+            if (previousTranslationDestination != translationDestination(prefs) &&
+                Keys.TRANSLATION_API_KEY !in importedCredentials
+            ) {
+                prefs.remove(Keys.TRANSLATION_API_KEY)
             }
         }
     }
