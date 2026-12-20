@@ -908,7 +908,7 @@ fun ThemeStudioScreen(
                                     toolbarConfig.order.forEach { action ->
                                         val idx = toolbarConfig.order.indexOf(action)
                                         val visible = toolbarConfig.isVisible(action)
-                                        val fixedMainAction = action in ToolbarAction.defaultOrder()
+                                        val fixedMainAction = ToolbarAction.isPermanent(action)
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
                                             color = if (visible) {

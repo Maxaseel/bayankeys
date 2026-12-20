@@ -1,6 +1,7 @@
 package com.example.ime
 
 import java.text.Normalizer
+import org.json.JSONArray
 
 /** Applies the chosen archived Arabic decoration style to composing text. */
 object ArabicTextDecorator {
@@ -12,12 +13,16 @@ object ArabicTextDecorator {
         "ص", "ض", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط", "ئ", "و", "ظ", "ذ", "د", "ز", "ر", "ؤ", "ة"
     )
 
-    // Style 41 (dotless / بدون نقط): complete mapping for all Arabic letters.
-    private val STYLE_41_FULL_MAP: Map<String, String> by lazy {
-        val replacements = listOf(
-            "ص", "ص", "ٮ", "ڡ", "ڤ", "ع", "ع", "ه", "ح", "ح", "ح", "س", "س", "ى", "ٮ", "ل", "ا", "ٺ", "ں", "م", "ك", "ط", "ى", "و", "ط", "د", "د", "ڒ", "ر", "و", "ة"
-        )
-        DECORATION_BASE_ORDER.zip(replacements).associate { (src, dst) -> normalizedKey(src) to dst }
+    internal fun loadStyle41Map(assetJson: String): Map<String, String> {
+        val styles = JSONArray(assetJson)
+        for (index in 0 until styles.length()) {
+            val style = styles.getJSONObject(index)
+            if (style.optString("decoration_id") != "41") continue
+            val replacements = style.getString("decoration_characters").split('-')
+            require(replacements.size == DECORATION_BASE_ORDER.size && replacements.none { it.isBlank() })
+            return DECORATION_BASE_ORDER.zip(replacements).associate { (src, dst) -> normalizedKey(src) to dst }
+        }
+        error("Missing Arabic decoration style 41")
     }
 
     private data class LetterToken(
@@ -38,10 +43,16 @@ object ArabicTextDecorator {
 
     private val ruleCache = mutableMapOf<String, Rule>()
 
-    fun transform(text: String, styleIndex: Int, styleExamples: List<String>): String {
-        if (text.isEmpty() || styleIndex <= 0) return text
+    fun transform(
+        text: String,
+        styleIndex: Int,
+        styleExamples: List<String>,
+        enabled: Boolean = true,
+        style41Map: Map<String, String> = emptyMap()
+    ): String {
+        if (!enabled || text.isEmpty() || styleIndex <= 0) return text
         if (styleIndex == ARABIZI_STYLE_INDEX) return arabizi(text)
-        if (styleIndex == 41) return applyFullMap(text, STYLE_41_FULL_MAP)
+        if (styleIndex == 41) return if (style41Map.isNotEmpty()) applyFullMap(text, style41Map) else text
         if (styleIndex >= styleExamples.size) return text
 
         val sample = styleExamples[styleIndex]

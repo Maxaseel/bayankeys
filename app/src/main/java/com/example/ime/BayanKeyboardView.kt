@@ -833,7 +833,7 @@ fun BayanKeyboardView(
                 KeyboardPanel.TEXT_DECORATION -> {
                     ArabicDecorationPanel(
                         styles = decorationStyles,
-                        selectedIndex = if (state.decorationEnabled) state.decorationStyleIndex else 0,
+                        selectedIndex = state.decorationStyleIndex,
                         decorationEnabled = state.decorationEnabled,
                         onToggleDecorationEnabled = onToggleDecorationEnabled,
                         palette = palette,
@@ -1099,10 +1099,7 @@ private fun KeyboardToolbar(
     onOpenSettings: () -> Unit
 ) {
     val visibleActions = remember(toolbarConfig) {
-        toolbarConfig.order.filter { action ->
-            action in ToolbarAction.defaultOrder() ||
-                (toolbarConfig.isVisible(action) && (!action.isQuickInputTool || toolbarConfig.showQuickTools))
-        }
+        toolbarConfig.visibleToolbarActions()
     }
     // Keep the original toolbar actions in their saved order. Quick input tools
     // are removed into the second row only when that option is enabled.
@@ -1253,6 +1250,25 @@ private fun KeyboardToolbar(
                                 onPanelChange(
                                     if (state.panel == KeyboardPanel.CLIPBOARD) KeyboardPanel.KEYS
                                     else KeyboardPanel.CLIPBOARD
+                                )
+                            }
+                        )
+                    }
+
+                    ToolbarAction.TEXT_EDIT -> {
+                        ToolbarIconButton(
+                            iconRes = com.example.R.drawable.ic_toolbar_edit_text_mode,
+                            contentDescription = if (isArabicUi) "تعديل النص" else "Text Edit",
+                            active = state.panel == KeyboardPanel.TEXT_EDIT,
+                            palette = palette,
+                            isPreviewMode = isPreviewMode,
+                            iconScale = sizeConfig.toolbarIconScale,
+                            style = sizeConfig.toolbarButtonStyle,
+                            fixedBlueCircle = true,
+                            onClick = {
+                                onPanelChange(
+                                    if (state.panel == KeyboardPanel.TEXT_EDIT) KeyboardPanel.KEYS
+                                    else KeyboardPanel.TEXT_EDIT
                                 )
                             }
                         )
@@ -1467,20 +1483,6 @@ private fun KeyboardToolbar(
                 )
             }
         }
-
-        ToolbarIconButton(
-            iconRes = com.example.R.drawable.ic_toolbar_edit_text_mode,
-            contentDescription = if (isArabicUi) "تعديل النص" else "Text Edit",
-            active = state.panel == KeyboardPanel.TEXT_EDIT,
-            palette = palette,
-            isPreviewMode = isPreviewMode,
-            iconScale = sizeConfig.toolbarIconScale,
-            style = sizeConfig.toolbarButtonStyle,
-            fixedBlueCircle = true,
-            onClick = {
-                onPanelChange(if (state.panel == KeyboardPanel.TEXT_EDIT) KeyboardPanel.KEYS else KeyboardPanel.TEXT_EDIT)
-            }
-        )
 
         // Always-visible Customize Toolbar & Number Row Button
         ToolbarIconButton(
@@ -4438,7 +4440,7 @@ private fun KeyboardToolbarCustomizePanel(
                     ) {
                         pair.forEach { action ->
                             val idx = config.order.indexOf(action)
-                            val fixedMainAction = action in ToolbarAction.defaultOrder()
+                            val fixedMainAction = ToolbarAction.isPermanent(action)
                             val visible = config.isVisible(action)
                             val canMoveLeft = idx > 0
                             val canMoveRight = idx < config.order.lastIndex
@@ -4992,7 +4994,7 @@ private fun KeyboardQuickToolsPanel(
                 )
             }
             Text(
-                text = if (isAr) "تعديل النص" else "Text Edit",
+                text = if (isAr) ToolbarAction.QUICK_TOOLS.labelAr else ToolbarAction.QUICK_TOOLS.labelEn,
                 color = palette.text,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,

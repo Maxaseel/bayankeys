@@ -843,7 +843,8 @@ enum class ToolbarAction(
     PROOFREAD("proofread", "تصحيح الذكاء الاصطناعي", "AI Proofread"),
     BOTS("bots", "مساعد روبوت", "AI Bots"),
     CLIPBOARD("clipboard", "الحافظة", "Clipboard"),
-    QUICK_TOOLS("quick_tools", "تعديل النص", "Text Edit"),
+    QUICK_TOOLS("quick_tools", "أدوات الإدخال السريعة", "Quick input tools"),
+    TEXT_EDIT("text_edit", "تعديل النص", "Text edit"),
     VOICE("voice", "الكتابة بالصوت", "Voice Typing"),
     PASSWORDS("passwords", "مدير كلمات المرور", "Passwords"),
     TRANSLATE("translate", "الترجمة", "Translate"),
@@ -882,8 +883,11 @@ enum class ToolbarAction(
         fun fromId(id: String?): ToolbarAction? = entries.firstOrNull { it.id == id }
 
         fun defaultOrder(): List<ToolbarAction> = listOf(
-            PROOFREAD, TRANSLATE, CLIPBOARD, BOTS, EMOJI, QUICK_TOOLS, PASSWORDS, TEXT_DECORATION, SETTINGS
+            PROOFREAD, TRANSLATE, CLIPBOARD, BOTS, EMOJI, QUICK_TOOLS, PASSWORDS, TEXT_DECORATION, TEXT_EDIT, SETTINGS
         )
+
+        fun isPermanent(action: ToolbarAction): Boolean =
+            action != TEXT_EDIT && action in defaultOrder()
     }
 }
 
@@ -899,12 +903,13 @@ data class ToolbarVisibilityConfig(
     val order: List<ToolbarAction> = ToolbarAction.defaultOrder(),
     val hiddenActions: Set<ToolbarAction> = emptySet()
 ) {
-    private val fixedMainActions: Set<ToolbarAction>
-        get() = ToolbarAction.defaultOrder().toSet()
-
-    // Main toolbar buttons are permanent; visibility controls only optional actions.
+    // Permanent buttons stay visible; optional buttons retain their saved visibility.
     fun isVisible(action: ToolbarAction): Boolean =
-        action in fixedMainActions || !hiddenActions.contains(action)
+        ToolbarAction.isPermanent(action) || !hiddenActions.contains(action)
+
+    fun visibleToolbarActions(): List<ToolbarAction> = order.filter { action ->
+        isVisible(action) && (!action.isQuickInputTool || showQuickTools)
+    }
 
     val showProofread: Boolean get() = isVisible(ToolbarAction.PROOFREAD)
     val showBots: Boolean get() = isVisible(ToolbarAction.BOTS)
@@ -918,7 +923,7 @@ data class ToolbarVisibilityConfig(
     val showSettings: Boolean get() = isVisible(ToolbarAction.SETTINGS)
 
     fun withVisibility(action: ToolbarAction, visible: Boolean): ToolbarVisibilityConfig {
-        if (action in fixedMainActions) return this
+        if (ToolbarAction.isPermanent(action)) return this
         val nextHidden = if (visible) hiddenActions - action else hiddenActions + action
         return copy(hiddenActions = nextHidden)
     }

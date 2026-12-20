@@ -302,7 +302,9 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
-    val toolbarVisibilityFlow: Flow<ToolbarVisibilityConfig> = context.bayanDataStore.data.map { prefs ->
+    val toolbarVisibilityFlow: Flow<ToolbarVisibilityConfig> = context.bayanDataStore.data.map(::readToolbarVisibility)
+
+    private fun readToolbarVisibility(prefs: Preferences): ToolbarVisibilityConfig {
         val rawOrder = prefs[Keys.TB_ORDER]
         val savedOrder = rawOrder.orEmpty().split(",")
             .mapNotNull { ToolbarAction.fromId(it.trim()) }
@@ -337,7 +339,7 @@ class SettingsRepository(private val context: Context) {
                     .forEach(::add)
             }
         }
-        ToolbarVisibilityConfig(
+        return ToolbarVisibilityConfig(
             order = parsedOrder,
             hiddenActions = hiddenSet
         )
@@ -347,9 +349,10 @@ class SettingsRepository(private val context: Context) {
         (prefs[Keys.DECORATION_STYLE_INDEX] ?: 0).coerceIn(0, 42)
     }
 
-    suspend fun setDecorationStyleIndex(index: Int) {
+    suspend fun selectDecorationStyle(index: Int) {
         context.bayanDataStore.edit { prefs ->
             prefs[Keys.DECORATION_STYLE_INDEX] = index.coerceIn(0, 42)
+            prefs[Keys.DECORATION_ENABLED] = true
         }
     }
 
@@ -972,9 +975,8 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun updateToolbarVisibility(transform: (ToolbarVisibilityConfig) -> ToolbarVisibilityConfig) {
-        val current = toolbarVisibilityFlow.first()
-        val next = transform(current)
         context.bayanDataStore.edit { prefs ->
+            val next = transform(readToolbarVisibility(prefs))
             prefs[Keys.TB_ORDER] = next.order.joinToString(",") { it.id }
             prefs[Keys.TB_HIDDEN] = next.hiddenActions.joinToString(",") { it.id }
             prefs[Keys.TB_SHOW_PROOFREAD] = next.showProofread

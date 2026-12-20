@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -75,6 +76,8 @@ internal fun ArabicDecorationPanel(
                     Text(
                         text = if (selectedIndex == 0) {
                             if (isArabicUi) "بدون زخرفة" else "No decoration"
+                        } else if (!decorationEnabled) {
+                            if (isArabicUi) "النمط $selectedIndex محفوظ — موقوف" else "Style $selectedIndex saved — paused"
                         } else {
                             if (isArabicUi) "النمط ${selectedIndex} مفعّل للكتابة التالية" else "Style $selectedIndex is active for new typing"
                         },
@@ -102,7 +105,11 @@ internal fun ArabicDecorationPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = if (isArabicUi) "الزخرفة" else "Decoration",
+                    text = if (decorationEnabled) {
+                        if (isArabicUi) "إيقاف الزخرفة" else "Pause decoration"
+                    } else {
+                        if (isArabicUi) "تشغيل الزخرفة" else "Resume decoration"
+                    },
                     color = palette.text,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -116,6 +123,9 @@ internal fun ArabicDecorationPanel(
             }
 
             LazyColumn(
+                state = rememberLazyListState(
+                    initialFirstVisibleItemIndex = selectedIndex.coerceIn(0, styles.lastIndex.coerceAtLeast(0))
+                ),
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)

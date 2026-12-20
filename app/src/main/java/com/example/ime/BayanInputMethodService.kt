@@ -105,6 +105,13 @@ class BayanInputMethodService :
         resources.getStringArray(com.example.R.array.arabic_decoration_list).toList()
     }
 
+    // The packaged asset is read per service instance; no persisted map or database is involved.
+    private val decorationStyle41Map by lazy {
+        assets.open("arabic_decorations.json").bufferedReader(Charsets.UTF_8).use {
+            ArabicTextDecorator.loadStyle41Map(it.readText())
+        }
+    }
+
     private val composingWord = StringBuilder()
     private var finishingCompositionFromSelection = false
     private var previousWord: String? = null
@@ -164,7 +171,9 @@ class BayanInputMethodService :
             settings.decorationStyleIndexFlow.collectLatest { styleIndex ->
                 keyboardState.value = keyboardState.value.copy(
                     decorationStyleIndex = styleIndex,
-                    suggestions = if (styleIndex == 0) keyboardState.value.suggestions else emptyList()
+                    suggestions = if (styleIndex == 0 || !keyboardState.value.decorationEnabled) {
+                        keyboardState.value.suggestions
+                    } else emptyList()
                 )
             }
         }
@@ -226,42 +235,13 @@ class BayanInputMethodService :
                             decorationEnabled = true,
                             suggestions = emptyList()
                         )
-                        serviceScope.launch {
-                            settings.setDecorationStyleIndex(selectedStyle)
-                            settings.setDecorationEnabled(true)
-                        }
-                        if (selectedStyle == 0) {
-                            val ic = currentInputConnection
-                            if (composingWord.isNotEmpty()) {
-                                ic?.setComposingText(composingWord.toString(), 1)
-                            }
-                            refreshSuggestions()
-                        } else {
-                            val ic = currentInputConnection
-                            if (composingWord.isNotEmpty()) {
-                                ic?.setComposingText(composingTextForEditor(), 1)
-                            }
-                        }
+                        serviceScope.launch { settings.selectDecorationStyle(selectedStyle) }
+                        refreshDecorationComposition()
                     },
                     onToggleDecorationEnabled = { enabled ->
-                        if (!enabled) {
-                            keyboardState.value = keyboardState.value.copy(
-                                decorationEnabled = false,
-                                decorationStyleIndex = 0
-                            )
-                            serviceScope.launch {
-                                settings.setDecorationEnabled(false)
-                                settings.setDecorationStyleIndex(0)
-                            }
-                            val ic = currentInputConnection
-                            if (composingWord.isNotEmpty()) {
-                                ic?.setComposingText(composingWord.toString(), 1)
-                            }
-                            refreshSuggestions()
-                        } else {
-                            keyboardState.value = keyboardState.value.copy(decorationEnabled = true)
-                            serviceScope.launch { settings.setDecorationEnabled(true) }
-                        }
+                        keyboardState.value = keyboardState.value.copy(decorationEnabled = enabled)
+                        serviceScope.launch { settings.setDecorationEnabled(enabled) }
+                        refreshDecorationComposition()
                     },
                     onBackspace = ::handleBackspace,
                     onShiftToggle = ::handleShiftToggle,
@@ -512,12 +492,22 @@ class BayanInputMethodService :
 
     private fun composingTextForEditor(): String {
         val state = keyboardState.value
-        val effectiveStyleIndex = if (state.decorationEnabled) state.decorationStyleIndex else 0
         return ArabicTextDecorator.transform(
             text = composingWord.toString(),
-            styleIndex = effectiveStyleIndex,
-            styleExamples = decorationStyles
+            styleIndex = state.decorationStyleIndex,
+            styleExamples = decorationStyles,
+            enabled = state.decorationEnabled,
+            style41Map = if (state.decorationEnabled && state.decorationStyleIndex == 41) {
+                decorationStyle41Map
+            } else emptyMap()
         )
+    }
+
+    private fun refreshDecorationComposition() {
+        if (composingWord.isNotEmpty()) {
+            currentInputConnection?.setComposingText(composingTextForEditor(), 1)
+        }
+        refreshSuggestions()
     }
 
     private fun handleTextInput(text: String) {
