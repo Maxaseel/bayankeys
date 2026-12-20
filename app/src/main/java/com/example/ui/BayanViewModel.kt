@@ -1181,17 +1181,15 @@ class BayanViewModel(
         viewModelScope.launch { repository.deleteCustomBot(id) }
     }
 
-    fun saveBotGroup(name: String, accentArgb: Long = 0xFF659BF5) {
-        viewModelScope.launch { repository.saveBotGroup(name = name, accentArgb = accentArgb) }
-    }
+    suspend fun saveBotGroup(name: String): Long = repository.saveBotGroup(name = name)
 
-    fun deleteBotGroup(id: Long) {
-        viewModelScope.launch { repository.deleteBotGroup(id) }
-    }
+    suspend fun deleteBotGroup(id: Long) = repository.deleteBotGroup(id)
 
-    fun setCustomBotGroup(botId: Long, groupId: Long?) {
-        viewModelScope.launch { repository.setCustomBotGroup(botId, groupId) }
-    }
+    suspend fun setCustomBotGroup(botId: Long, groupId: Long?) = repository.setCustomBotGroup(botId, groupId)
+    suspend fun toggleBotVisibility(id: Long) = repository.toggleBotVisibility(id)
+    suspend fun toggleGroupVisibility(id: Long) = repository.toggleGroupVisibility(id)
+    suspend fun reorderGroupBots(id: Long, botIds: List<Long>) = repository.reorderGroupBots(id, botIds)
+    suspend fun createWritingBotGroup(isAr: Boolean): Long = repository.createWritingBotGroup(isAr)
 
     fun testCustomBot(bot: CustomBotItem, inputText: String) {
         _botTestBusy.value = true

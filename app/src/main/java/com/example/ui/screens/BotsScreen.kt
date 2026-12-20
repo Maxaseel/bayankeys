@@ -3,10 +3,12 @@ package com.example.ui.screens
 import com.example.ui.components.common.BayanCard
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +48,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Code
@@ -84,7 +92,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -100,6 +111,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +124,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -120,6 +136,9 @@ import com.example.data.model.BotGroupItem
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
 import com.example.ui.AppStrings.pick
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import java.util.UUID
 
 fun botIconVector(option: BotIconOption): ImageVector = when (option) {
@@ -303,13 +322,17 @@ fun BotAssistantHubScreen(
     botTestBusy: Boolean,
     botTestResult: Result<String>?,
     onBack: () -> Unit,
-    onCreateBotClick: () -> Unit,
+    onCreateBotClick: (Long?) -> Unit,
     onEditBotClick: (CustomBotItem) -> Unit,
     onTogglePinBot: (CustomBotItem) -> Unit,
     onDeleteBot: (Long) -> Unit,
-    onCreateBotGroup: (String) -> Unit = {},
-    onDeleteBotGroup: (Long) -> Unit = {},
-    onChangeBotGroup: (Long, Long?) -> Unit = { _, _ -> },
+    onCreateBotGroup: suspend (String) -> Long,
+    onDeleteBotGroup: suspend (Long) -> Unit,
+    onChangeBotGroup: suspend (Long, Long?) -> Unit,
+    onToggleBotVisibility: suspend (Long) -> Unit,
+    onToggleGroupVisibility: suspend (Long) -> Unit,
+    onReorderGroupBots: suspend (Long, List<Long>) -> Unit,
+    onCreateWritingGroup: suspend (Boolean) -> Long,
     onTestBot: (CustomBotItem, String) -> Unit,
     onClearBotTestResult: () -> Unit,
     onRunBuiltinActionInPlayground: (BuiltinBotAction) -> Unit,
@@ -319,6 +342,32 @@ fun BotAssistantHubScreen(
     var testInput by remember { mutableStateOf("") }
     var showCreateGroup by remember { mutableStateOf(false) }
     var groupName by remember { mutableStateOf("") }
+    var showCreateOptions by remember { mutableStateOf(false) }
+    var selectedGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var managingGroup by remember { mutableStateOf<BotGroupItem?>(null) }
+    var deletingGroup by remember { mutableStateOf<BotGroupItem?>(null) }
+    var groupBusy by remember { mutableStateOf(false) }
+    var groupError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val selectedGroup = botGroups.firstOrNull { it.id == selectedGroupId }
+    val visibleBots = if (selectedGroupId == null) customBots.filter { it.groupId == null } else customBots.filter { it.groupId == selectedGroupId }.sortedWith(compareBy({ it.sortOrder }, { -it.updatedAt }))
+    BackHandler(enabled = selectedGroupId != null && !showCreateGroup && managingGroup == null && deletingGroup == null && testingBot == null) { selectedGroupId = null }
+
+    fun runGroupOperation(operation: suspend () -> Unit) {
+        if (groupBusy) return
+        groupBusy = true
+        scope.launch {
+            try {
+                operation()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                groupError = true
+            } finally {
+                groupBusy = false
+            }
+        }
+    }
 
     testingBot?.let { bot ->
         AlertDialog(
@@ -411,10 +460,50 @@ fun BotAssistantHubScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().testTag("bots_hub_list"),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        if (selectedGroup != null) {
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { selectedGroupId = null }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = pick(isAr, "رجوع", "Back")) }
+                    Text(selectedGroup.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { managingGroup = selectedGroup }, modifier = Modifier.testTag("manage_bot_group_${selectedGroup.id}")) { Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "إدارة أعضاء المجموعة", "Manage group members")) }
+                }
+            }
+            item {
+                Text(pick(isAr, "اضغط مطولاً واسحب لإعادة ترتيب البوتات", "Touch and hold to reorder bots"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (visibleBots.isEmpty()) {
+                item { Text(pick(isAr, "المجموعة فارغة. أضف بوتاً جديداً أو اختر من البوتات الموجودة.", "This group is empty. Create a bot or add an existing one.")) }
+            }
+            items(visibleBots, key = { it.id }) { bot ->
+                val index = visibleBots.indexOfFirst { it.id == bot.id }
+                GroupBotCard(
+                    isAr = isAr, bot = bot,
+                    onToggleVisibility = { runGroupOperation { onToggleBotVisibility(bot.id) } },
+                    onEdit = { onEditBotClick(bot) },
+                    onTest = { testInput = ""; onClearBotTestResult(); testingBot = bot },
+                    onRemove = { runGroupOperation { onChangeBotGroup(bot.id, null) } },
+                    onMove = { delta ->
+                        val target = (index + delta).coerceIn(0, visibleBots.lastIndex)
+                        if (target != index) {
+                            val ids = visibleBots.map { it.id }.toMutableList()
+                            ids.add(target, ids.removeAt(index))
+                            runGroupOperation { onReorderGroupBots(selectedGroup.id, ids) }
+                        }
+                    },
+                    canMoveUp = index > 0, canMoveDown = index < visibleBots.lastIndex
+                )
+            }
+            item {
+                Button(onClick = { onCreateBotClick(selectedGroup.id) }, modifier = Modifier.testTag("create_bot_in_group")) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Text(pick(isAr, "إنشاء بوت", "Create bot"))
+                }
+            }
+        } else {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -437,7 +526,7 @@ fun BotAssistantHubScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Button(
-                    onClick = onCreateBotClick,
+                    onClick = { showCreateOptions = true },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("create_bot_open_button")
                 ) {
@@ -445,7 +534,7 @@ fun BotAssistantHubScreen(
                     Spacer(Modifier.width(4.dp))
                     Text(pick(isAr, "إنشاء بوت", "Create Bot"))
                 }
-                OutlinedButton(onClick = { groupName = ""; showCreateGroup = true }) {
+                OutlinedButton(onClick = { groupName = ""; showCreateGroup = true }, modifier = Modifier.testTag("create_bot_group_button")) {
                     Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(pick(isAr, "مجموعة", "Group"))
@@ -458,7 +547,7 @@ fun BotAssistantHubScreen(
             BotAssistantPromoCard(
                 isAr = isAr,
                 botCount = customBots.size,
-                onClick = onCreateBotClick
+                onClick = { onCreateBotClick(null) }
             )
         }
 
@@ -468,13 +557,19 @@ fun BotAssistantHubScreen(
             }
             items(botGroups, key = { "group_${it.id}" }) { group ->
                 val count = customBots.count { it.groupId == group.id }
-                Surface(shape = RoundedCornerShape(14.dp), color = Color(group.accentArgb).copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(Color(group.accentArgb)))
+                Surface(onClick = { selectedGroupId = group.id }, shape = RoundedCornerShape(14.dp), color = Color.Transparent, modifier = Modifier.fillMaxWidth().testTag("bot_group_${group.id}")) {
+                    Row(modifier = Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF515FA5), Color(0xFF669B9C)))).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = Color.White)
                         Spacer(Modifier.width(8.dp))
-                        Text(group.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text("$count", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        IconButton(onClick = { onDeleteBotGroup(group.id) }) {
+                        Text(group.name, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.weight(1f))
+                        Text("$count", color = Color.White)
+                        IconButton(onClick = { runGroupOperation { onToggleGroupVisibility(group.id) } }, enabled = !groupBusy, modifier = Modifier.testTag("toggle_group_visibility_${group.id}")) {
+                            Icon(if (group.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = if (group.isVisible) pick(isAr, "إخفاء المجموعة من لوحة المفاتيح", "Hide group from keyboard") else pick(isAr, "إظهار المجموعة في لوحة المفاتيح", "Show group on keyboard"), tint = Color.White)
+                        }
+                        IconButton(onClick = { managingGroup = group }, enabled = !groupBusy, modifier = Modifier.testTag("manage_bot_group_${group.id}")) {
+                            Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "إدارة أعضاء المجموعة", "Manage group members"))
+                        }
+                        IconButton(onClick = { deletingGroup = group }, enabled = !groupBusy) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = pick(isAr, "حذف المجموعة", "Delete group"), tint = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -484,11 +579,17 @@ fun BotAssistantHubScreen(
 
         // User's Custom Bots Section
         item {
-            Text(
-                text = pick(isAr, "البوتات الخاصة بي (${customBots.size})", "My Bots (${customBots.size})"),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Column {
+                Text(
+                    text = if (selectedGroupId == null) pick(isAr, "البوتات الخاصة بي (${customBots.size})", "My Bots (${customBots.size})")
+                    else "${selectedGroup?.name ?: groupName} (${visibleBots.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (selectedGroupId != null) {
+                    TextButton(onClick = { selectedGroupId = null }) { Text(pick(isAr, "عرض جميع البوتات", "Show all bots")) }
+                }
+            }
         }
 
         if (customBots.isEmpty()) {
@@ -539,7 +640,7 @@ fun BotAssistantHubScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Button(onClick = onCreateBotClick) {
+                        Button(onClick = { onCreateBotClick(null) }) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(pick(isAr, "إضافة بوت الآن", "Create Your First Bot"))
@@ -547,8 +648,10 @@ fun BotAssistantHubScreen(
                     }
                 }
             }
+        } else if (visibleBots.isEmpty()) {
+            item { Text(pick(isAr, "لا توجد بوتات خارج المجموعات.", "No ungrouped bots.")) }
         } else {
-            items(customBots, key = { it.id }) { bot ->
+            items(visibleBots, key = { it.id }) { bot ->
                 CustomBotManageCard(
                     isAr = isAr,
                     bot = bot,
@@ -560,9 +663,23 @@ fun BotAssistantHubScreen(
                     },
                     onEdit = { onEditBotClick(bot) },
                     onTogglePin = { onTogglePinBot(bot) },
+                    onToggleVisibility = { runGroupOperation { onToggleBotVisibility(bot.id) } },
                     onDelete = { onDeleteBot(bot.id) },
-                    onChangeGroup = { onChangeBotGroup(bot.id, it) }
+                    onChangeGroup = { groupId -> runGroupOperation { onChangeBotGroup(bot.id, groupId) } }
                 )
+            }
+        }
+
+        item {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(pick(isAr, "استكشاف: كتابة", "Explore: Writing"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(pick(isAr, "إعادة صياغة، تقصير، توسيع، تدقيق، تغيير النغمة وتلخيص", "Rephrase, shorten, expand, grammar, tone and summary"), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { runGroupOperation { selectedGroupId = onCreateWritingGroup(isAr) } }, enabled = !groupBusy) {
+                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Text(pick(isAr, "إضافة مجموعة", "Add group"))
+                    }
+                }
             }
         }
 
@@ -621,20 +738,154 @@ fun BotAssistantHubScreen(
                 }
             }
         }
+        }
+    }
+
+    if (showCreateOptions) {
+        AlertDialog(onDismissRequest = { showCreateOptions = false }, title = { Text(pick(isAr, "إنشاء", "Create")) }, text = {
+            Column {
+                TextButton(onClick = { showCreateOptions = false; onCreateBotClick(null) }, modifier = Modifier.fillMaxWidth()) { Text(pick(isAr, "إضافة روبوت", "Add bot")) }
+                TextButton(onClick = { showCreateOptions = false; groupName = ""; showCreateGroup = true }, modifier = Modifier.fillMaxWidth()) { Text(pick(isAr, "إضافة مجموعة روبوتات", "Add bot group")) }
+            }
+        }, confirmButton = { TextButton(onClick = { showCreateOptions = false }) { Text(pick(isAr, "إغلاق", "Close")) } })
     }
 
     if (showCreateGroup) {
         AlertDialog(
-            onDismissRequest = { showCreateGroup = false },
+            onDismissRequest = { if (!groupBusy) showCreateGroup = false },
             title = { Text(pick(isAr, "إنشاء مجموعة بوتات", "Create bot group")) },
             text = {
-                OutlinedTextField(value = groupName, onValueChange = { groupName = it }, singleLine = true, label = { Text(pick(isAr, "اسم المجموعة", "Group name")) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = groupName, onValueChange = { groupName = it }, enabled = !groupBusy, singleLine = true, label = { Text(pick(isAr, "اسم المجموعة", "Group name")) }, modifier = Modifier.fillMaxWidth())
             },
             confirmButton = {
-                Button(onClick = { onCreateBotGroup(groupName.trim()); showCreateGroup = false }, enabled = groupName.trim().isNotBlank()) { Text(pick(isAr, "إنشاء", "Create")) }
+                Button(onClick = {
+                    runGroupOperation {
+                        selectedGroupId = onCreateBotGroup(groupName.trim())
+                        showCreateGroup = false
+                    }
+                }, enabled = !groupBusy && groupName.trim().isNotBlank()) { Text(pick(isAr, "إنشاء", "Create")) }
             },
-            dismissButton = { TextButton(onClick = { showCreateGroup = false }) { Text(pick(isAr, "إلغاء", "Cancel")) } }
+            dismissButton = { TextButton(onClick = { showCreateGroup = false }, enabled = !groupBusy) { Text(pick(isAr, "إلغاء", "Cancel")) } }
         )
+    }
+
+    managingGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = { if (!groupBusy) managingGroup = null },
+            title = { Text(pick(isAr, "أعضاء ${group.name}", "Members of ${group.name}")) },
+            text = {
+                if (customBots.isEmpty()) {
+                    Text(pick(isAr, "أنشئ بوتاً أولاً لإضافته إلى المجموعة.", "Create a bot first to add it to the group."))
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                        items(customBots, key = { it.id }) { bot ->
+                            val selected = bot.groupId == group.id
+                            Row(
+                                modifier = Modifier.fillMaxWidth().testTag("group_member_${bot.id}").clickable(enabled = !groupBusy) {
+                                    runGroupOperation { onChangeBotGroup(bot.id, if (selected) null else group.id) }
+                                },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = selected, onCheckedChange = null, enabled = !groupBusy)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(bot.name)
+                                    if (!selected && bot.groupId != null) {
+                                        botGroups.firstOrNull { it.id == bot.groupId }?.let { previous ->
+                                            Text(pick(isAr, "سينتقل من ${previous.name}", "Moves from ${previous.name}"), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { managingGroup = null }, enabled = !groupBusy) { Text(pick(isAr, "تم", "Done")) } }
+        )
+    }
+
+    deletingGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = { if (!groupBusy) deletingGroup = null },
+            title = { Text(pick(isAr, "حذف المجموعة؟", "Delete group?")) },
+            text = { Text(pick(isAr, "ستبقى البوتات المحفوظة، وستُزال من المجموعة فقط.", "The saved bots will remain and will be removed from this group.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    runGroupOperation {
+                        onDeleteBotGroup(group.id)
+                        if (selectedGroupId == group.id) selectedGroupId = null
+                        deletingGroup = null
+                    }
+                }, enabled = !groupBusy) { Text(pick(isAr, "حذف", "Delete")) }
+            },
+            dismissButton = { TextButton(onClick = { deletingGroup = null }, enabled = !groupBusy) { Text(pick(isAr, "إلغاء", "Cancel")) } }
+        )
+    }
+
+    if (groupError) {
+        AlertDialog(
+            onDismissRequest = { groupError = false },
+            title = { Text(pick(isAr, "تعذر حفظ التغيير", "Could not save change")) },
+            text = { Text(pick(isAr, "حاول مجدداً وتأكد من وجود البوت والمجموعة.", "Try again and make sure the bot and group still exist.")) },
+            confirmButton = { TextButton(onClick = { groupError = false }) { Text(pick(isAr, "حسناً", "OK")) } }
+        )
+    }
+}
+
+@Composable
+private fun GroupBotCard(
+    isAr: Boolean,
+    bot: CustomBotItem,
+    onToggleVisibility: () -> Unit,
+    onEdit: () -> Unit,
+    onTest: () -> Unit,
+    onRemove: () -> Unit,
+    onMove: (Int) -> Unit,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var heightPx by remember { mutableStateOf(1) }
+    var dragY by remember { mutableStateOf(0f) }
+    val currentOnMove by rememberUpdatedState(onMove)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().testTag("custom_bot_card_${bot.id}")
+            .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
+            .pointerInput(bot.id, canMoveUp, canMoveDown) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { dragY = 0f },
+                    onDragEnd = { currentOnMove((dragY / heightPx).roundToInt()); dragY = 0f },
+                    onDragCancel = { dragY = 0f },
+                    onDrag = { change, amount -> change.consume(); dragY += amount.y }
+                )
+            }
+    ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(Color(bot.accentArgb)), contentAlignment = Alignment.Center) {
+                Icon(botIconVector(bot.iconOption), contentDescription = null, tint = Color.White)
+            }
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(bot.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(bot.prompt, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onToggleVisibility, modifier = Modifier.testTag("toggle_bot_visibility_${bot.id}")) {
+                Icon(if (bot.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = if (bot.isVisible) pick(isAr, "إخفاء البوت من لوحة المفاتيح", "Hide bot from keyboard") else pick(isAr, "إظهار البوت في لوحة المفاتيح", "Show bot on keyboard"))
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = pick(isAr, "خيارات البوت", "Bot options")) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text(pick(isAr, "تعديل", "Edit")) }, onClick = { menuOpen = false; onEdit() })
+                    DropdownMenuItem(text = { Text(pick(isAr, "تجربة", "Test")) }, onClick = { menuOpen = false; onTest() })
+                    DropdownMenuItem(text = { Text(pick(isAr, "إزالة من المجموعة", "Remove from group")) }, onClick = { menuOpen = false; onRemove() })
+                }
+            }
+            Column {
+                IconButton(onClick = { onMove(-1) }, enabled = canMoveUp, modifier = Modifier.size(30.dp).testTag("move_bot_up_${bot.id}")) { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = pick(isAr, "نقل لأعلى", "Move up")) }
+                IconButton(onClick = { onMove(1) }, enabled = canMoveDown, modifier = Modifier.size(30.dp).testTag("move_bot_down_${bot.id}")) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = pick(isAr, "نقل لأسفل", "Move down")) }
+            }
+        }
     }
 }
 
@@ -729,6 +980,7 @@ private fun CustomBotManageCard(
     onRunTest: () -> Unit,
     onEdit: () -> Unit,
     onTogglePin: () -> Unit,
+    onToggleVisibility: () -> Unit,
     onDelete: () -> Unit,
     onChangeGroup: (Long?) -> Unit = {}
 ) {
@@ -787,6 +1039,12 @@ private fun CustomBotManageCard(
                             )
                         }
                     }
+                }
+                IconButton(onClick = onToggleVisibility, modifier = Modifier.testTag("toggle_bot_visibility_${bot.id}")) {
+                    Icon(
+                        imageVector = if (bot.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                        contentDescription = if (bot.isVisible) pick(isAr, "إخفاء البوت من لوحة المفاتيح", "Hide bot from keyboard") else pick(isAr, "إظهار البوت في لوحة المفاتيح", "Show bot on keyboard")
+                    )
                 }
                 IconButton(onClick = onTogglePin) {
                     Icon(

@@ -58,12 +58,14 @@ class BayanRepository(
                 knowledgeSources = BotKnowledgeSource.listFromJson(entity.knowledgeSourcesJson),
                 isPinnedToToolbar = entity.isPinnedToToolbar,
                 groupId = entity.groupId,
-                updatedAt = entity.updatedAt
+                updatedAt = entity.updatedAt,
+                isVisible = entity.isVisible,
+                sortOrder = entity.sortOrder
             )
         }
     }
     val botGroups: Flow<List<BotGroupItem>> = dao.observeBotGroups().map { rows ->
-        rows.map { BotGroupItem(it.id, it.name, it.accentArgb, it.updatedAt) }
+        rows.map { BotGroupItem(it.id, it.name, it.accentArgb, it.updatedAt, it.isVisible) }
     }
 
     val passwordEntries: Flow<List<PasswordEntryItem>> = dao.observePasswordEntries().map { rows ->
@@ -544,7 +546,7 @@ class BayanRepository(
     ): Long = withContext(Dispatchers.IO) {
         val cleanName = name.trim().ifBlank { "مساعد مخصص" }
         val cleanPrompt = prompt.trim()
-        dao.insertCustomBot(
+        dao.saveCustomBotPreservingGroup(
             CustomBotEntity(
                 id = id,
                 name = cleanName,
@@ -560,13 +562,7 @@ class BayanRepository(
     }
 
     suspend fun toggleBotPinnedToToolbar(bot: CustomBotItem) = withContext(Dispatchers.IO) {
-        val existing = dao.getCustomBotById(bot.id) ?: return@withContext
-        dao.insertCustomBot(
-            existing.copy(
-                isPinnedToToolbar = !existing.isPinnedToToolbar,
-                updatedAt = System.currentTimeMillis()
-            )
-        )
+        dao.toggleCustomBotPinned(bot.id)
     }
 
     suspend fun deleteCustomBot(id: Long) = withContext(Dispatchers.IO) {
@@ -578,11 +574,21 @@ class BayanRepository(
     }
 
     suspend fun deleteBotGroup(id: Long) = withContext(Dispatchers.IO) {
-        dao.deleteBotGroup(id)
+        dao.deleteBotGroupAndUnassign(id)
     }
 
     suspend fun setCustomBotGroup(botId: Long, groupId: Long?) = withContext(Dispatchers.IO) {
-        dao.setCustomBotGroup(botId, groupId)
+        dao.assignCustomBotGroup(botId, groupId)
+    }
+
+    suspend fun toggleBotVisibility(id: Long) = withContext(Dispatchers.IO) { dao.toggleCustomBotVisibility(id) }
+    suspend fun toggleGroupVisibility(id: Long) = withContext(Dispatchers.IO) { dao.toggleBotGroupVisibility(id) }
+    suspend fun reorderGroupBots(id: Long, botIds: List<Long>) = withContext(Dispatchers.IO) { dao.reorderGroupBots(id, botIds) }
+    suspend fun createWritingBotGroup(isAr: Boolean): Long = withContext(Dispatchers.IO) {
+        val bots = com.example.data.model.writingBotTemplates(isAr).map { bot ->
+            CustomBotEntity(name = bot.name, prompt = bot.prompt, iconId = bot.iconOption.id, accentArgb = bot.accentArgb, isPinnedToToolbar = false, sortOrder = bot.sortOrder)
+        }
+        dao.createBotGroupWithMembers(BotGroupEntity(name = if (isAr) "كتابة" else "Writing"), bots)
     }
 
     // --- Smart Suggestions + Spell Correction + Cross-Layout Auto-Switch Detection ---

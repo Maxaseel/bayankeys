@@ -213,6 +213,7 @@ class BayanInputMethodService :
                 val clips by repository.clipboardItems.collectAsState(initial = emptyList())
                 val passwordEntries by repository.passwordEntries.collectAsState(initial = emptyList())
                 val customBots by repository.customBots.collectAsState(initial = emptyList())
+                val botGroups by repository.botGroups.collectAsState(initial = emptyList())
 
                 CompositionLocalProvider(LocalBayanFontFamily provides fontFamilyFor(themeConfig.fontStyle)) {
                 BayanKeyboardView(
@@ -225,7 +226,8 @@ class BayanInputMethodService :
                     gradualPasteConfig = currentGradualConfig,
                     clipboardItems = clips,
                     passwordEntries = passwordEntries,
-                    customBots = customBots,
+                    customBots = com.example.data.model.visibleKeyboardBots(customBots, botGroups),
+                    botGroups = botGroups.filter { it.isVisible },
                     isPreviewMode = false,
                     onKeyText = ::handleTextInput,
                     onDecorationStyleSelected = { styleIndex ->

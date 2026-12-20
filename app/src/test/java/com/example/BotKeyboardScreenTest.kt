@@ -1,0 +1,85 @@
+package com.example
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import com.example.data.model.BotGroupItem
+import com.example.data.model.CustomBotItem
+import com.example.data.model.KeyboardSizeConfig
+import com.example.data.model.KeyboardThemeConfig
+import com.example.data.model.ToolbarAction
+import com.example.data.model.ToolbarVisibilityConfig
+import com.example.data.model.visibleKeyboardBots
+import com.example.ime.BayanKeyboardView
+import com.example.ime.KeyboardPanel
+import com.example.ime.KeyboardUiState
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class BotKeyboardScreenTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun groupShortcutsRunOnlyVisibleBotsAndUpdateLive() {
+        val groups = mutableStateListOf(BotGroupItem(id = 1, name = "Writing"), BotGroupItem(id = 2, name = "Editing"))
+        val bots = mutableStateListOf(
+            CustomBotItem(id = 1, name = "Writer", prompt = "Write", groupId = 1, isPinnedToToolbar = false),
+            CustomBotItem(id = 2, name = "Editor", prompt = "Edit", groupId = 2, isPinnedToToolbar = false)
+        )
+        var state by mutableStateOf(KeyboardUiState())
+        var invoked = 0L
+        var manageCount = 0
+        compose.setContent {
+            MaterialTheme {
+                BayanKeyboardView(
+                    state = state, themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                    toolbarConfig = ToolbarVisibilityConfig(order = listOf(ToolbarAction.BOTS)),
+                    clipboardItems = emptyList(), customBots = visibleKeyboardBots(bots, groups),
+                    botGroups = groups.filter { it.isVisible }, isPreviewMode = true,
+                    onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                    onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                    onRunCustomBot = { invoked = it.id }, onOpenBotsManager = { manageCount++ }, onTranslateClick = {}, onSelectTranslateTarget = {},
+                    onUndoAiClick = {}, onPanelChange = { state = state.copy(panel = it) },
+                    onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
+                )
+            }
+        }
+        compose.onNodeWithTag("keyboard_bot_group_1").performClick()
+        compose.onNodeWithTag("keyboard_custom_bot_1").performClick()
+        compose.runOnIdle { assertEquals(1L, invoked) }
+        compose.onNodeWithTag("keyboard_bot_group_2").performClick()
+        compose.onNodeWithTag("keyboard_custom_bot_1").assertDoesNotExist()
+        compose.onNodeWithTag("keyboard_custom_bot_2").performClick()
+        compose.runOnIdle { assertEquals(2L, invoked); state = state.copy(isAiBusy = true) }
+        compose.onNodeWithTag("keyboard_custom_bot_2").assertIsNotEnabled()
+        compose.runOnIdle { state = state.copy(isAiBusy = false); bots[1] = bots[1].copy(isVisible = false) }
+        compose.onNodeWithTag("keyboard_custom_bot_2").assertDoesNotExist()
+        compose.runOnIdle { bots[1] = bots[1].copy(isVisible = true) }
+        compose.onNodeWithTag("keyboard_custom_bot_2").assertExists()
+        compose.runOnIdle { groups[1] = groups[1].copy(isVisible = false) }
+        compose.onNodeWithTag("keyboard_bot_group_2").assertDoesNotExist()
+        compose.onNodeWithTag("keyboard_custom_bot_2").assertDoesNotExist()
+        compose.runOnIdle { groups[1] = groups[1].copy(isVisible = true) }
+        compose.onNodeWithTag("keyboard_bot_group_2").performClick()
+        compose.onNodeWithTag("keyboard_custom_bot_2").assertExists()
+        compose.runOnIdle { assertEquals(KeyboardPanel.BOTS, state.panel) }
+        compose.runOnIdle {
+            groups[0] = groups[0].copy(isVisible = false)
+            groups[1] = groups[1].copy(isVisible = false)
+        }
+        compose.onNodeWithTag("keyboard_manage_bots").performClick()
+        compose.runOnIdle { assertEquals(1, manageCount) }
+    }
+}

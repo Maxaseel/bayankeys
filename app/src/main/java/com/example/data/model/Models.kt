@@ -1207,15 +1207,37 @@ data class CustomBotItem(
     val knowledgeSources: List<BotKnowledgeSource> = emptyList(),
     val isPinnedToToolbar: Boolean = true,
     val groupId: Long? = null,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isVisible: Boolean = true,
+    val sortOrder: Int = 0
 )
 
 data class BotGroupItem(
     val id: Long = 0,
     val name: String,
     val accentArgb: Long = 0xFF659BF5,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isVisible: Boolean = true
 )
+
+fun visibleKeyboardBots(bots: List<CustomBotItem>, groups: List<BotGroupItem>): List<CustomBotItem> {
+    val visibleGroups = groups.filter { it.isVisible }.map { it.id }.toSet()
+    return bots.filter { it.isVisible && (it.groupId == null || it.groupId in visibleGroups) }
+}
+
+fun writingBotTemplates(isAr: Boolean): List<CustomBotItem> {
+    val templates = listOf(
+        listOf("إعادة صياغة", "Rephrase", "أعد صياغة النص لتحسينه مع الحفاظ على معناه الأصلي.", "Rewrite the text while preserving its meaning."),
+        listOf("تقصير", "Shorten", "اختصر النص مع الحفاظ على أفكاره الأساسية.", "Shorten the text while preserving its main ideas."),
+        listOf("التوسع", "Expand", "وسع النص بمزيد من التفاصيل مع الحفاظ على معناه.", "Expand the text with relevant detail while preserving its meaning."),
+        listOf("التحقق من القواعد النحوية", "Grammar", "صحح القواعد النحوية والأخطاء الإملائية في النص.", "Correct grammar and spelling in the text."),
+        listOf("تغيير النغمة", "Change tone", "حسّن نغمة النص مع الحفاظ على معناه.", "Improve the tone of the text while preserving its meaning."),
+        listOf("ملخص", "Summarize", "لخص النص بإيجاز مع الحفاظ على النقاط الأساسية.", "Summarize the text concisely while retaining the key points.")
+    )
+    return templates.mapIndexed { index, value ->
+        CustomBotItem(name = value[if (isAr) 0 else 1], prompt = value[if (isAr) 2 else 3], iconOption = BotIconOption.CONTENT_CREATOR, isPinnedToToolbar = false, sortOrder = index)
+    }
+}
 
 enum class BuiltinBotAction(
     val id: String,

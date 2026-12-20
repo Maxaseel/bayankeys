@@ -73,6 +73,7 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
@@ -84,6 +85,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -104,6 +106,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -323,6 +326,7 @@ fun BayanKeyboardView(
     clipboardItems: List<ClipboardEntity>,
     passwordEntries: List<PasswordEntryItem> = emptyList(),
     customBots: List<CustomBotItem> = emptyList(),
+    botGroups: List<com.example.data.model.BotGroupItem> = emptyList(),
     isPreviewMode: Boolean = false,
     onKeyText: (String) -> Unit,
     onBackspace: () -> Unit,
@@ -401,6 +405,10 @@ fun BayanKeyboardView(
     // Keep the clipboard position when the panel is closed and opened again.
     val clipboardListState = rememberLazyStaggeredGridState()
     var commaQuickActionsOpen by remember { mutableStateOf(false) }
+    var selectedBotGroupId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(botGroups, selectedBotGroupId) {
+        if (selectedBotGroupId != null && botGroups.none { it.id == selectedBotGroupId }) selectedBotGroupId = null
+    }
     LaunchedEffect(state.panel) {
         if (state.panel != KeyboardPanel.KEYS) commaQuickActionsOpen = false
     }
@@ -458,6 +466,8 @@ fun BayanKeyboardView(
                     toolbarConfig = toolbarConfig,
                     sizeConfig = sizeConfig,
                     customBots = customBots,
+                    botGroups = botGroups,
+                    selectedBotGroupId = selectedBotGroupId,
                     palette = palette,
                     isArabicUi = isArabicUi,
                     isPreviewMode = isPreviewMode,
@@ -490,7 +500,13 @@ fun BayanKeyboardView(
                     },
                     onPanelChange = { panel ->
                         performHaptic()
+                        if (panel == KeyboardPanel.BOTS) selectedBotGroupId = null
                         onPanelChange(panel)
+                    },
+                    onOpenBotGroup = { groupId ->
+                        performHaptic()
+                        selectedBotGroupId = groupId
+                        onPanelChange(KeyboardPanel.BOTS)
                     },
                     onOpenSettings = onOpenSettings
                 )
@@ -685,6 +701,9 @@ fun BayanKeyboardView(
                 KeyboardPanel.BOTS -> {
                     KeyboardBotsPanel(
                         customBots = customBots,
+                        botGroups = botGroups,
+                        selectedGroupId = selectedBotGroupId,
+                        onSelectGroup = { selectedBotGroupId = it },
                         isAiBusy = state.isAiBusy,
                         palette = palette,
                         height = panelHeight + 14.dp,
@@ -1090,6 +1109,8 @@ private fun KeyboardToolbar(
     toolbarConfig: ToolbarVisibilityConfig,
     sizeConfig: KeyboardSizeConfig,
     customBots: List<CustomBotItem>,
+    botGroups: List<com.example.data.model.BotGroupItem>,
+    selectedBotGroupId: Long?,
     palette: ResolvedKeyboardPalette,
     isArabicUi: Boolean,
     isPreviewMode: Boolean,
@@ -1100,6 +1121,7 @@ private fun KeyboardToolbar(
     onToggleTranslateTarget: () -> Unit,
     onUndoAiClick: () -> Unit,
     onPanelChange: (KeyboardPanel) -> Unit,
+    onOpenBotGroup: (Long) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val visibleActions = remember(toolbarConfig) {
@@ -1237,6 +1259,21 @@ private fun KeyboardToolbar(
                                 palette = palette,
                                 onClick = { onRunCustomBot(bot) }
                             )
+                        }
+                        botGroups.forEach { group ->
+                            val groupActive = active && selectedBotGroupId == group.id
+                            Surface(
+                                onClick = { onOpenBotGroup(group.id) },
+                                shape = toolbarStyleShape(sizeConfig.toolbarButtonStyle),
+                                color = if (groupActive) palette.accent.copy(alpha = 0.35f) else toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette),
+                                border = toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, Color(group.accentArgb)),
+                                modifier = Modifier.height(btnSize).testTag("keyboard_bot_group_${group.id}")
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = palette.text, modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale))
+                                    Text(group.name, color = palette.text, fontSize = if (isPreviewMode) 8.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
 
@@ -5354,6 +5391,9 @@ private fun KeyboardReplyPanel(
 @Composable
 private fun KeyboardBotsPanel(
     customBots: List<CustomBotItem>,
+    botGroups: List<com.example.data.model.BotGroupItem>,
+    selectedGroupId: Long?,
+    onSelectGroup: (Long?) -> Unit,
     isAiBusy: Boolean,
     palette: ResolvedKeyboardPalette,
     height: Dp,
@@ -5363,6 +5403,7 @@ private fun KeyboardBotsPanel(
     onManageBots: () -> Unit,
     onClose: () -> Unit
 ) {
+    val visibleBots = if (selectedGroupId == null) customBots.filter { it.groupId == null } else customBots.filter { it.groupId == selectedGroupId }.sortedWith(compareBy({ it.sortOrder }, { -it.updatedAt }))
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -5391,13 +5432,16 @@ private fun KeyboardBotsPanel(
                 )
             }
             Text(
-                text = "مساعد روبوت",
+                text = botGroups.firstOrNull { it.id == selectedGroupId }?.name ?: "مساعد روبوت",
                 color = palette.text,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = LocalBayanFontFamily.current,
                 modifier = Modifier.weight(1f)
             )
+            if (selectedGroupId != null) {
+                TextButton(onClick = { onSelectGroup(null) }) { Text("رجوع", color = palette.text, fontSize = 10.sp) }
+            }
             Surface(
                 onClick = onCreateBot,
                 shape = RoundedCornerShape(8.dp),
@@ -5418,21 +5462,20 @@ private fun KeyboardBotsPanel(
                     )
                 }
             }
-            if (customBots.isNotEmpty()) {
-                Surface(
-                    onClick = onManageBots,
-                    shape = RoundedCornerShape(8.dp),
-                    color = palette.specialKey,
-                    contentColor = palette.text
-                ) {
-                    Text(
-                        text = "إدارة",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = LocalBayanFontFamily.current,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+            Surface(
+                onClick = onManageBots,
+                shape = RoundedCornerShape(8.dp),
+                color = palette.specialKey,
+                contentColor = palette.text,
+                modifier = Modifier.testTag("keyboard_manage_bots")
+            ) {
+                Text(
+                    text = "إدارة",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = LocalBayanFontFamily.current,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
             Box(
                 modifier = Modifier
@@ -5460,7 +5503,7 @@ private fun KeyboardBotsPanel(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             contentPadding = PaddingValues(bottom = 4.dp)
         ) {
-            if (customBots.isEmpty()) {
+            if (customBots.isEmpty() && botGroups.isEmpty()) {
                 item(span = { GridItemSpan(2) }, key = "bot_promo_banner") {
                     Surface(
                         onClick = onCreateBot,
@@ -5519,7 +5562,17 @@ private fun KeyboardBotsPanel(
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
                 }
-                items(customBots, key = { "custom_bot_${it.id}" }) { bot ->
+                if (selectedGroupId == null) {
+                    items(botGroups, key = { "bot_group_${it.id}" }) { group ->
+                        Surface(onClick = { onSelectGroup(group.id) }, shape = RoundedCornerShape(12.dp), color = palette.key, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                            Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                                Text(group.name, color = palette.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                items(visibleBots, key = { "custom_bot_${it.id}" }) { bot ->
                     val botColor = Color(bot.accentArgb)
                     Surface(
                         onClick = { onRunCustomBot(bot) },
@@ -5529,6 +5582,7 @@ private fun KeyboardBotsPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
+                            .testTag("keyboard_custom_bot_${bot.id}")
                             .border(1.dp, botColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                     ) {
                         Row(
@@ -5577,6 +5631,7 @@ private fun KeyboardBotsPanel(
                 }
             }
 
+            if (selectedGroupId == null) {
             item(span = { GridItemSpan(2) }, key = "builtin_ai_header") {
                 Text(
                     text = "أدوات الذكاء السريعة",
@@ -5623,6 +5678,7 @@ private fun KeyboardBotsPanel(
                         )
                     }
                 }
+            }
             }
         }
     }

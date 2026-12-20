@@ -13,6 +13,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -261,6 +262,7 @@ private fun BayanAppShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
     var editingBot by remember { mutableStateOf<CustomBotItem?>(null) }
+    var newBotGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val micLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -389,6 +391,7 @@ private fun BayanAppShell(
     LaunchedEffect(pendingCreateBot) {
         if (pendingCreateBot) {
             editingBot = null
+            newBotGroupId = null
             navController.navigate(Routes.CREATE_BOT) { launchSingleTop = true }
             onCreateBotHandled()
         }
@@ -813,12 +816,14 @@ private fun BayanAppShell(
                             botTestBusy = botTestBusy,
                             botTestResult = botTestResult,
                             onBack = { navController.popBackStack() },
-                            onCreateBotClick = {
+                            onCreateBotClick = { groupId ->
                                 editingBot = null
+                                newBotGroupId = groupId
                                 navController.navigate(Routes.CREATE_BOT)
                             },
                             onEditBotClick = { bot ->
                                 editingBot = bot
+                                newBotGroupId = null
                                 navController.navigate(Routes.CREATE_BOT)
                             },
                             onTogglePinBot = viewModel::toggleBotPinnedToToolbar,
@@ -826,6 +831,10 @@ private fun BayanAppShell(
                             onCreateBotGroup = viewModel::saveBotGroup,
                             onDeleteBotGroup = viewModel::deleteBotGroup,
                             onChangeBotGroup = viewModel::setCustomBotGroup,
+                            onToggleBotVisibility = viewModel::toggleBotVisibility,
+                            onToggleGroupVisibility = viewModel::toggleGroupVisibility,
+                            onReorderGroupBots = viewModel::reorderGroupBots,
+                            onCreateWritingGroup = viewModel::createWritingBotGroup,
                             onTestBot = viewModel::testCustomBot,
                             onClearBotTestResult = viewModel::clearBotTestResult,
                             onRunBuiltinActionInPlayground = { action ->
@@ -847,9 +856,11 @@ private fun BayanAppShell(
                                     iconOption = iconOption,
                                     accentArgb = accentArgb,
                                     knowledgeSources = sources,
-                                    isPinnedToToolbar = pinned
+                                    isPinnedToToolbar = pinned,
+                                    groupId = if (id == 0L) newBotGroupId else null
                                 )
                                 editingBot = null
+                                newBotGroupId = null
                                 navController.popBackStack()
                             }
                         )

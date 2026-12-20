@@ -90,7 +90,9 @@ data class CustomBotEntity(
     val knowledgeSourcesJson: String = "[]",
     val isPinnedToToolbar: Boolean = true,
     @ColumnInfo(defaultValue = "NULL") val groupId: Long? = null,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "1") val isVisible: Boolean = true,
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0
 )
 
 @Entity(tableName = "bot_groups")
@@ -98,5 +100,6 @@ data class BotGroupEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val accentArgb: Long = 0xFF659BF5,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "1") val isVisible: Boolean = true
 )

@@ -232,6 +232,36 @@ interface BayanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomBot(bot: CustomBotEntity): Long
 
+    @Transaction
+    suspend fun saveCustomBotPreservingGroup(bot: CustomBotEntity): Long {
+        require(bot.groupId == null || getBotGroupById(bot.groupId) != null) { "Bot group no longer exists" }
+        val previous = if (bot.id != 0L) getCustomBotById(bot.id) else null
+        val previousGroupId = previous?.groupId
+        val groupId = bot.groupId ?: previousGroupId?.takeIf { getBotGroupById(it) != null }
+        return insertCustomBot(bot.copy(groupId = groupId, isVisible = previous?.isVisible ?: bot.isVisible, sortOrder = previous?.sortOrder ?: bot.sortOrder))
+    }
+
+    @Query("UPDATE custom_bots SET isPinnedToToolbar = NOT isPinnedToToolbar, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun toggleCustomBotPinned(id: Long, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE custom_bots SET isVisible = NOT isVisible WHERE id = :id")
+    suspend fun toggleCustomBotVisibility(id: Long)
+
+    @Query("UPDATE bot_groups SET isVisible = NOT isVisible WHERE id = :id")
+    suspend fun toggleBotGroupVisibility(id: Long)
+
+    @Query("SELECT id FROM custom_bots WHERE groupId = :groupId")
+    suspend fun getBotIdsInGroup(groupId: Long): List<Long>
+
+    @Query("UPDATE custom_bots SET sortOrder = :position WHERE id = :botId AND groupId = :groupId")
+    suspend fun updateBotOrder(groupId: Long, botId: Long, position: Int)
+
+    @Transaction
+    suspend fun reorderGroupBots(groupId: Long, botIds: List<Long>) {
+        require(botIds.size == botIds.toSet().size && botIds.toSet() == getBotIdsInGroup(groupId).toSet()) { "Group members changed" }
+        botIds.forEachIndexed { position, id -> updateBotOrder(groupId, id, position) }
+    }
+
     @Query("DELETE FROM custom_bots WHERE id = :id")
     suspend fun deleteCustomBot(id: Long)
 
@@ -241,9 +271,35 @@ interface BayanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBotGroup(group: BotGroupEntity): Long
 
+    @Transaction
+    suspend fun createBotGroupWithMembers(group: BotGroupEntity, bots: List<CustomBotEntity>): Long {
+        val groupId = insertBotGroup(group)
+        bots.forEach { insertCustomBot(it.copy(id = 0, groupId = groupId)) }
+        return groupId
+    }
+
+    @Query("SELECT * FROM bot_groups WHERE id = :id LIMIT 1")
+    suspend fun getBotGroupById(id: Long): BotGroupEntity?
+
     @Query("DELETE FROM bot_groups WHERE id = :id")
     suspend fun deleteBotGroup(id: Long)
 
+    @Query("UPDATE custom_bots SET groupId = NULL WHERE groupId = :id")
+    suspend fun clearBotGroup(id: Long)
+
+    @Transaction
+    suspend fun deleteBotGroupAndUnassign(id: Long) {
+        clearBotGroup(id)
+        deleteBotGroup(id)
+    }
+
     @Query("UPDATE custom_bots SET groupId = :groupId, updatedAt = :updatedAt WHERE id = :botId")
     suspend fun setCustomBotGroup(botId: Long, groupId: Long?, updatedAt: Long = System.currentTimeMillis())
+
+    @Transaction
+    suspend fun assignCustomBotGroup(botId: Long, groupId: Long?) {
+        require(getCustomBotById(botId) != null) { "Bot no longer exists" }
+        require(groupId == null || getBotGroupById(groupId) != null) { "Bot group no longer exists" }
+        setCustomBotGroup(botId, groupId)
+    }
 }
