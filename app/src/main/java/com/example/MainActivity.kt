@@ -92,6 +92,7 @@ import com.example.ui.screens.ExtensionsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PasswordManagerScreen
 import com.example.ui.screens.ThemeStudioScreen
+import com.example.ui.screens.AppAppearanceScreen
 import com.example.ui.screens.TranscriptionScreen
 import com.example.ui.theme.BayanTheme
 
@@ -101,6 +102,7 @@ private object Routes {
     const val EXTENSIONS = "extensions"
     const val AI_API = "ai_api"
     const val THEME = "theme"
+    const val APP_APPEARANCE = "app_appearance"
     const val CLIPBOARD = "clipboard"
     const val PASSWORDS = "passwords"
     const val BACKUP = "backup"
@@ -156,6 +158,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appUiLang by viewModel.appUiLanguage.collectAsStateWithLifecycle()
             val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
+            val appAccentColor by viewModel.appAccentColor.collectAsStateWithLifecycle()
+            val appBackgroundStyle by viewModel.appBackgroundStyle.collectAsStateWithLifecycle()
             val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
             val pendingMic by pendingMicRequest.collectAsStateWithLifecycle()
             val openPasswords by pendingOpenPasswords.collectAsStateWithLifecycle()
@@ -166,7 +170,9 @@ class MainActivity : ComponentActivity() {
 
             BayanTheme(
                 themeMode = appThemeMode,
-                customAccentColor = Color(themeConfig.accentArgb),
+                customAccentColor = appAccentColor?.let { Color(it) }
+                    ?: Color(themeConfig.accentArgb).takeIf { appThemeMode == ThemeMode.CUSTOM },
+                backgroundStyle = appBackgroundStyle,
                 fontStyle = themeConfig.fontStyle
             ) {
                 CompositionLocalProvider(
@@ -288,6 +294,8 @@ private fun BayanAppShell(
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
     val userKeyboardThemes by viewModel.userKeyboardThemes.collectAsStateWithLifecycle()
     val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
+    val appAccentColor by viewModel.appAccentColor.collectAsStateWithLifecycle()
+    val appBackgroundStyle by viewModel.appBackgroundStyle.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val effectiveDark = when (appThemeMode) {
         ThemeMode.DARK -> true
@@ -647,6 +655,7 @@ private fun BayanAppShell(
                             isAr = isAr,
                             onOpenAiSettings = { navigateToChild(Routes.AI_API) },
                             onOpenTheme = { navigateToChild(Routes.THEME) },
+                            onOpenAppAppearance = { navigateToChild(Routes.APP_APPEARANCE) },
                             onOpenClipboard = { navigateToChild(Routes.CLIPBOARD) },
                             onOpenBackup = { navigateToChild(Routes.BACKUP) },
                             onOpenPasswords = { navigateToChild(Routes.PASSWORDS) },
@@ -683,6 +692,18 @@ private fun BayanAppShell(
                             onSaveTranslationConfig = viewModel::saveTranslationConfig,
                             onTestTranslationConnection = viewModel::testTranslationConnection,
                             onSaveYouSearchApiKey = viewModel::saveYouSearchApiKey
+                        )
+                    }
+                    composable(Routes.APP_APPEARANCE) {
+                        AppAppearanceScreen(
+                            isAr = isAr,
+                            themeMode = appThemeMode,
+                            accentColor = appAccentColor,
+                            backgroundStyle = appBackgroundStyle,
+                            isDark = effectiveDark,
+                            onSetThemeMode = viewModel::setAppThemeMode,
+                            onSetAccentColor = viewModel::setAppAccentColor,
+                            onSetBackgroundStyle = viewModel::setAppBackgroundStyle
                         )
                     }
                     composable(Routes.THEME) {

@@ -56,6 +56,7 @@ fun ExtensionsScreen(
     isAr: Boolean,
     onOpenAiSettings: () -> Unit,
     onOpenTheme: () -> Unit,
+    onOpenAppAppearance: () -> Unit,
     onOpenClipboard: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenPasswords: () -> Unit,
@@ -76,6 +77,7 @@ fun ExtensionsScreen(
     val cards = listOf(
         ExtensionCard(Icons.Rounded.Settings, "الإعدادات والذكاء", "Settings & AI", onOpenAiSettings),
         ExtensionCard(Icons.Rounded.Palette, "المظهر واللوحة", "Appearance & Keyboard", onOpenTheme),
+        ExtensionCard(Icons.Rounded.Palette, "مظهر التطبيق", "App appearance", onOpenAppAppearance),
         ExtensionCard(Icons.Rounded.ContentPaste, "الحافظة والقاموس", "Clipboard & Dictionary", onOpenClipboard),
         ExtensionCard(Icons.Rounded.CloudUpload, "النسخ الاحتياطي", "Backup & Restore", onOpenBackup),
         ExtensionCard(Icons.Rounded.Lock, "مدير كلمات المرور", "Password Manager", onOpenPasswords),

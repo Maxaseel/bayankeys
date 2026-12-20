@@ -16,6 +16,7 @@ import com.example.data.model.AiModelCapabilities
 import com.example.data.model.AiModelPricing
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
+import com.example.data.model.AppBackgroundStyle
 import com.example.data.model.BotIconOption
 import com.example.data.model.BotKnowledgeSource
 import com.example.data.model.BuiltinBotAction
@@ -93,6 +94,12 @@ class BayanViewModel(
 
     val appThemeMode: StateFlow<ThemeMode> = settings.appThemeModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
+
+    val appAccentColor: StateFlow<Long?> = settings.appAccentColorFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val appBackgroundStyle: StateFlow<AppBackgroundStyle> = settings.appBackgroundStyleFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppBackgroundStyle.WARM)
 
     val themeConfig: StateFlow<KeyboardThemeConfig> = settings.themeConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), KeyboardThemeConfig())
@@ -958,6 +965,14 @@ class BayanViewModel(
     // Theme & Sizing
     fun setAppThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settings.setAppThemeMode(mode) }
+    }
+
+    fun setAppAccentColor(argb: Long?) {
+        viewModelScope.launch { settings.setAppAccentColor(argb) }
+    }
+
+    fun setAppBackgroundStyle(style: AppBackgroundStyle) {
+        viewModelScope.launch { settings.setAppBackgroundStyle(style) }
     }
 
     fun setThemeMode(mode: ThemeMode) {

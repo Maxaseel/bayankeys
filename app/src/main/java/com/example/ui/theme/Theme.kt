@@ -3,6 +3,7 @@ package com.example.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -12,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.example.data.model.KeyboardFontStyle
+import com.example.data.model.AppBackgroundStyle
 import com.example.data.model.ThemeMode
 
 private val BayanDarkColorScheme = darkColorScheme(
@@ -80,20 +82,50 @@ private val BayanMaterialShapes = Shapes(
 fun BayanTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     customAccentColor: Color? = null,
+    backgroundStyle: AppBackgroundStyle = AppBackgroundStyle.WARM,
     fontStyle: KeyboardFontStyle = KeyboardFontStyle.CAIRO,
     content: @Composable () -> Unit
 ) {
     val fontFamily = fontFamilyFor(fontStyle)
     val systemDark = isSystemInDarkTheme()
+    val colorScheme = resolveAppColorScheme(themeMode, systemDark, customAccentColor, backgroundStyle)
+
+    CompositionLocalProvider(LocalBayanFontFamily provides fontFamily) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = appTypography(fontFamily),
+            shapes = BayanMaterialShapes,
+            content = content
+        )
+    }
+}
+
+internal fun resolveAppColorScheme(
+    themeMode: ThemeMode,
+    systemDark: Boolean,
+    customAccentColor: Color?,
+    backgroundStyle: AppBackgroundStyle
+): ColorScheme {
     val useDark = when (themeMode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM, ThemeMode.CUSTOM -> systemDark
     }
 
-    val baseScheme = if (useDark) BayanDarkColorScheme else BayanLightColorScheme
-    val colorScheme = if (themeMode == ThemeMode.CUSTOM && customAccentColor != null) {
-        val accentOnColor = if (customAccentColor.luminance() > 0.48f) DeepInk else CrispWhite
+    var baseScheme = if (useDark) BayanDarkColorScheme else BayanLightColorScheme
+    if (backgroundStyle == AppBackgroundStyle.NEUTRAL || (backgroundStyle == AppBackgroundStyle.BLACK && useDark)) {
+        val black = backgroundStyle == AppBackgroundStyle.BLACK && useDark
+        val background = if (black) Color.Black else if (useDark) Color(0xFF171717) else Color(0xFFF3F3F3)
+        val surface = if (black) Color(0xFF111111) else if (useDark) Color(0xFF242424) else Color.White
+        val variant = if (black) Color(0xFF262626) else if (useDark) Color(0xFF333333) else Color(0xFFE8E8E8)
+        baseScheme = baseScheme.copy(
+            background = background, surface = surface, surfaceVariant = variant,
+            surfaceContainerLowest = background, surfaceContainerLow = surface,
+            surfaceContainer = surface, surfaceContainerHigh = variant, surfaceContainerHighest = variant
+        )
+    }
+    return if (customAccentColor != null) {
+        val accentOnColor = if (customAccentColor.luminance() > 0.179f) Color.Black else CrispWhite
         val accentContainerOnColor = if (useDark) Color(0xFFE2F4EF) else Color(0xFF102D27)
         baseScheme.copy(
             primary = customAccentColor,
@@ -106,12 +138,4 @@ fun BayanTheme(
         baseScheme
     }
 
-    CompositionLocalProvider(LocalBayanFontFamily provides fontFamily) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = appTypography(fontFamily),
-            shapes = BayanMaterialShapes,
-            content = content
-        )
-    }
 }

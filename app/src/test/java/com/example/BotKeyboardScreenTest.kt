@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.platform.LocalConfiguration
 import com.example.data.model.BotGroupItem
 import com.example.data.model.CustomBotItem
@@ -26,7 +28,9 @@ import com.example.data.model.visibleKeyboardBots
 import com.example.ime.BayanKeyboardView
 import com.example.ime.KeyboardPanel
 import com.example.ime.KeyboardUiState
+import com.example.ime.moveBotGroupInToolbar
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,5 +130,38 @@ class BotKeyboardScreenTest {
         compose.onNodeWithTag("keyboard_bot_groups_row").assertDoesNotExist()
         compose.onNodeWithTag("keyboard_manage_bots").performClick()
         compose.runOnIdle { assertEquals(1, manageCount) }
+    }
+
+    @Test
+    fun longPressMovesGroupWithinThePrimaryToolbar() {
+        val groups = listOf(BotGroupItem(id = 1, name = "Writing"), BotGroupItem(id = 2, name = "Editing"))
+        val bot = CustomBotItem(id = 3, name = "Bot", prompt = "Prompt")
+        var order by mutableStateOf(emptyList<String>())
+        var state by mutableStateOf(KeyboardUiState())
+        compose.setContent {
+            MaterialTheme {
+                BayanKeyboardView(
+                    state = state, themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                    toolbarConfig = ToolbarVisibilityConfig(order = listOf(ToolbarAction.BOTS)), botToolbarOrder = order,
+                    clipboardItems = emptyList(), customBots = listOf(bot), botGroups = groups, isPreviewMode = true,
+                    onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                    onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                    onTranslateClick = {}, onSelectTranslateTarget = {}, onUndoAiClick = {},
+                    onPanelChange = { state = state.copy(panel = it) },
+                    onMoveBotGroup = { id, current, target -> order = moveBotGroupInToolbar(order, current, id, target) },
+                    onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
+                )
+            }
+        }
+        compose.onNodeWithTag("keyboard_bot_group_1").performTouchInput {
+            down(center)
+            advanceEventTime(800)
+            moveBy(Offset(250f, 0f))
+            up()
+        }
+        compose.runOnIdle {
+            assertTrue("Group should move past the other group", order.indexOf("group:1") > order.indexOf("group:2"))
+            assertEquals(KeyboardPanel.KEYS, state.panel)
+        }
     }
 }

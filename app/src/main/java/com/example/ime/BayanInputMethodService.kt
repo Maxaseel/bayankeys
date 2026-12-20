@@ -207,6 +207,7 @@ class BayanInputMethodService :
                 val themeConfig by settings.themeConfigFlow.collectAsState(initial = KeyboardThemeConfig())
                 val currentSize by settings.sizeConfigFlow.collectAsState(initial = KeyboardSizeConfig())
                 val toolbarConfig by settings.toolbarVisibilityFlow.collectAsState(initial = ToolbarVisibilityConfig())
+                val botToolbarOrder by settings.botToolbarOrderFlow.collectAsState(initial = emptyList())
                 val builtinBotOrder by settings.builtinBotOrderFlow.collectAsState(initial = BuiltinBotAction.entries)
                 val builtinBotHidden by settings.builtinBotHiddenFlow.collectAsState(initial = emptySet())
                 val currentGradualConfig by settings.gradualPasteConfigFlow.collectAsState(initial = GradualPasteConfig())
@@ -221,6 +222,10 @@ class BayanInputMethodService :
                     themeConfig = themeConfig,
                     sizeConfig = currentSize,
                     toolbarConfig = toolbarConfig,
+                    botToolbarOrder = botToolbarOrder,
+                    onMoveBotGroup = { id, order, target ->
+                        serviceScope.launch { settings.updateBotToolbarOrder { saved -> moveBotGroupInToolbar(saved, order, id, target) } }
+                    },
                     builtinBotOrder = builtinBotOrder,
                     builtinBotHidden = builtinBotHidden,
                     gradualPasteConfig = currentGradualConfig,

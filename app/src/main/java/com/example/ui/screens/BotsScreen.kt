@@ -121,9 +121,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
@@ -557,23 +559,12 @@ fun BotAssistantHubScreen(
             }
             items(botGroups, key = { "group_${it.id}" }) { group ->
                 val count = customBots.count { it.groupId == group.id }
-                Surface(onClick = { selectedGroupId = group.id }, shape = RoundedCornerShape(14.dp), color = Color.Transparent, modifier = Modifier.fillMaxWidth().testTag("bot_group_${group.id}")) {
-                    Row(modifier = Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF515FA5), Color(0xFF669B9C)))).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = Color.White)
-                        Spacer(Modifier.width(8.dp))
-                        Text(group.name, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.weight(1f))
-                        Text("$count", color = Color.White)
-                        IconButton(onClick = { runGroupOperation { onToggleGroupVisibility(group.id) } }, enabled = !groupBusy, modifier = Modifier.testTag("toggle_group_visibility_${group.id}")) {
-                            Icon(if (group.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = if (group.isVisible) pick(isAr, "إخفاء المجموعة من لوحة المفاتيح", "Hide group from keyboard") else pick(isAr, "إظهار المجموعة في لوحة المفاتيح", "Show group on keyboard"), tint = Color.White)
-                        }
-                        IconButton(onClick = { managingGroup = group }, enabled = !groupBusy, modifier = Modifier.testTag("manage_bot_group_${group.id}")) {
-                            Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "إدارة أعضاء المجموعة", "Manage group members"))
-                        }
-                        IconButton(onClick = { deletingGroup = group }, enabled = !groupBusy) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = pick(isAr, "حذف المجموعة", "Delete group"), tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
+                BotGroupCard(
+                    isAr = isAr, group = group, count = count, busy = groupBusy,
+                    onOpen = { selectedGroupId = group.id },
+                    onToggleVisibility = { runGroupOperation { onToggleGroupVisibility(group.id) } },
+                    onManage = { managingGroup = group }, onDelete = { deletingGroup = group }
+                )
             }
         }
 
@@ -833,6 +824,54 @@ fun BotAssistantHubScreen(
 }
 
 @Composable
+private fun BotGroupCard(
+    isAr: Boolean,
+    group: BotGroupItem,
+    count: Int,
+    busy: Boolean,
+    onOpen: () -> Unit,
+    onToggleVisibility: () -> Unit,
+    onManage: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuOpen by remember(group.id) { mutableStateOf(false) }
+    Surface(
+        onClick = onOpen,
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().testTag("bot_group_${group.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp)
+                .background(Brush.horizontalGradient(listOf(Color(0xFF515FA5), Color(0xFF669B9C))))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                Icon(painterResource(com.example.R.drawable.ic_bot_group), contentDescription = null, tint = Color(0xFF638FDC), modifier = Modifier.size(29.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(group.name, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(pick(isAr, "$count بوت", "$count bots"), color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = onToggleVisibility, enabled = !busy, modifier = Modifier.testTag("toggle_group_visibility_${group.id}")) {
+                Icon(if (group.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = if (group.isVisible) pick(isAr, "إخفاء المجموعة من لوحة المفاتيح", "Hide group from keyboard") else pick(isAr, "إظهار المجموعة في لوحة المفاتيح", "Show group on keyboard"), tint = Color(0xFFD4D4D4))
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }, enabled = !busy, modifier = Modifier.testTag("bot_group_menu_${group.id}")) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = pick(isAr, "خيارات المجموعة", "Group options"), tint = Color.White)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text(pick(isAr, "إدارة أعضاء المجموعة", "Manage group members")) }, onClick = { menuOpen = false; onManage() })
+                    DropdownMenuItem(text = { Text(pick(isAr, "حذف المجموعة", "Delete group")) }, onClick = { menuOpen = false; onDelete() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun GroupBotCard(
     isAr: Boolean,
     bot: CustomBotItem,
@@ -850,7 +889,7 @@ private fun GroupBotCard(
     val currentOnMove by rememberUpdatedState(onMove)
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF333333) else MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth().testTag("custom_bot_card_${bot.id}")
             .onSizeChanged { heightPx = it.height.coerceAtLeast(1) }
             .pointerInput(bot.id, canMoveUp, canMoveDown) {

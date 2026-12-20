@@ -24,6 +24,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -73,7 +75,6 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
@@ -85,7 +86,6 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -112,6 +112,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,10 +120,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.SolidColor
@@ -158,7 +161,11 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -320,6 +327,7 @@ fun BayanKeyboardView(
     themeConfig: KeyboardThemeConfig,
     sizeConfig: KeyboardSizeConfig,
     toolbarConfig: ToolbarVisibilityConfig = ToolbarVisibilityConfig(),
+    botToolbarOrder: List<String> = emptyList(),
     builtinBotOrder: List<BuiltinBotAction> = BuiltinBotAction.entries,
     builtinBotHidden: Set<BuiltinBotAction> = emptySet(),
     gradualPasteConfig: GradualPasteConfig = GradualPasteConfig(),
@@ -339,6 +347,7 @@ fun BayanKeyboardView(
     onDeleteLearnedSuggestion: (SuggestionCandidate) -> Unit = {},
     onProofreadClick: () -> Unit,
     onRunCustomBot: (CustomBotItem) -> Unit = {},
+    onMoveBotGroup: (Long, List<String>, Int) -> Unit = { _, _, _ -> },
     onRunBuiltinBotAction: (BuiltinBotAction) -> Unit = {},
     onReplyDraftChange: (String) -> Unit = {},
     onReplyQuickStyleChange: (String) -> Unit = {},
@@ -467,6 +476,7 @@ fun BayanKeyboardView(
                     sizeConfig = sizeConfig,
                     customBots = customBots,
                     botGroups = botGroups,
+                    botToolbarOrder = botToolbarOrder,
                     selectedBotGroupId = selectedBotGroupId,
                     palette = palette,
                     isArabicUi = isArabicUi,
@@ -508,6 +518,7 @@ fun BayanKeyboardView(
                         selectedBotGroupId = groupId
                         onPanelChange(KeyboardPanel.BOTS)
                     },
+                    onMoveBotGroup = onMoveBotGroup,
                     onOpenSettings = onOpenSettings
                 )
 
@@ -1110,6 +1121,7 @@ private fun KeyboardToolbar(
     sizeConfig: KeyboardSizeConfig,
     customBots: List<CustomBotItem>,
     botGroups: List<com.example.data.model.BotGroupItem>,
+    botToolbarOrder: List<String>,
     selectedBotGroupId: Long?,
     palette: ResolvedKeyboardPalette,
     isArabicUi: Boolean,
@@ -1122,6 +1134,7 @@ private fun KeyboardToolbar(
     onUndoAiClick: () -> Unit,
     onPanelChange: (KeyboardPanel) -> Unit,
     onOpenBotGroup: (Long) -> Unit,
+    onMoveBotGroup: (Long, List<String>, Int) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val visibleActions = remember(toolbarConfig) {
@@ -1143,6 +1156,14 @@ private fun KeyboardToolbar(
     val pinnedBots = remember(customBots) {
         customBots.filter { it.isPinnedToToolbar }
     }
+    val entries = remember(primaryActions, pinnedBots, botGroups, botToolbarOrder) {
+        orderedBotToolbarEntries(primaryActions, pinnedBots, botGroups, botToolbarOrder)
+    }
+    val entryKeys = entries.map { it.key }
+    val entryBounds = remember { mutableMapOf<String, Rect>() }
+    var toolbarBounds by remember { mutableStateOf<Rect?>(null) }
+    val toolbarScroll = rememberScrollState()
+    val toolbarScope = rememberCoroutineScope()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1158,27 +1179,107 @@ private fun KeyboardToolbar(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .horizontalScroll(rememberScrollState())
+                .onGloballyPositioned { toolbarBounds = it.boundsInWindow() }
+                .horizontalScroll(toolbarScroll)
                 .testTag("keyboard_primary_toolbar"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            botGroups.filter { it.isVisible }.forEach { group ->
+            entries.forEachIndexed { entryIndex, entry ->
+                val entryKey = entry.key
+                var dragOffset by remember(entryKey) { mutableFloatStateOf(0f) }
+                var dragDistance by remember(entryKey) { mutableFloatStateOf(0f) }
+                var startCenter by remember(entryKey) { mutableFloatStateOf(0f) }
+                var startScroll by remember(entryKey) { mutableIntStateOf(0) }
+                val moveModifier = if (entry is BotToolbarEntry.Group) {
+                    Modifier.pointerInput(entryKey, entryKeys) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                dragDistance = 0f
+                                dragOffset = 0f
+                                startScroll = toolbarScroll.value
+                                startCenter = entryBounds[entryKey]?.center?.x ?: 0f
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragDistance += amount.x
+                                dragOffset = dragDistance + (toolbarScroll.value - startScroll)
+                                val fingerX = startCenter + dragDistance
+                                toolbarBounds?.let { bounds ->
+                                    val delta = when {
+                                        fingerX < bounds.left + 28.dp.toPx() -> -18.dp.toPx()
+                                        fingerX > bounds.right - 28.dp.toPx() -> 18.dp.toPx()
+                                        else -> 0f
+                                    }
+                                    if (delta != 0f) toolbarScope.launch { toolbarScroll.scrollBy(delta) }
+                                }
+                            },
+                            onDragEnd = {
+                                if (kotlin.math.abs(dragDistance) > 4.dp.toPx()) {
+                                    val dropX = startCenter + dragDistance
+                                    val target = entryKeys.filter { it != entryKey }.count { key ->
+                                        entryBounds[key]?.center?.x?.let { it < dropX } == true
+                                    }
+                                    onMoveBotGroup(entry.group.id, entryKeys, target)
+                                }
+                                dragOffset = 0f
+                                dragDistance = 0f
+                            },
+                            onDragCancel = { dragOffset = 0f; dragDistance = 0f }
+                        )
+                    }.semantics {
+                        customActions = listOfNotNull(
+                            if (entryIndex > 0) CustomAccessibilityAction(if (isArabicUi) "نقل لليسار" else "Move left") {
+                                onMoveBotGroup(entry.group.id, entryKeys, entryIndex - 1); true
+                            } else null,
+                            if (entryIndex < entryKeys.lastIndex) CustomAccessibilityAction(if (isArabicUi) "نقل لليمين" else "Move right") {
+                                onMoveBotGroup(entry.group.id, entryKeys, entryIndex + 1); true
+                            } else null
+                        )
+                    }
+                } else Modifier
+                Box(
+                    modifier = Modifier.onGloballyPositioned {
+                        val origin = it.positionInWindow()
+                        entryBounds[entryKey] = Rect(origin.x, origin.y, origin.x + it.size.width, origin.y + it.size.height)
+                    }.testTag("keyboard_toolbar_entry_$entryKey")
+                        .then(moveModifier).zIndex(if (dragOffset != 0f) 1f else 0f)
+                        .graphicsLayer { translationX = dragOffset }
+                ) {
+                when (entry) {
+                is BotToolbarEntry.Group -> {
+                val group = entry.group
                 val groupActive = state.panel == KeyboardPanel.BOTS && selectedBotGroupId == group.id
+                val groupContentColor = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette, active = groupActive)
                 Surface(
                     onClick = { onOpenBotGroup(group.id) },
                     shape = toolbarStyleShape(sizeConfig.toolbarButtonStyle),
-                    color = if (groupActive) palette.accent.copy(alpha = 0.35f) else toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette),
-                    border = toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, Color(group.accentArgb)),
-                    modifier = Modifier.height(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize).widthIn(max = 160.dp).testTag("keyboard_bot_group_${group.id}")
+                    color = toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette, active = groupActive),
+                    contentColor = groupContentColor,
+                    border = if (groupActive) BorderStroke(1.5.dp, groupContentColor.copy(alpha = 0.8f)) else toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette),
+                    shadowElevation = toolbarStyleElevation(sizeConfig.toolbarButtonStyle),
+                    modifier = Modifier.height(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize).widthIn(max = 96.dp).testTag("keyboard_bot_group_${group.id}")
                 ) {
-                    Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = palette.text, modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale))
-                        Text(group.name, color = palette.text, fontSize = if (isPreviewMode) 8.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    CompositionLocalProvider(LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                        Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(painterResource(com.example.R.drawable.ic_bot_group), contentDescription = null, tint = groupContentColor, modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale))
+                            Text(group.name, color = groupContentColor, fontSize = if (isPreviewMode) 8.sp else 10.sp, fontFamily = LocalBayanFontFamily.current, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-            }
-            primaryActions.forEach { action ->
+                }
+                is BotToolbarEntry.Bot -> {
+                    val bot = entry.bot
+                    ToolbarBotIconButton(
+                        icon = botIconVector(bot.iconOption), contentDescription = bot.name,
+                        iconColor = Color(bot.accentArgb), active = false, enabled = !state.isAiBusy,
+                        size = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize,
+                        iconSize = (if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale,
+                        style = sizeConfig.toolbarButtonStyle, palette = palette, onClick = { onRunCustomBot(bot) }
+                    )
+                }
+                is BotToolbarEntry.Action -> {
+                val action = entry.action
                 when (action) {
                     ToolbarAction.PROOFREAD -> {
                         val buttonSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
@@ -1261,21 +1362,6 @@ private fun KeyboardToolbar(
                                 )
                             }
                         )
-                        pinnedBots.forEach { bot ->
-                            val botColor = Color(bot.accentArgb)
-                            ToolbarBotIconButton(
-                                icon = botIconVector(bot.iconOption),
-                                contentDescription = bot.name,
-                                iconColor = botColor,
-                                active = false,
-                                enabled = !state.isAiBusy,
-                                size = btnSize,
-                                iconSize = (if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale,
-                                style = sizeConfig.toolbarButtonStyle,
-                                palette = palette,
-                                onClick = { onRunCustomBot(bot) }
-                            )
-                        }
                     }
 
                     ToolbarAction.CLIPBOARD -> {
@@ -1482,6 +1568,9 @@ private fun KeyboardToolbar(
                             )
                         }
                     }
+                }
+                }
+                }
                 }
             }
         }
@@ -5567,7 +5656,7 @@ private fun KeyboardBotsPanel(
                     items(botGroups, key = { "bot_group_${it.id}" }) { group ->
                         Surface(onClick = { onSelectGroup(group.id) }, shape = RoundedCornerShape(12.dp), color = palette.key, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                             Row(modifier = Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                                Icon(painterResource(com.example.R.drawable.ic_bot_group), contentDescription = null, tint = palette.text, modifier = Modifier.size(20.dp))
                                 Text(group.name, color = palette.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }

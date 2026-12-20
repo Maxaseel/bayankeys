@@ -111,5 +111,14 @@ class BotGroupsScreenTest {
             assertFalse(groups.first().isVisible)
             assertEquals(true, bots.first { it.id == 2L }.isVisible)
         }
+        compose.onNodeWithTag("bot_group_menu_1").performClick()
+        compose.onNodeWithText("Manage group members").performClick()
+        compose.onNodeWithText("Members of Work").assertExists()
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithTag("bot_group_menu_1").performClick()
+        compose.onNodeWithText("Delete group").performClick()
+        compose.onNodeWithText("Delete group?").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(1, groups.size) }
     }
 }

@@ -627,6 +627,16 @@ enum class KeyboardFontStyle(
     }
 }
 
+enum class AppBackgroundStyle(val id: String, val labelAr: String, val labelEn: String) {
+    WARM("warm", "دافئ", "Warm"),
+    NEUTRAL("neutral", "محايد", "Neutral"),
+    BLACK("black", "أسود", "Black");
+
+    companion object {
+        fun fromId(id: String?): AppBackgroundStyle = entries.firstOrNull { it.id == id } ?: WARM
+    }
+}
+
 data class KeyboardThemeConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val presetId: String = KeyboardThemePresets.midnightEmerald.id,

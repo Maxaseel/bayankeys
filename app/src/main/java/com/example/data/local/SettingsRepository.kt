@@ -17,6 +17,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
+import com.example.data.model.AppBackgroundStyle
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.KeyboardBackgroundMode
 import com.example.data.model.GradualPasteConfig
@@ -62,6 +63,8 @@ class SettingsRepository(private val context: Context) {
         // Theme
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
+        val APP_ACCENT_COLOR = longPreferencesKey("app_accent_color")
+        val APP_BACKGROUND_STYLE = stringPreferencesKey("app_background_style")
         val PRESET_ID = stringPreferencesKey("preset_id")
         val BG_ARGB = longPreferencesKey("bg_argb")
         val KEY_ARGB = longPreferencesKey("key_argb")
@@ -133,6 +136,7 @@ class SettingsRepository(private val context: Context) {
         // Toolbar Icon Visibility & Order
         val TB_ORDER = stringPreferencesKey("tb_order")
         val TB_HIDDEN = stringPreferencesKey("tb_hidden")
+        val BOT_TOOLBAR_ORDER = stringPreferencesKey("bot_toolbar_order")
         val BOT_ACTION_ORDER = stringPreferencesKey("bot_action_order")
         val BOT_ACTION_HIDDEN = stringPreferencesKey("bot_action_hidden")
         val TB_SHOW_PROOFREAD = booleanPreferencesKey("tb_show_proofread")
@@ -163,6 +167,19 @@ class SettingsRepository(private val context: Context) {
         prefs[Keys.APP_THEME_MODE]?.let { id ->
             ThemeMode.entries.firstOrNull { it.id == id }
         } ?: ThemeMode.DARK
+    }
+
+    val appAccentColorFlow: Flow<Long?> = context.bayanDataStore.data.map { it[Keys.APP_ACCENT_COLOR] }
+    val appBackgroundStyleFlow: Flow<AppBackgroundStyle> = context.bayanDataStore.data.map { AppBackgroundStyle.fromId(it[Keys.APP_BACKGROUND_STYLE]) }
+
+    suspend fun setAppAccentColor(argb: Long?) {
+        context.bayanDataStore.edit { prefs ->
+            if (argb == null) prefs.remove(Keys.APP_ACCENT_COLOR) else prefs[Keys.APP_ACCENT_COLOR] = (argb and 0xFFFFFFL) or 0xFF000000L
+        }
+    }
+
+    suspend fun setAppBackgroundStyle(style: AppBackgroundStyle) {
+        context.bayanDataStore.edit { it[Keys.APP_BACKGROUND_STYLE] = style.id }
     }
 
     val themeConfigFlow: Flow<KeyboardThemeConfig> = context.bayanDataStore.data.map { prefs ->
@@ -304,6 +321,17 @@ class SettingsRepository(private val context: Context) {
     }
 
     val toolbarVisibilityFlow: Flow<ToolbarVisibilityConfig> = context.bayanDataStore.data.map(::readToolbarVisibility)
+
+    val botToolbarOrderFlow: Flow<List<String>> = context.bayanDataStore.data.map { prefs ->
+        prefs[Keys.BOT_TOOLBAR_ORDER].orEmpty().split(',').filter { it.isNotBlank() }.distinct()
+    }
+
+    suspend fun updateBotToolbarOrder(transform: (List<String>) -> List<String>) {
+        context.bayanDataStore.edit { prefs ->
+            val current = prefs[Keys.BOT_TOOLBAR_ORDER].orEmpty().split(',').filter { it.isNotBlank() }.distinct()
+            prefs[Keys.BOT_TOOLBAR_ORDER] = transform(current).distinct().joinToString(",")
+        }
+    }
 
     private fun readToolbarVisibility(prefs: Preferences): ToolbarVisibilityConfig {
         val rawOrder = prefs[Keys.TB_ORDER]
