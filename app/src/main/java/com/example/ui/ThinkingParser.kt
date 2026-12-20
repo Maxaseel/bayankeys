@@ -14,9 +14,9 @@ data class ParsedAssistantText(
 object ThinkingParser {
     private val textHeader = Regex("(?im)^[ \\t]*(Thinking Process|Thought|Reasoning)\\s*:")
     private val finalHeader = Regex("(?im)^[ \\t]*(?:Final(?: Answer)?|Answer|Response)\\s*:")
-    private val xmlOpen = Regex("(?i)<think\\s*>")
-    private val xmlClose = Regex("(?i)</think\\s*>")
-    private val xmlOpenPrefix = "<think"
+    private val xmlOpen = Regex("(?i)<(?:think|thinking|reasoning)\\s*>")
+    private val xmlClose = Regex("(?i)</(?:think|thinking|reasoning)\\s*>")
+    private val xmlOpenPrefixes = listOf("<think", "<thinking", "<reasoning")
     private val textHeaders = listOf("Thinking Process:", "Thought:", "Reasoning:")
 
     fun parse(text: String): ParsedAssistantText {
@@ -129,8 +129,8 @@ object ThinkingParser {
         val tagStart = value.lastIndexOf('<')
         if (tagStart < 0) return null
         val suffix = value.substring(tagStart)
-        val isTagPrefix = xmlOpenPrefix.startsWith(suffix, ignoreCase = true) ||
-            suffix.matches(Regex("(?i)<think\\s*"))
+        val isTagPrefix = xmlOpenPrefixes.any { it.startsWith(suffix, ignoreCase = true) } ||
+            suffix.matches(Regex("(?i)<(?:think|thinking|reasoning)\\s*"))
         return tagStart.takeIf { isTagPrefix }
     }
 

@@ -1225,11 +1225,7 @@ private fun ChatMessageBubble(
                 Text("Bayan · AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // Supports tagged and plain-text reasoning labels during live generation.
-            var parsedText by remember(message.id) { mutableStateOf(ParsedAssistantText()) }
-            LaunchedEffect(message.id, message.text) {
-                val source = message.text
-                parsedText = withContext(Dispatchers.Default) { ThinkingParser.parse(source) }
-            }
+            val parsedText = remember(message.id, message.text) { ThinkingParser.parse(message.text) }
             val thought = parsedText.thinking
             val body = parsedText.answer
             if (showThinking && !thought.isNullOrBlank()) {
