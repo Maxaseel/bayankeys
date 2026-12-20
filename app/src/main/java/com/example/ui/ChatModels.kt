@@ -9,8 +9,15 @@ data class ChatMessage(
     val isUser: Boolean,
     val attachments: List<ChatAttachment> = emptyList(),
     val isError: Boolean = false,
-    val responseIncomplete: Boolean = false
+    val responseIncomplete: Boolean = false,
+    val reasoning: String = ""
 )
+
+internal fun ChatMessage.parsedAssistant(streaming: Boolean = false): ParsedAssistantText =
+    ThinkingParser.parse(text, reasoning, streaming)
+
+internal fun ChatMessage.chatInputText(): String =
+    if (isUser) text else parsedAssistant().answer
 
 data class ChatAttachment(
     val uri: Uri,

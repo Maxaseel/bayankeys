@@ -81,4 +81,33 @@ class MessageContentParserTest {
         assertTrue(normalized.contains(source))
         assertEquals(source, com.example.ui.splitChatResponseMedia(normalized).single { it.imageSource != null }.imageSource)
     }
+
+    @Test
+    fun `separates reasoning-only deltas even when no content property exists`() {
+        val reason = JSONObject().put("reasoning_content", "working ")
+        assertEquals(ProviderChatContent(reasoning = "working "), parseProviderChatContent(reason))
+        reason.put("content", JSONObject.NULL)
+        assertEquals(ProviderChatContent(reasoning = "working "), parseProviderChatContent(reason))
+        reason.put("content", "the answer")
+        assertEquals(ProviderChatContent("the answer", "working "), parseProviderChatContent(reason))
+    }
+
+    @Test
+    fun `separates Claude and Gemini blocks and preserves generated images`() {
+        val parts = """[{"type":"thinking","thinking":"first "},{"thought":true,"text":"second"},{"type":"text","text":"النتيجة"},{"image_url":{"url":"https://example.com/image.png"}}]"""
+        val parsed = parseProviderChatContent(parts)
+        assertEquals("first second", parsed.reasoning)
+        assertEquals("النتيجة", parsed.answer.substringBefore('\n'))
+        assertEquals("https://example.com/image.png",
+            com.example.ui.splitChatResponseMedia(parsed.answer).single { it.imageSource != null }.imageSource)
+    }
+
+    @Test
+    fun `does not display opaque reasoning details or duplicate a reasoning summary`() {
+        val message = JSONObject("""{"content":"answer","reasoning":"summary","reasoning_details":[{"type":"reasoning.summary","text":"summary"},{"type":"reasoning.encrypted","data":"opaque"}]}""")
+        assertEquals(ProviderChatContent("answer", "summary"), parseProviderChatContent(message))
+        message.remove("reasoning")
+        assertEquals(ProviderChatContent("answer", "summary"), parseProviderChatContent(message))
+    }
+
 }

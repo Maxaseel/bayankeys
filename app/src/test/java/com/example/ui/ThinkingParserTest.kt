@@ -112,4 +112,57 @@ class ThinkingParserTest {
         assertEquals("مرحباً كيف يمكنني مساعدتك اليوم؟", parsed.answer)
     }
 
+
+    @Test
+    fun `keeps the supplied narrative editing draft out of the Arabic answer during streaming`() {
+        val draft = """
+            The user wants me to reformat the text they provided. They want:
+            1. Separate paragraphs
+            2. Correct all spelling errors
+
+            The text appears to be a transcript of a religious lecture.
+
+            Let me carefully go through the text and:
+            - Fix spelling and punctuation
+            - Keep ALL content intact
+
+            Key corrections needed:
+            - "حنا"
+        """.trimIndent()
+        val answer = "أعوذ بالله من الشيطان الرجيم. بسم الله الرحمن الرحيم.\n\nنستكمل ما بدأنا به."
+        val response = "$draft\n\n$answer"
+        for (length in 1..draft.length) {
+            assertEquals("Prefix $length", "", ThinkingParser.parse(response.take(length), streaming = true).answer)
+        }
+        val parsed = ThinkingParser.parse(response)
+        assertEquals(draft, parsed.thinking)
+        assertEquals(answer, parsed.answer)
+    }
+
+    @Test
+    fun `final headings take precedence over blank lines and Markdown bullets`() {
+        val draft = "Check the example.\n\n* One possible approach"
+        val prefix = "**Reasoning:**\n$draft\n\n"
+        assertEquals("", ThinkingParser.parse(prefix, streaming = true).answer)
+        val parsed = ThinkingParser.parse(prefix + "**Final Answer:**\nThe answer.")
+        assertEquals(draft, parsed.thinking)
+        assertEquals("The answer.", parsed.answer)
+    }
+
+    @Test
+    fun `preserves ordinary text that mentions a user's request or a reasoning heading`() {
+        val answer = "The user wants me to use this exact sentence.\n\nThis is an answer."
+        assertEquals(answer, ThinkingParser.parse(answer).answer)
+        val lesson = "A lesson on problem solving\n\nReasoning: Compare the numbers."
+        assertEquals(lesson, ThinkingParser.parse(lesson).answer)
+    }
+
+    @Test
+    fun `keeps a reasoning-only response out of the reply and preserves a genuine shared prefix`() {
+        val thought = "Compare the two routes and choose the fastest one if the buses are running."
+        assertEquals("", ThinkingParser.parse("", providerReasoning = thought).answer)
+        val answer = "Compare the two routes and choose the first if the buses are on strike."
+        assertEquals(answer, ThinkingParser.parse(answer, providerReasoning = thought).answer)
+    }
+
 }

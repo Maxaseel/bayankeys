@@ -12,14 +12,33 @@ data class ParsedAssistantText(
  * streaming prefix: incomplete tags and internal headers are withheld instead of leaking.
  */
 object ThinkingParser {
-    private val textHeader = Regex("(?im)^[ \\t]*(Thinking Process|Thought|Reasoning)\\s*:")
-    private val finalHeader = Regex("(?im)^[ \\t]*(?:Final(?: Answer)?|Answer|Response)\\s*:")
+    private val textHeader = Regex("""(?im)^[ \t]*(?:\*{1,2}|#{1,6}[ \t]+)?(?:Thinking Process|Thinking|Thought|Reasoning|التفكير|التحليل)\*{0,2}[ \t]*:\*{0,2}""")
+    private val finalHeader = Regex("""(?im)^[ \t]*(?:\*{1,2}|#{1,6}[ \t]+)?(?:Final(?: Answer| Response)?|Answer|Response|الإجابة النهائية|الرد النهائي)\*{0,2}[ \t]*:\*{0,2}""")
+    private val unlabelledDraftStarts = listOf("The user wants me to", "The user is asking me to", "The user asked me to")
+    private val draftPlanningCue = Regex("""(?im)^[ \t]*(?:Let me\b|I (?:should|need to)\b|Key corrections needed:)""")
+    private val arabicParagraphStart = Regex("""\r?\n[ \t]*\r?\n[ \t]*(?=[\u0621-\u065F]+[ \t]+[\u0621-\u065F]+)""")
+    private val blankBoundary = Regex("""\r?\n[ \t]*\r?\n+""")
+    private val legacyStarBoundary = Regex("""[)\]}][ \t]*\*""")
     private val xmlOpen = Regex("(?i)<(?:think|thinking|reasoning)\\s*>")
     private val xmlClose = Regex("(?i)</(?:think|thinking|reasoning)\\s*>")
     private val xmlOpenPrefixes = listOf("<think", "<thinking", "<reasoning")
-    private val textHeaders = listOf("Thinking Process:", "Thought:", "Reasoning:")
+    private val textHeaders = listOf("Thinking Process:", "Thinking:", "Thought:", "Reasoning:", "التفكير:", "التحليل:")
 
-    fun parse(text: String): ParsedAssistantText {
+    fun parse(
+        text: String,
+        providerReasoning: String = "",
+        streaming: Boolean = false,
+        preserveAnswerEdges: Boolean = false
+    ): ParsedAssistantText {
+        val inline = parseInline(text, streaming, preserveAnswerEdges)
+        val thoughts = listOf(providerReasoning.trim(), inline.thinking).filter { it.isNotBlank() }.distinct()
+        return inline.copy(
+            thinking = thoughts.joinToString("\n\n"),
+            answer = removeRepeatedThinking(inline.answer, thoughts, streaming, preserveAnswerEdges)
+        )
+    }
+
+    private fun parseInline(text: String, streaming: Boolean, preserveAnswerEdges: Boolean): ParsedAssistantText {
         val firstOpenTag = xmlOpen.find(text)
         if (firstOpenTag != null) {
             val answer = StringBuilder()
@@ -56,60 +75,69 @@ object ThinkingParser {
                     isThinking = true
                 }
             }
+            val outsideTags = parsePlainText(answer.toString(), streaming, preserveAnswerEdges)
             return ParsedAssistantText(
-                thinking = thoughts.filter { it.isNotBlank() }.joinToString("\n\n"),
-                answer = removeRepeatedThinking(answer.toString(), thoughts),
-                isThinking = isThinking
+                thinking = (thoughts + outsideTags.thinking).filter { it.isNotBlank() }.joinToString("\n\n"),
+                answer = outsideTags.answer,
+                isThinking = isThinking || outsideTags.isThinking
             )
         }
+        return parsePlainText(text, streaming, preserveAnswerEdges)
+    }
 
-        val header = textHeader.find(text)
+    private fun parsePlainText(text: String, streaming: Boolean, preserveAnswerEdges: Boolean): ParsedAssistantText {
+        val leading = text.trimStart()
+        val header = textHeader.matchAt(leading, 0)
         if (header != null) {
-            val contentStart = header.range.last + 1
-            val finalStart = finalHeader.find(text, contentStart)
-            val blankBoundary = Regex("\\r?\\n[ \\t]*\\r?\\n+").find(text, contentStart)
-            val starBoundary = text.indexOf('*', contentStart).takeIf { it >= 0 }
-            val boundaries = listOfNotNull(
-                finalStart?.range?.first?.let { it to "final" },
-                blankBoundary?.range?.first?.let { it to "blank" },
-                starBoundary?.let { it to "star" }
-            )
-            val boundary = boundaries.minByOrNull { it.first }
-            if (boundary == null) {
-                return ParsedAssistantText(
-                    thinking = text.substring(contentStart).trim(),
-                    answer = "",
-                    isThinking = true
-                )
-            }
-            val end = boundary.first
-            var thought = text.substring(contentStart, end).trim().trimEnd(')', ']', '}', '*').trimEnd()
-            val answer = when (boundary.second) {
-                "final" -> normalizeAnswerSpacing(text.substring(finalStart!!.range.last + 1))
-                "blank" -> normalizeAnswerSpacing(text.substring(blankBoundary!!.range.last + 1))
-                else -> normalizeAnswerSpacing(text.substring(end + 1))
-            }
-            thought = thought.trimEnd(')', ']', '}', '*').trimEnd()
-            return ParsedAssistantText(thought, answer, false)
+            val start = header.range.last + 1
+            // Explicit final markers outrank paragraph breaks inside the provider's thought.
+            val end = finalHeader.find(leading, start)
+                ?: legacyStarBoundary.find(leading, start)
+                ?: if (!streaming) blankBoundary.find(leading, start) else null
+            return splitAt(leading, start, end, preserveAnswerEdges)
         }
 
-        val leadingTrimmed = text.trimStart()
-        if (isPartialHeader(leadingTrimmed)) {
-            return ParsedAssistantText(answer = "", isThinking = true)
+        // Some providers put a narrated English editing plan before an Arabic deliverable.
+        // Require the specific opening and a separate planning cue before using the language switch.
+        if (unlabelledDraftStarts.any { leading.startsWith(it, ignoreCase = true) }) {
+            val cue = draftPlanningCue.find(leading)
+            val final = finalHeader.find(leading)
+            if (final != null || cue != null) {
+                val end = final ?: arabicParagraphStart.find(leading, cue!!.range.last + 1)
+                return splitAt(leading, 0, end, preserveAnswerEdges)
+            }
+            if (streaming) return ParsedAssistantText(thinking = leading, isThinking = true)
+        }
+        if (isPartialHeader(leading) || (streaming && leading.isNotEmpty() &&
+                unlabelledDraftStarts.any { it.startsWith(leading, ignoreCase = true) })) {
+            return ParsedAssistantText(isThinking = true)
         }
         val partialTagStart = partialOpenTagStart(text)
         if (partialTagStart != null) {
-            return ParsedAssistantText(answer = normalizeAnswerSpacing(text.substring(0, partialTagStart)), isThinking = true)
+            return ParsedAssistantText(answer = normalizeAnswerSpacing(text.substring(0, partialTagStart), preserveAnswerEdges), isThinking = true)
         }
-        return ParsedAssistantText(answer = normalizeAnswerSpacing(text))
+        return ParsedAssistantText(answer = normalizeAnswerSpacing(text, preserveAnswerEdges))
+    }
+
+    private fun splitAt(
+        text: String,
+        start: Int,
+        separator: MatchResult?,
+        preserveAnswerEdges: Boolean
+    ): ParsedAssistantText {
+        if (separator == null) return ParsedAssistantText(thinking = text.substring(start).trim(), isThinking = true)
+        return ParsedAssistantText(
+            thinking = text.substring(start, separator.range.first).trim().trimEnd(')', ']', '}', '*').trimEnd(),
+            answer = normalizeAnswerSpacing(text.substring(separator.range.last + 1), preserveAnswerEdges)
+        )
     }
 
     private fun isPartialHeader(prefix: String): Boolean {
         if (prefix.isEmpty()) return false
         return textHeaders.any { header ->
+            val name = header.substringBefore(':')
             header.startsWith(prefix, ignoreCase = true) ||
-                (prefix.startsWith(header.substringBefore(':'), ignoreCase = true) &&
-                    prefix.substringAfter(header.substringBefore(':'), "").all(Char::isWhitespace))
+                (prefix.startsWith(name, ignoreCase = true) && prefix.drop(name.length).all(Char::isWhitespace))
         }
     }
 
@@ -134,30 +162,25 @@ object ThinkingParser {
         return tagStart.takeIf { isTagPrefix }
     }
 
-    /**
-     * Some providers put the same internal chain of thought in both reasoning_content and
-     * content. Remove it only when a long beginning and ending of a thought are both present
-     * in the visible answer; ordinary short answers are left untouched.
-     */
-    private fun removeRepeatedThinking(value: String, thoughts: List<String>): String {
+    /** Remove an exact long reasoning copy, never an unrelated span between two matches. */
+    private fun removeRepeatedThinking(
+        value: String,
+        thoughts: List<String>,
+        streaming: Boolean,
+        preserveAnswerEdges: Boolean
+    ): String {
+        if (value.isEmpty() || thoughts.isEmpty()) return value
         var result = value
-        thoughts.filter { it.isNotBlank() }.forEach { thought ->
-            val compactThought = compactWithIndices(thought).text
-            if (compactThought.length < 48) return@forEach
+        for (thought in thoughts) {
+            val compactThought = thought.filterNot(Char::isWhitespace)
+            if (compactThought.length < 48) continue
             val compactAnswer = compactWithIndices(result)
-            val startProbe = compactThought.take(32)
-            val endProbe = compactThought.takeLast(32)
-            val start = compactAnswer.text.indexOf(startProbe)
-            val end = compactAnswer.text.indexOf(endProbe, start + startProbe.length)
-            if (start < 0 || end < 0) return@forEach
-
-            var originalStart = compactAnswer.originalIndices[start]
-            val originalEnd = compactAnswer.originalIndices[end + endProbe.length - 1] + 1
-            val prefix = result.substring(0, originalStart)
-            if (prefix.length < 120 && prefix.none { it in '\u0600'..'\u06FF' }) originalStart = 0
-            result = result.removeRange(originalStart, originalEnd)
+            if (streaming && compactThought.startsWith(compactAnswer.text)) return ""
+            if (compactAnswer.text.startsWith(compactThought)) {
+                result = result.substring(compactAnswer.originalIndices[compactThought.lastIndex] + 1)
+            }
         }
-        return normalizeAnswerSpacing(result)
+        return normalizeAnswerSpacing(result, preserveAnswerEdges)
     }
 
     private data class CompactText(val text: String, val originalIndices: IntArray)
@@ -175,7 +198,8 @@ object ThinkingParser {
     }
 
     /** Keeps a Markdown table header at the start of its own line, including after </think>. */
-    private fun normalizeAnswerSpacing(value: String): String {
+    private fun normalizeAnswerSpacing(value: String, preserveAnswerEdges: Boolean): String {
+        if (preserveAnswerEdges) return value
         val cleaned = value.replace("\r\n", "\n").replace('\r', '\n').trim()
         val tableHeaderAfterText = Regex("""(?m)^([^|\n]*\S)[ \t]*(?=\|[^\n]*\n[ \t]*\|?[ \t]*:?-{3,})""")
         return tableHeaderAfterText.replace(cleaned) { match -> match.groupValues[1] + "\n" }

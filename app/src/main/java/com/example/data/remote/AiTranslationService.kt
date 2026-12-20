@@ -31,8 +31,13 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-internal const val CHAT_STREAM_LENGTH_LIMIT_MARKER = "\u0000BAYAN_LENGTH_LIMIT\u0000"
-internal const val CHAT_STREAM_INTERRUPTED_MARKER = "\u0000BAYAN_STREAM_INTERRUPTED\u0000"
+internal sealed interface ChatStreamEvent {
+    data class Answer(val text: String) : ChatStreamEvent
+    data class Reasoning(val text: String) : ChatStreamEvent
+    data object LengthLimit : ChatStreamEvent
+    data object Interrupted : ChatStreamEvent
+}
+
 
 class AiTranslationService(private val appContext: Context? = null) {
 
@@ -200,14 +205,14 @@ class AiTranslationService(private val appContext: Context? = null) {
         callAiProvider(proofreadingSystemPrompt(), proofreadingUserPrompt(text), config)
     }
 
-    suspend fun chat(
+    private suspend fun chat(
         message: String,
         attachments: List<ChatAttachment>,
         config: AiProviderConfig,
         webSearchEnabled: Boolean = false,
         searchQuery: String? = null,
         deepThinkingEnabled: Boolean = false
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<ProviderChatContent> = withContext(Dispatchers.IO) {
         if (message.isBlank() && attachments.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("اكتب رسالة أو أرفق ملفًا أولًا"))
         }
@@ -249,19 +254,22 @@ class AiTranslationService(private val appContext: Context? = null) {
         """.trimIndent()
         val systemPrompt = if (deepThinkingEnabled) "$baseSystemPrompt\nحلل السؤال بتأنٍ وقدّم إجابة دقيقة ومعللة، دون عرض سلسلة التفكير الداخلية." else baseSystemPrompt
         val providerWebSearchEnabled = webSearchEnabled && config.aiProvider == AiProviderType.GROKCLOUD && !useYouSearch
-        callAiProvider(systemPrompt, enrichedUserPrompt, config, providerWebSearchEnabled, deepThinkingEnabled)
+        val reasoning = StringBuilder()
+        callAiProvider(systemPrompt, enrichedUserPrompt, config, providerWebSearchEnabled, deepThinkingEnabled) {
+            reasoning.append(it)
+        }.map { ProviderChatContent(it, reasoning.toString()) }
     }
 
     /** Emits decoded text deltas from OpenAI-compatible SSE responses. Other providers
      * retain their existing response adapters and are delivered in small UI chunks. */
-    fun chatStream(
+    internal fun chatStream(
         message: String,
         attachments: List<ChatAttachment>,
         config: AiProviderConfig,
         webSearchEnabled: Boolean = false,
         searchQuery: String? = null,
         deepThinkingEnabled: Boolean = false
-    ): Flow<String> = channelFlow {
+    ): Flow<ChatStreamEvent> = channelFlow {
         val prompt = buildChatPrompt(message, attachments)
         val endpoint = when (config.aiProvider) {
             AiProviderType.OPENAI -> config.aiProvider.defaultBaseUrl
@@ -332,7 +340,6 @@ class AiTranslationService(private val appContext: Context? = null) {
                             throw IllegalStateException(extractErrorMessage(errorText, response.code))
                         }
                         var total = 0L
-                        var reasoningBlockOpen = false
                         var sawTerminalEvent = false
                         while (!source.exhausted()) {
                             val line = source.readUtf8Line() ?: break
@@ -348,32 +355,16 @@ class AiTranslationService(private val appContext: Context? = null) {
                             val json = runCatching { JSONObject(data) }.getOrNull() ?: continue
                             json.optJSONObject("error")?.let { throw IOException(it.optString("message", "Streaming API error")) }
                             val choice = json.optJSONArray("choices")?.optJSONObject(0)
-                            val delta = choice?.optJSONObject("delta")
-                            val text = normalizeApiMessageContent(delta)
-                            val reasoning = normalizeApiMessageContent(delta?.opt("reasoning_content"))
-                                .ifBlank { normalizeApiMessageContent(delta?.opt("reasoning")) }
-                            if (deepThinkingEnabled && reasoning.isNotEmpty()) {
-                                if (!reasoningBlockOpen) {
-                                    trySend("<think>")
-                                    reasoningBlockOpen = true
-                                }
-                                trySend(reasoning)
-                            }
-                            if (text.isNotEmpty()) {
-                                if (reasoningBlockOpen) {
-                                    trySend("</think>")
-                                    reasoningBlockOpen = false
-                                }
-                                trySend(text)
-                            }
+                            val parts = parseProviderChatContent(choice?.optJSONObject("delta"))
+                            if (parts.reasoning.isNotEmpty()) send(ChatStreamEvent.Reasoning(parts.reasoning))
+                            if (parts.answer.isNotEmpty()) send(ChatStreamEvent.Answer(parts.answer))
                             val finishReason = choice?.optString("finish_reason").orEmpty()
                             if (finishReason.isNotBlank() && finishReason != "null") {
                                 sawTerminalEvent = true
-                                if (finishReason == "length") trySend(CHAT_STREAM_LENGTH_LIMIT_MARKER)
+                                if (finishReason == "length") send(ChatStreamEvent.LengthLimit)
                             }
                         }
-                        if (reasoningBlockOpen) trySend("</think>")
-                        if (!sawTerminalEvent) trySend(CHAT_STREAM_INTERRUPTED_MARKER)
+                        if (!sawTerminalEvent) send(ChatStreamEvent.Interrupted)
                     }
                 }
             } finally {
@@ -383,8 +374,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             if (attachments.any { it.isImage }) {
                 throw IllegalStateException("إرسال الصور متاح حالياً عبر مزودي OpenAI-compatible الداعمين لـ Vision فقط؛ لم تُرسل الصورة كنص بديل.")
             }
-            // Providers with non-OpenAI protocols are kept compatible until their
-            // streaming adapters are available; still expose text incrementally to Compose.
+            // These adapters receive one completed response rather than SSE deltas.
             val response = chat(
                 message,
                 attachments,
@@ -393,7 +383,8 @@ class AiTranslationService(private val appContext: Context? = null) {
                 searchQuery = searchQuery,
                 deepThinkingEnabled = deepThinkingEnabled
             ).getOrThrow()
-            response.chunked(24).forEach { trySend(it) }
+            if (response.reasoning.isNotEmpty()) send(ChatStreamEvent.Reasoning(response.reasoning))
+            if (response.answer.isNotEmpty()) send(ChatStreamEvent.Answer(response.answer))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -801,7 +792,8 @@ class AiTranslationService(private val appContext: Context? = null) {
         userPrompt: String,
         config: AiProviderConfig,
         webSearchEnabled: Boolean = false,
-        deepThinkingEnabled: Boolean = false
+        deepThinkingEnabled: Boolean = false,
+        onReasoning: ((String) -> Unit)? = null
     ): Result<String> {
         if (userPrompt.isBlank()) {
             return Result.failure(IllegalArgumentException("قائمة الرسائل فارغة أو محتواها الأخير فارغ"))
@@ -818,13 +810,13 @@ class AiTranslationService(private val appContext: Context? = null) {
                 AiProviderType.EXAM1 -> callExam1(
                     resolveExam1Url(config),
                     composeInstructionAwarePrompt(systemPrompt, userPrompt),
-                    config.stream
+                    config.stream, onReasoning
                 )
                 AiProviderType.GROKCLOUD -> callGrokCloud(
-                    model, systemPrompt, userPrompt, config.stream, webSearchEnabled, deepThinkingEnabled
+                    model, systemPrompt, userPrompt, config.stream, webSearchEnabled, deepThinkingEnabled, onReasoning
                 )
-                AiProviderType.GEMINI -> callGemini(apiKey, model, systemPrompt, userPrompt)
-                AiProviderType.ANTHROPIC -> callAnthropic(apiKey, model, systemPrompt, userPrompt)
+                AiProviderType.GEMINI -> callGemini(apiKey, model, systemPrompt, userPrompt, onReasoning)
+                AiProviderType.ANTHROPIC -> callAnthropic(apiKey, model, systemPrompt, userPrompt, onReasoning)
                 AiProviderType.OPENAI,
                 AiProviderType.GROQ,
                 AiProviderType.OPENROUTER,
@@ -835,11 +827,11 @@ class AiTranslationService(private val appContext: Context? = null) {
                         config.aiProvider.defaultBaseUrl
                     }
                     if (config.aiProvider.isApiKeyOptional(endpoint)) {
-                        callExam1(endpoint, composeInstructionAwarePrompt(systemPrompt, userPrompt), config.stream)
-                    } else callOpenAiCompatible(endpoint, apiKey, model, systemPrompt, userPrompt)
+                        callExam1(endpoint, composeInstructionAwarePrompt(systemPrompt, userPrompt), config.stream, onReasoning)
+                    } else callOpenAiCompatible(endpoint, apiKey, model, systemPrompt, userPrompt, onReasoning)
                 }
             }
-            if (config.stream) providerResult else providerResult.map(::cleanModelOutput)
+            if (config.stream || onReasoning != null) providerResult else providerResult.map(::cleanModelOutput)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -880,7 +872,14 @@ class AiTranslationService(private val appContext: Context? = null) {
     private fun resolveExam1Url(config: AiProviderConfig): String =
         if (config.aiProvider == AiProviderType.CUSTOM) config.aiCustomBaseUrl.trim() else EXAM1_URL
 
-    private fun callExam1(endpoint: String, prompt: String, stream: Boolean = false): Result<String> {
+    private fun providerAnswer(content: Any?, onReasoning: ((String) -> Unit)?): String {
+        if (onReasoning == null) return normalizeApiMessageContent(content)
+        val parts = parseProviderChatContent(content)
+        if (parts.reasoning.isNotEmpty()) onReasoning(parts.reasoning)
+        return parts.answer
+    }
+
+    private fun callExam1(endpoint: String, prompt: String, stream: Boolean = false, onReasoning: ((String) -> Unit)? = null): Result<String> {
         if (prompt.isBlank()) return Result.failure(IllegalArgumentException("قائمة الرسائل فارغة أو محتواها الأخير فارغ"))
         return try {
             val request = Request.Builder()
@@ -899,9 +898,9 @@ class AiTranslationService(private val appContext: Context? = null) {
                 val wrapped = JSONObject().put("data", json)
                 val responsePayload = wrapped.optJSONObject("data") ?: json
                 val choices = responsePayload.optJSONArray("choices")
-                val text = normalizeApiMessageContent(choices?.optJSONObject(0)?.optJSONObject("message")).trim()
-                    .ifBlank { normalizeApiMessageContent(responsePayload.opt("content")).trim() }
-                if (text.isBlank()) return Result.failure(IllegalStateException("exam1 أعاد نصاً فارغاً"))
+                val text = providerAnswer(choices?.optJSONObject(0)?.optJSONObject("message"), onReasoning).trim()
+                    .ifBlank { providerAnswer(if (onReasoning != null) responsePayload else responsePayload.opt("content"), onReasoning).trim() }
+                if (text.isBlank() && onReasoning == null) return Result.failure(IllegalStateException("exam1 أعاد نصاً فارغاً"))
                 Result.success(if (stream) toSse(text) else text)
             }
         } catch (e: Exception) {
@@ -938,7 +937,8 @@ class AiTranslationService(private val appContext: Context? = null) {
         userPrompt: String,
         stream: Boolean = false,
         webSearchEnabled: Boolean = false,
-        deepThinkingEnabled: Boolean = false
+        deepThinkingEnabled: Boolean = false,
+        onReasoning: ((String) -> Unit)? = null
     ): Result<String> {
         if (userPrompt.isBlank()) return Result.failure(IllegalArgumentException("قائمة الرسائل فارغة أو محتواها الأخير فارغ"))
         val selectedModel = model.takeIf { it.startsWith("grok-") } ?: "grok-4.7"
@@ -959,7 +959,7 @@ class AiTranslationService(private val appContext: Context? = null) {
             put("webSearch", webSearchEnabled)
             put("history", history)
         }
-        return postGrokCloud(body, stream)
+        return postGrokCloud(body, stream, onReasoning)
     }
 
     private fun testGrokCloudCredential(): Result<String> {
@@ -978,7 +978,7 @@ class AiTranslationService(private val appContext: Context? = null) {
         return postGrokCloud(body, stream = false)
     }
 
-    private fun postGrokCloud(body: JSONObject, stream: Boolean): Result<String> {
+    private fun postGrokCloud(body: JSONObject, stream: Boolean, onReasoning: ((String) -> Unit)? = null): Result<String> {
         return try {
             val request = Request.Builder()
                 .url(GROKCLOUD_URL)
@@ -991,10 +991,19 @@ class AiTranslationService(private val appContext: Context? = null) {
                     return Result.failure(IllegalStateException("grokcloud HTTP ${response.code}: ${extractErrorMessage(raw, response.code)}"))
                 }
                 val json = JSONObject(raw)
-                val text = normalizeApiMessageContent(json.opt("response")).trim()
-                    .ifBlank { normalizeApiMessageContent(json.opt("text")).trim() }
-                    .ifBlank { normalizeApiMessageContent(json).trim() }
-                if (text.isBlank()) return Result.failure(IllegalStateException("grokcloud أعاد نصاً فارغاً"))
+                val responseText = json.opt("response")
+                val text = if (onReasoning != null) {
+                    val parts = parseProviderChatContent(json)
+                    val nested = parseProviderChatContent(responseText)
+                    val thought = parts.reasoning.ifEmpty { nested.reasoning }
+                    if (thought.isNotEmpty()) onReasoning(thought)
+                    nested.answer.ifEmpty { parts.answer }.trim()
+                } else {
+                    normalizeApiMessageContent(responseText).trim()
+                        .ifBlank { normalizeApiMessageContent(json.opt("text")).trim() }
+                        .ifBlank { normalizeApiMessageContent(json).trim() }
+                }
+                if (text.isBlank() && onReasoning == null) return Result.failure(IllegalStateException("grokcloud أعاد نصاً فارغاً"))
                 val chatCompletion = JSONObject().put("choices", JSONArray().put(
                     JSONObject().put("message", JSONObject().put("role", "assistant").put("content", text))
                 ))
@@ -1029,7 +1038,8 @@ class AiTranslationService(private val appContext: Context? = null) {
         apiKey: String,
         model: String,
         systemPrompt: String,
-        userPrompt: String
+        userPrompt: String,
+        onReasoning: ((String) -> Unit)? = null
     ): Result<String> {
         val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encodedKey"
@@ -1059,12 +1069,13 @@ class AiTranslationService(private val appContext: Context? = null) {
                 return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))
             }
             val json = JSONObject(raw)
-            val text = normalizeApiMessageContent(json.optJSONArray("candidates")
+            val text = providerAnswer(json.optJSONArray("candidates")
                 ?.optJSONObject(0)
                 ?.optJSONObject("content")
-                ?.opt("parts"))
+                ?.opt("parts"), onReasoning)
                 .trim()
-            return if (!text.isNullOrBlank()) Result.success(cleanModelOutput(text))
+            return if (onReasoning != null) Result.success(text)
+            else if (text.isNotBlank()) Result.success(cleanModelOutput(text))
             else Result.failure(IllegalStateException("Empty response from Gemini"))
         }
     }
@@ -1074,7 +1085,8 @@ class AiTranslationService(private val appContext: Context? = null) {
         apiKey: String,
         model: String,
         systemPrompt: String,
-        userPrompt: String
+        userPrompt: String,
+        onReasoning: ((String) -> Unit)? = null
     ): Result<String> {
         val normalizedUrl = resolveOpenAiChatUrl(endpoint)
 
@@ -1101,11 +1113,12 @@ class AiTranslationService(private val appContext: Context? = null) {
                 return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))
             }
             val json = JSONObject(raw)
-            val text = normalizeApiMessageContent(json.optJSONArray("choices")
+            val text = providerAnswer(json.optJSONArray("choices")
                 ?.optJSONObject(0)
-                ?.optJSONObject("message"))
+                ?.optJSONObject("message"), onReasoning)
                 .trim()
-            return if (!text.isNullOrBlank()) Result.success(cleanModelOutput(text))
+            return if (onReasoning != null) Result.success(text)
+            else if (text.isNotBlank()) Result.success(cleanModelOutput(text))
             else Result.failure(IllegalStateException("Empty response from provider"))
         }
     }
@@ -1114,7 +1127,8 @@ class AiTranslationService(private val appContext: Context? = null) {
         apiKey: String,
         model: String,
         systemPrompt: String,
-        userPrompt: String
+        userPrompt: String,
+        onReasoning: ((String) -> Unit)? = null
     ): Result<String> {
         val bodyJson = JSONObject().apply {
             put("model", model)
@@ -1138,8 +1152,9 @@ class AiTranslationService(private val appContext: Context? = null) {
                 return Result.failure(IllegalStateException(extractErrorMessage(raw, response.code)))
             }
             val json = JSONObject(raw)
-            val text = normalizeApiMessageContent(json.opt("content")).trim()
-            return if (!text.isNullOrBlank()) Result.success(cleanModelOutput(text))
+            val text = providerAnswer(json.opt("content"), onReasoning).trim()
+            return if (onReasoning != null) Result.success(text)
+            else if (text.isNotBlank()) Result.success(cleanModelOutput(text))
             else Result.failure(IllegalStateException("Empty response from Claude"))
         }
     }

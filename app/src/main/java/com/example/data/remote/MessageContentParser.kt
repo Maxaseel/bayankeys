@@ -12,13 +12,13 @@ internal fun normalizeApiMessageContent(content: Any?): String = when (content) 
 }
 
 private fun parseStructuredString(raw: String): String? {
-    val candidate = raw.trim()
-    if (!(candidate.startsWith("[") || candidate.startsWith("{"))) return null
-    if (!Regex("['\"](?:text|thinking|reasoning|reasoning_content|image_url|imageUrl|image|image_data|imageData|image_base64|imageBase64|inlineData|inline_data|source)['\"]\\s*:")
-            .containsMatchIn(candidate)) return null
+    return parseStructuredValue(raw.trim())?.let(::extractStructuredText)
+}
 
-    val parsed = parseJsonValue(candidate) ?: pythonLikeToJson(candidate)?.let(::parseJsonValue) ?: return null
-    return extractStructuredText(parsed)
+private fun parseStructuredValue(candidate: String, keys: Regex = structuredContentKey): Any? {
+    if (!(candidate.startsWith("[") || candidate.startsWith("{"))) return null
+    if (!keys.containsMatchIn(candidate)) return null
+    return parseJsonValue(candidate) ?: pythonLikeToJson(candidate)?.let(::parseJsonValue)
 }
 
 private fun parseJsonValue(value: String): Any? = runCatching {
@@ -155,3 +155,63 @@ private fun pythonLikeToJson(value: String): String? {
     if (quote == '\'' || escaped) return null
     return output.toString()
 }
+
+private val structuredContentKey = Regex(
+    """['"](?:text|thinking|reasoning|reasoning_content|image_url|imageUrl|image|image_data|imageData|image_base64|imageBase64|inlineData|inline_data|source)['"]\s*:"""
+)
+
+private val chatStructuredContentKey = Regex(
+    structuredContentKey.pattern + """|['"](?:content|parts|blocks|items|analysis|reasoning_details|images)['"]\s*:"""
+)
+
+/** Chat keeps provider-supplied reasoning apart from visible content at the API boundary. */
+internal data class ProviderChatContent(val answer: String = "", val reasoning: String = "")
+
+internal fun parseProviderChatContent(content: Any?): ProviderChatContent = when (content) {
+    is String -> {
+        val candidate = content.trim()
+        val structured = if (candidate.startsWith("[") || candidate.startsWith("{")) {
+            parseStructuredValue(candidate, chatStructuredContentKey)
+        } else null
+        structured?.let(::parseProviderChatContent) ?: ProviderChatContent(answer = content)
+    }
+    is JSONArray -> {
+        val answers = StringBuilder()
+        val thoughts = StringBuilder()
+        for (index in 0 until content.length()) {
+            val part = parseProviderChatContent(content.opt(index))
+            answers.append(part.answer)
+            thoughts.append(part.reasoning)
+        }
+        ProviderChatContent(answers.toString(), thoughts.toString())
+    }
+    is JSONObject -> {
+        val type = content.optString("type").lowercase(java.util.Locale.ROOT)
+        val explicitReasoning = sequenceOf("reasoning_content", "reasoning", "thinking", "analysis")
+            .map { normalizeApiMessageContent(content.opt(it)) }
+            .firstOrNull { it.isNotEmpty() }
+            ?: parseProviderChatContent(content.optJSONArray("reasoning_details")).reasoning
+        when {
+            type == "redacted_thinking" || type == "reasoning.encrypted" -> ProviderChatContent()
+            content.optBoolean("thought") || type in reasoningBlockTypes ->
+                ProviderChatContent(reasoning = explicitReasoning.ifEmpty {
+                    normalizeApiMessageContent(content.opt("text"))
+                }.ifEmpty { normalizeApiMessageContent(content.opt("content")) })
+            else -> {
+                val nested = sequenceOf("content", "parts", "blocks", "items", "images")
+                    .firstOrNull(content::has)
+                val parts = nested?.let { parseProviderChatContent(content.opt(it)) }
+                    ?: ProviderChatContent(answer = normalizeApiMessageContent(content.opt("text")))
+                ProviderChatContent(
+                    answer = parts.answer + extractImagePayload(content).orEmpty(),
+                    reasoning = explicitReasoning.ifEmpty { parts.reasoning }
+                )
+            }
+        }
+    }
+    else -> ProviderChatContent()
+}
+
+private val reasoningBlockTypes = setOf(
+    "analysis", "thinking", "reasoning", "reasoning_text", "reasoning.text", "reasoning.summary"
+)

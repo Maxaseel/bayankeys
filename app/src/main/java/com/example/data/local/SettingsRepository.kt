@@ -147,6 +147,7 @@ class SettingsRepository(private val context: Context) {
         val DECORATION_STYLE_INDEX = intPreferencesKey("decoration_style_index")
         val DECORATION_ENABLED = booleanPreferencesKey("decoration_enabled")
         val CHAT_SESSIONS = stringPreferencesKey("chat_sessions")
+        val CHAT_SHOW_REASONING = booleanPreferencesKey("chat_show_reasoning")
 
         fun aiKeyFor(providerId: String) = stringPreferencesKey("ai_key_$providerId")
         fun aiModelFor(providerId: String) = stringPreferencesKey("ai_model_$providerId")
@@ -784,6 +785,14 @@ class SettingsRepository(private val context: Context) {
     }
 
 
+    val chatShowReasoningFlow: Flow<Boolean> = context.bayanDataStore.data.map { prefs ->
+        prefs[Keys.CHAT_SHOW_REASONING] ?: true
+    }
+
+    suspend fun setChatShowReasoning(visible: Boolean) {
+        context.bayanDataStore.edit { it[Keys.CHAT_SHOW_REASONING] = visible }
+    }
+
     val chatSessionsFlow: Flow<List<ChatSession>> = context.bayanDataStore.data.map { prefs ->
         decodeChatSessions(prefs[Keys.CHAT_SESSIONS].orEmpty())
     }
@@ -819,6 +828,7 @@ class SettingsRepository(private val context: Context) {
                             put("user", message.isUser)
                             put("error", message.isError)
                             put("responseIncomplete", message.responseIncomplete)
+                            if (!message.isUser && message.reasoning.isNotBlank()) put("reasoning", message.reasoning)
                             put("attachments", JSONArray().apply {
                                 message.attachments.forEach { attachment ->
                                     put(JSONObject().apply {
@@ -865,7 +875,8 @@ class SettingsRepository(private val context: Context) {
                             isUser = message.optBoolean("user"),
                             attachments = attachments,
                             isError = message.optBoolean("error"),
-                            responseIncomplete = message.optBoolean("responseIncomplete")
+                            responseIncomplete = message.optBoolean("responseIncomplete"),
+                            reasoning = message.optString("reasoning")
                         ))
                     }
                 }

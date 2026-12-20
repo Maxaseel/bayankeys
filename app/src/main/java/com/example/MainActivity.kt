@@ -279,6 +279,7 @@ private fun BayanAppShell(
     val chatAiConfig by viewModel.chatAiConfig.collectAsStateWithLifecycle()
     val chatWebSearchEnabled by viewModel.chatWebSearchEnabled.collectAsStateWithLifecycle()
     val chatDeepThinkingEnabled by viewModel.chatDeepThinkingEnabled.collectAsStateWithLifecycle()
+    val chatShowReasoning by viewModel.chatShowReasoning.collectAsStateWithLifecycle()
     val chatFetchedModelsState by viewModel.chatFetchedModelsState.collectAsStateWithLifecycle()
     val chatModelPricing by viewModel.chatModelPricing.collectAsStateWithLifecycle()
     val chatModelCapabilities by viewModel.chatModelCapabilities.collectAsStateWithLifecycle()
@@ -611,6 +612,7 @@ private fun BayanAppShell(
                             chatAiConfig = chatAiConfig,
                             webSearchEnabled = chatWebSearchEnabled,
                             deepThinkingEnabled = chatDeepThinkingEnabled,
+                            showReasoning = chatShowReasoning,
                             chatModelsState = chatFetchedModelsState,
                             chatModelPricing = chatModelPricing,
                             chatModelCapabilities = chatModelCapabilities,
@@ -623,6 +625,7 @@ private fun BayanAppShell(
                             onSend = viewModel::sendChatMessage,
                             onToggleWebSearch = viewModel::setChatWebSearchEnabled,
                             onToggleDeepThinking = viewModel::setChatDeepThinkingEnabled,
+                            onToggleReasoningVisibility = viewModel::setChatShowReasoning,
                             onOpenAiSettings = { navigateToChild(Routes.AI_API) },
                             onStopGeneration = viewModel::stopChatGeneration,
                             onRegenerate = viewModel::regenerateChatReply,

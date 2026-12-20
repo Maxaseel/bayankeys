@@ -60,6 +60,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Image
@@ -99,6 +100,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -140,6 +144,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -155,11 +161,11 @@ import com.example.ui.components.ProviderBrandIcon
 import com.example.ui.components.common.BayanCard
 import com.example.ui.ChatAttachment
 import com.example.ui.ChatResponsePart
-import com.example.data.remote.normalizeApiMessageContent
 import com.example.ui.normalizeChatMediaSource
 import com.example.ui.splitChatResponseMedia
 import com.example.ui.isTextFileLink
-import com.example.ui.ThinkingParser
+import com.example.ui.chatInputText
+import com.example.ui.parsedAssistant
 import com.example.ui.ParsedAssistantText
 import com.example.ui.ChatLinkParser
 import com.example.ui.ChatMessage
@@ -197,6 +203,7 @@ fun ChatScreen(
     chatAiConfig: AiProviderConfig,
     webSearchEnabled: Boolean,
     deepThinkingEnabled: Boolean,
+    showReasoning: Boolean,
     chatModelsState: FetchedModelsState,
     chatModelPricing: Map<String, AiModelPricing>,
     chatModelCapabilities: Map<String, AiModelCapabilities>,
@@ -209,6 +216,7 @@ fun ChatScreen(
     onSend: (String, List<ChatAttachment>) -> Unit,
     onToggleWebSearch: (Boolean) -> Unit,
     onToggleDeepThinking: (Boolean) -> Unit,
+    onToggleReasoningVisibility: (Boolean) -> Unit,
     onOpenAiSettings: () -> Unit,
     onStopGeneration: () -> Unit,
     onRegenerate: () -> Unit,
@@ -232,7 +240,9 @@ fun ChatScreen(
         }
     }
     var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
-    var showModelDialog by remember { mutableStateOf(false) }
+    var pickerSection by remember { mutableStateOf<ChatPickerSection?>(null) }
+    var showChatSettings by remember { mutableStateOf(false) }
+    val canUseWebSearch = chatAiConfig.youSearchApiKey.isNotBlank() || chatAiConfig.aiProvider == AiProviderType.GROKCLOUD
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showDrawingDialog by remember { mutableStateOf(false) }
     var attachmentError by remember { mutableStateOf<String?>(null) }
@@ -252,6 +262,7 @@ fun ChatScreen(
             messages.size,
             messages.lastOrNull()?.id,
             messages.lastOrNull()?.text,
+            messages.lastOrNull()?.reasoning,
             isBusy,
             errorMessage,
             expectedLastItemIndex
@@ -471,13 +482,19 @@ fun ChatScreen(
                     Icon(Icons.Rounded.Menu, contentDescription = pick(isAr, "سجل المحادثات", "Chat history"))
                 }
                 Surface(
-                    onClick = { showModelDialog = true },
+                    onClick = { pickerSection = ChatPickerSection.Models },
+                    enabled = !isBusy,
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = androidx.compose.ui.Modifier.weight(1f)
                 ) {
                     Row(modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
+                        ProviderBrandIcon(
+                            providerId = chatAiConfig.aiProvider.id,
+                            providerName = chatAiConfig.activeDisplayName,
+                            providerType = chatAiConfig.aiProvider.name,
+                            size = 26.dp
+                        )
                         Spacer(androidx.compose.ui.Modifier.width(9.dp))
                         Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
                             Text(chatAiConfig.aiModel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -486,6 +503,9 @@ fun ChatScreen(
                         Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                IconButton(onClick = { showChatSettings = true }) {
+                    Icon(Icons.Rounded.Settings, contentDescription = pick(isAr, "إعدادات الدردشة", "Chat settings"))
+                }
                 IconButton(onClick = { onStartNewChat(false) }, enabled = !isBusy) {
                     Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "محادثة جديدة", "New chat"))
                 }
@@ -493,16 +513,36 @@ fun ChatScreen(
             if (temporaryChat) {
                 Text(pick(isAr, "محادثة مؤقتة · لن يتم حفظها", "Temporary chat · not saved"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, modifier = androidx.compose.ui.Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp))
             }
-            if (showModelDialog) {
+            pickerSection?.let { initialSection ->
                 ChatModelPickerDialog(
                     isAr = isAr, config = chatAiConfig, modelsState = chatModelsState,
                     pricing = chatModelPricing, capabilities = chatModelCapabilities,
-                    customProviders = customProviders,
+                    customProviders = customProviders, initialSection = initialSection,
                     onProviderSelected = onSelectChatAiProvider,
                     onSavedCustomProviderSelected = onSelectSavedChatCustomProvider,
-                    onModelSelected = { onSelectChatAiModel(it); showModelDialog = false },
+                    onModelSelected = { onSelectChatAiModel(it); pickerSection = null },
                     onSaveCredentials = onSaveChatAiCredentials, onFetchModels = onFetchChatModels,
-                    onDismiss = { showModelDialog = false }
+                    onDismiss = { pickerSection = null }
+                )
+            }
+            if (showChatSettings) {
+                ChatSettingsSheet(
+                    isAr = isAr,
+                    config = chatAiConfig,
+                    deepThinkingEnabled = deepThinkingEnabled,
+                    showReasoning = showReasoning,
+                    webSearchEnabled = canUseWebSearch && webSearchEnabled,
+                    canUseWebSearch = canUseWebSearch,
+                    onToggleDeepThinking = onToggleDeepThinking,
+                    onToggleReasoningVisibility = onToggleReasoningVisibility,
+                    onToggleWebSearch = onToggleWebSearch,
+                    onOpenSearchSettings = { showChatSettings = false; onOpenAiSettings() },
+                    onOpenProviders = {
+                        showChatSettings = false
+                        pickerSection = ChatPickerSection.Providers
+                    },
+                    canChangeProvider = !isBusy,
+                    onDismiss = { showChatSettings = false }
                 )
             }
             if (showAttachmentSheet) {
@@ -585,8 +625,8 @@ fun ChatScreen(
                         }
                     }
                     items(messages, key = { it.id }) { message -> ChatMessageBubble(
-                        message = message, isAr = isAr, showThinking = deepThinkingEnabled, onRegenerate = onRegenerate,
-                        onEdit = { draft = message.text }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id,
+                        message = message, isAr = isAr, showThinking = showReasoning, onRegenerate = onRegenerate,
+                        onEdit = { draft = message.chatInputText() }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id,
                         onContinue = onContinueResponse, canContinue = !isBusy
                     ) }
                     if (isBusy) item {
@@ -637,7 +677,6 @@ fun ChatScreen(
                         maxLines = 6, enabled = !isBusy,
                         shape = RoundedCornerShape(18.dp)
                     )
-                    val canUseWebSearch = chatAiConfig.youSearchApiKey.isNotBlank() || chatAiConfig.aiProvider == AiProviderType.GROKCLOUD
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Row(
                             modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
@@ -740,6 +779,100 @@ private fun ChatModePill(
     }
 }
 
+private enum class ChatPickerSection { Providers, Models }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatSettingsSheet(
+    isAr: Boolean,
+    config: AiProviderConfig,
+    deepThinkingEnabled: Boolean,
+    showReasoning: Boolean,
+    webSearchEnabled: Boolean,
+    canUseWebSearch: Boolean,
+    canChangeProvider: Boolean,
+    onToggleDeepThinking: (Boolean) -> Unit,
+    onToggleReasoningVisibility: (Boolean) -> Unit,
+    onToggleWebSearch: (Boolean) -> Unit,
+    onOpenSearchSettings: () -> Unit,
+    onOpenProviders: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = androidx.compose.ui.Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(pick(isAr, "إعدادات الدردشة", "Chat settings"), style = MaterialTheme.typography.titleLarge)
+            Surface(
+                onClick = onOpenProviders,
+                enabled = canChangeProvider,
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Row(
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ProviderBrandIcon(config.aiProvider.id, config.activeDisplayName, config.aiProvider.name, size = 30.dp)
+                    Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
+                        Text(pick(isAr, "مزوّد الدردشة والنموذج", "Chat provider and model"),
+                            style = MaterialTheme.typography.titleSmall)
+                        Text("${config.activeDisplayName} · ${config.aiModel}",
+                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                }
+            }
+            HorizontalDivider()
+            ChatSettingSwitch(
+                pick(isAr, "التفكير المتأني", "Careful response mode"),
+                pick(isAr, "اطلب من النموذج إجابة أكثر تأنياً.", "Ask the model for a more considered answer."),
+                deepThinkingEnabled, onToggleDeepThinking
+            )
+            ChatSettingSwitch(
+                pick(isAr, "إظهار خانة التفكير", "Show reasoning section"),
+                pick(isAr, "اعرض التفكير الذي يرسله المزوّد في قسم قابل للطي.", "Show reasoning supplied by the provider in a collapsible section."),
+                showReasoning, onToggleReasoningVisibility
+            )
+            ChatSettingSwitch(
+                pick(isAr, "بحث الويب", "Web search"),
+                pick(isAr, "أضف نتائج البحث إلى طلب الدردشة عند توفرها.", "Include search results in chat when available."),
+                webSearchEnabled, onToggleWebSearch, enabled = canUseWebSearch
+            )
+            if (!canUseWebSearch) {
+                TextButton(onClick = onOpenSearchSettings) {
+                    Text(pick(isAr, "إعداد مفتاح You.com للبحث", "Set up You.com search"))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatSettingSwitch(
+    label: String,
+    detail: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled,
+            modifier = androidx.compose.ui.Modifier.semantics { contentDescription = label })
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatModelPickerDialog(
@@ -749,6 +882,7 @@ private fun ChatModelPickerDialog(
     pricing: Map<String, AiModelPricing>,
     capabilities: Map<String, AiModelCapabilities>,
     customProviders: List<CustomProviderEntity>,
+    initialSection: ChatPickerSection,
     onProviderSelected: (AiProviderType) -> Unit,
     onSavedCustomProviderSelected: (CustomProviderEntity) -> Unit,
     onModelSelected: (String) -> Unit,
@@ -757,7 +891,10 @@ private fun ChatModelPickerDialog(
     onDismiss: () -> Unit
 ) {
     val providerKey = chatModelProviderKey(config)
-    LaunchedEffect(providerKey) { onFetchModels() }
+    var section by remember(initialSection) { mutableStateOf(initialSection) }
+    LaunchedEffect(providerKey, section) {
+        if (section == ChatPickerSection.Models) onFetchModels()
+    }
     var query by remember(providerKey) { mutableStateOf("") }
     var apiKey by remember(providerKey) { mutableStateOf(config.aiApiKey) }
     var customBaseUrl by remember(providerKey) { mutableStateOf(config.aiCustomBaseUrl) }
@@ -777,146 +914,163 @@ private fun ChatModelPickerDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(pick(isAr, "النماذج المتاحة", "Available models"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = androidx.compose.ui.Modifier.weight(1f))
+                Text(pick(isAr, "مزوّدو الدردشة والنماذج", "Chat providers and models"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = androidx.compose.ui.Modifier.weight(1f))
                 IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, pick(isAr, "إغلاق", "Close")) }
             }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                placeholder = { Text(pick(isAr, "أدخل اسم النموذج للتصفية", "Enter a model name to filter")) },
-                shape = RoundedCornerShape(18.dp)
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(pick(isAr, "المزوّد", "Provider"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(androidx.compose.ui.Modifier.weight(1f))
-                Text("${models.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            LazyRow(
-                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp)
-            ) {
-                items(AiProviderType.entries, key = { it.id }) { provider ->
-                    val selected = provider == config.aiProvider &&
-                        (provider != AiProviderType.CUSTOM || customProviders.none { it.id == config.activeCustomProviderId })
-                    val name = if (provider == AiProviderType.CUSTOM) "Custom" else provider.displayNameEn
-                    Surface(
-                        onClick = { onProviderSelected(provider) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
-                        modifier = androidx.compose.ui.Modifier
-                            .widthIn(min = 90.dp, max = 160.dp)
-                            .border(
-                                1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(14.dp)
-                            )
-                    ) {
-                        Column(
-                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ProviderBrandIcon(
-                                providerId = provider.id,
-                                providerName = name.ifBlank { provider.displayNameEn },
-                                providerType = provider.name,
-                                size = 34.dp
-                            )
-                            Text(
-                                if (isAr) provider.displayNameAr else provider.displayNameEn,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                items(customProviders, key = { "saved-custom-${it.id}" }) { savedProvider ->
-                    val selected = config.aiProvider == AiProviderType.CUSTOM &&
-                        config.activeCustomProviderId == savedProvider.id
-                    Surface(
-                        onClick = { onSavedCustomProviderSelected(savedProvider) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
-                        modifier = androidx.compose.ui.Modifier
-                            .widthIn(min = 90.dp, max = 160.dp)
-                            .border(
-                                1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                RoundedCornerShape(14.dp)
-                            )
-                    ) {
-                        Column(
-                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ProviderBrandIcon(
-                                providerId = AiProviderType.CUSTOM.id,
-                                providerName = savedProvider.name,
-                                providerType = "CUSTOM",
-                                size = 34.dp
-                            )
-                            Text(
-                                savedProvider.name,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-            if (config.aiProvider.requiresApiKey) {
-                OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text(pick(isAr, "مفتاح API الخاص بالدردشة", "Chat API key")) })
-            }
-            if (config.aiProvider == AiProviderType.CUSTOM) {
-                OutlinedTextField(value = customBaseUrl, onValueChange = { customBaseUrl = it }, modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true, label = { Text(pick(isAr, "عنوان API المخصص", "Custom API URL")) })
-            }
-            Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onSaveCredentials(apiKey, customBaseUrl.takeIf { config.aiProvider == AiProviderType.CUSTOM }) }) {
-                    Text(pick(isAr, "حفظ بيانات المزود", "Save provider settings"))
-                }
-                Spacer(androidx.compose.ui.Modifier.weight(1f))
-                Button(onClick = onFetchModels, enabled = providerModelsState !is FetchedModelsState.Loading) {
-                    Text(if (providerModelsState is FetchedModelsState.Loading) pick(isAr, "جارٍ الجلب…", "Loading…") else pick(isAr, "جلب النماذج", "Fetch models"))
-                }
-            }
-            when (val state = providerModelsState) {
-                is FetchedModelsState.Error -> Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                is FetchedModelsState.Info -> Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                else -> Unit
-            }
-            if (models.isEmpty()) {
-                Text(pick(isAr, "لا توجد نماذج مطابقة. جرّب جلب النماذج أو تغيير البحث.", "No matching models. Fetch models or adjust your search."), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(vertical = 18.dp))
-            }
-            models.forEach { model ->
-                val modelCaps = effectiveCapabilities(model, capabilities[model] ?: AiModelCapabilities())
-                ModelItemCard(
-                    model = model,
-                    provider = config.aiProvider,
-                    customName = config.activeCustomProviderName,
-                    isSelected = model == config.aiModel,
-                    capabilities = modelCaps,
-                    pricing = pricing[model] ?: AiModelPricing(),
-                    isAr = isAr,
-                    onClick = { onModelSelected(model) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = section == ChatPickerSection.Providers,
+                    onClick = { section = ChatPickerSection.Providers },
+                    label = { Text(pick(isAr, "المزوّدون", "Providers")) }
+                )
+                FilterChip(
+                    selected = section == ChatPickerSection.Models,
+                    onClick = { section = ChatPickerSection.Models },
+                    label = { Text(pick(isAr, "النماذج", "Models")) }
                 )
             }
-            Text(
-                pick(isAr, "الأسعار مرجعية من Models.dev لكل مليون رمز وقد تختلف عن تسعير المزوّد. الشارات مستنتجة من بيانات الكتالوج أو اسم النموذج عند غيابها.", "Models.dev prices are indicative per 1M tokens and may differ from provider billing. Capability badges use catalog metadata or cautious name-based inference."),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = androidx.compose.ui.Modifier.padding(bottom = 20.dp)
-            )
+            Text(config.activeDisplayName, style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (section == ChatPickerSection.Providers) {
+                LazyRow(
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp)
+                ) {
+                    items(AiProviderType.entries, key = { it.id }) { provider ->
+                        val selected = provider == config.aiProvider &&
+                            (provider != AiProviderType.CUSTOM || customProviders.none { it.id == config.activeCustomProviderId })
+                        val name = if (provider == AiProviderType.CUSTOM) "Custom" else provider.displayNameEn
+                        Surface(
+                            onClick = { onProviderSelected(provider) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+                            modifier = androidx.compose.ui.Modifier
+                                .widthIn(min = 90.dp, max = 160.dp)
+                                .border(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(14.dp)
+                                )
+                        ) {
+                            Column(
+                                modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ProviderBrandIcon(
+                                    providerId = provider.id,
+                                    providerName = name.ifBlank { provider.displayNameEn },
+                                    providerType = provider.name,
+                                    size = 34.dp
+                                )
+                                Text(
+                                    if (isAr) provider.displayNameAr else provider.displayNameEn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    items(customProviders, key = { "saved-custom-${it.id}" }) { savedProvider ->
+                        val selected = config.aiProvider == AiProviderType.CUSTOM &&
+                            config.activeCustomProviderId == savedProvider.id
+                        Surface(
+                            onClick = { onSavedCustomProviderSelected(savedProvider) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+                            modifier = androidx.compose.ui.Modifier
+                                .widthIn(min = 90.dp, max = 160.dp)
+                                .border(
+                                    1.dp,
+                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(14.dp)
+                                )
+                        ) {
+                            Column(
+                                modifier = androidx.compose.ui.Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ProviderBrandIcon(
+                                    providerId = AiProviderType.CUSTOM.id,
+                                    providerName = savedProvider.name,
+                                    providerType = "CUSTOM",
+                                    size = 34.dp
+                                )
+                                Text(
+                                    savedProvider.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+                if (config.aiProvider.requiresApiKey) {
+                    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), label = { Text(pick(isAr, "مفتاح API الخاص بالدردشة", "Chat API key")) })
+                }
+                if (config.aiProvider == AiProviderType.CUSTOM) {
+                    OutlinedTextField(value = customBaseUrl, onValueChange = { customBaseUrl = it }, modifier = androidx.compose.ui.Modifier.fillMaxWidth(), singleLine = true, label = { Text(pick(isAr, "عنوان API المخصص", "Custom API URL")) })
+                }
+                if (config.aiProvider.requiresApiKey || config.aiProvider == AiProviderType.CUSTOM) {
+                    Button(onClick = { onSaveCredentials(apiKey, customBaseUrl.takeIf { config.aiProvider == AiProviderType.CUSTOM }) }) {
+                        Text(pick(isAr, "حفظ بيانات المزوّد", "Save provider settings"))
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    placeholder = { Text(pick(isAr, "أدخل اسم النموذج للتصفية", "Enter a model name to filter")) },
+                    shape = RoundedCornerShape(18.dp)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(pick(isAr, "${models.size} نموذج", "${models.size} models"),
+                        style = MaterialTheme.typography.labelMedium, modifier = androidx.compose.ui.Modifier.weight(1f))
+                    TextButton(onClick = onFetchModels, enabled = providerModelsState !is FetchedModelsState.Loading) {
+                        Text(if (providerModelsState is FetchedModelsState.Loading)
+                            pick(isAr, "جارٍ الجلب…", "Loading…") else pick(isAr, "تحديث النماذج", "Refresh models"))
+                    }
+                }
+                when (val state = providerModelsState) {
+                    is FetchedModelsState.Error -> Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    is FetchedModelsState.Info -> Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    else -> Unit
+                }
+                if (models.isEmpty()) {
+                    Text(pick(isAr, "لا توجد نماذج مطابقة. جرّب جلب النماذج أو تغيير البحث.", "No matching models. Fetch models or adjust your search."), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(vertical = 18.dp))
+                }
+                models.forEach { model ->
+                    val modelCaps = effectiveCapabilities(model, capabilities[model] ?: AiModelCapabilities())
+                    ModelItemCard(
+                        model = model,
+                        provider = config.aiProvider,
+                        customName = config.activeCustomProviderName,
+                        isSelected = model == config.aiModel,
+                        capabilities = modelCaps,
+                        pricing = pricing[model] ?: AiModelPricing(),
+                        isAr = isAr,
+                        onClick = { onModelSelected(model) }
+                    )
+                }
+                Text(
+                    pick(isAr, "الأسعار مرجعية من Models.dev لكل مليون رمز وقد تختلف عن تسعير المزوّد. الشارات مستنتجة من بيانات الكتالوج أو اسم النموذج عند غيابها.", "Models.dev prices are indicative per 1M tokens and may differ from provider billing. Capability badges use catalog metadata or cautious name-based inference."),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = androidx.compose.ui.Modifier.padding(bottom = 20.dp)
+                )
+            }
+            Spacer(androidx.compose.ui.Modifier.height(12.dp))
         }
     }
 }
@@ -1120,7 +1274,7 @@ private fun AssistantResponseContent(
     LaunchedEffect(markdown, isStreaming) {
         if (isStreaming) return@LaunchedEffect
         val parsed = withContext(Dispatchers.Default) {
-            val parts = splitChatResponseMedia(normalizeApiMessageContent(markdown))
+            val parts = splitChatResponseMedia(markdown)
             ParsedAssistantMedia(
                 source = markdown,
                 parts = parts,
@@ -1225,10 +1379,11 @@ private fun ChatMessageBubble(
                 Text("Bayan · AI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // Supports tagged and plain-text reasoning labels during live generation.
-            val parsedText = remember(message.id, message.text) { ThinkingParser.parse(message.text) }
+            val streaming = isLastAssistant && !canContinue
+            val parsedText = remember(message, streaming) { message.parsedAssistant(streaming) }
             val thought = parsedText.thinking
             val body = parsedText.answer
-            if (showThinking && !thought.isNullOrBlank()) {
+            if (showThinking && thought.isNotBlank()) {
                 val thinkingPreview = remember(thought) { compactThinkingPreview(thought) }
                 Surface(
                     onClick = { thoughtExpanded = !thoughtExpanded },
@@ -1246,7 +1401,8 @@ private fun ChatMessageBubble(
                             )
                             Icon(Icons.Rounded.Psychology, null, tint = MaterialTheme.colorScheme.primary, modifier = androidx.compose.ui.Modifier.size(18.dp))
                             Text(
-                                pick(isAr, "جارٍ التفكير:", "Thinking:"),
+                                if (streaming && body.isBlank()) pick(isAr, "جارٍ التفكير", "Thinking")
+                                else pick(isAr, "التفكير", "Reasoning"),
                                 color = MaterialTheme.colorScheme.primary,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold
@@ -1281,9 +1437,11 @@ private fun ChatMessageBubble(
                     }
                 }
             }
-            AssistantResponseContent(body, isAr, copyText, message.attachments, isLastAssistant && !canContinue)
+            if (body.isNotBlank() || message.attachments.isNotEmpty()) {
+                AssistantResponseContent(body, isAr, copyText, message.attachments, streaming)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { copyText(body.trim()) }, modifier = androidx.compose.ui.Modifier.size(38.dp)) {
+                IconButton(onClick = { copyText(body.trim()) }, enabled = body.isNotBlank(), modifier = androidx.compose.ui.Modifier.size(38.dp)) {
                     Icon(
                         painter = painterResource(id = com.example.R.drawable.ic_archive_output_copy),
                         contentDescription = pick(isAr, "نسخ الرد", "Copy response"),
@@ -1291,7 +1449,7 @@ private fun ChatMessageBubble(
                         modifier = androidx.compose.ui.Modifier.size(18.dp)
                     )
                 }
-                if (message.responseIncomplete && isLastAssistant) {
+                if (message.responseIncomplete && isLastAssistant && body.isNotBlank()) {
                     TextButton(onClick = onContinue, enabled = canContinue) {
                         Icon(
                             painter = painterResource(id = com.example.R.drawable.ic_archive_continue),
@@ -1303,11 +1461,11 @@ private fun ChatMessageBubble(
                     }
                 }
                 if (isLastAssistant) IconButton(onClick = onRegenerate, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Refresh, pick(isAr, "إعادة التوليد", "Regenerate"), modifier = androidx.compose.ui.Modifier.size(19.dp)) }
-                IconButton(onClick = onEdit, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Edit, pick(isAr, "تعديل النص", "Edit text"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
+                IconButton(onClick = onEdit, enabled = body.isNotBlank(), modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Edit, pick(isAr, "تعديل النص", "Edit text"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
                 IconButton(onClick = {
                     val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, body.trim()) }
                     context.startActivity(android.content.Intent.createChooser(intent, pick(isAr, "مشاركة الرد", "Share response")))
-                }, modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Share, pick(isAr, "مشاركة", "Share"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
+                }, enabled = body.isNotBlank(), modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Share, pick(isAr, "مشاركة", "Share"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
             }
         }
     }
