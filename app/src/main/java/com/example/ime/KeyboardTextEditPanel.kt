@@ -10,7 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
-import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FirstPage
@@ -49,6 +49,7 @@ internal fun KeyboardTextEditPanel(
     isArabicUi: Boolean,
     onTool: (QuickInputTool, Boolean) -> Unit,
     onEnter: () -> Unit,
+    onBackspace: () -> Unit,
     onClose: () -> Unit
 ) {
     var selecting by remember { mutableStateOf(false) }
@@ -140,10 +141,10 @@ internal fun KeyboardTextEditPanel(
 
             Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    EditIcon(Icons.AutoMirrored.Rounded.Undo, label("تراجع", "Undo"), palette.text,
+                    EditIcon(Icons.AutoMirrored.Rounded.Backspace, label("حذف", "Backspace"), palette.text,
                         Modifier.weight(1f).fillMaxHeight()) {
                         selecting = false
-                        dispatch(QuickInputTool.UNDO)
+                        onBackspace()
                     }
                 }
                 EditIcon(Icons.Rounded.FirstPage, label(if (isArabicUi) "نهاية السطر" else "بداية السطر", "Line start"),

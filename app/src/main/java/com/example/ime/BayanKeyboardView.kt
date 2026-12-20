@@ -855,6 +855,10 @@ fun BayanKeyboardView(
                         onTextEditTool(tool, selecting)
                     },
                     onEnter = onEnter,
+                    onBackspace = {
+                        performHaptic()
+                        onBackspace()
+                    },
                     onClose = { onPanelChange(KeyboardPanel.KEYS) }
                 )
 
