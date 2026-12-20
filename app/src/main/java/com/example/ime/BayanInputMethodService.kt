@@ -1,8 +1,6 @@
 package com.example.ime
 
 import android.Manifest
-import android.graphics.Rect
-
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -74,11 +72,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-
-// Direction enum for cursor movement in text edit mode
-enum class Direction {
-    Up, Down, Left, Right
-}
 
 class BayanInputMethodService :
     InputMethodService(),
@@ -1912,22 +1905,7 @@ class BayanInputMethodService :
             QuickInputTool.CURSOR_RIGHT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
             QuickInputTool.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
             QuickInputTool.CURSOR_DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
-            QuickInputTool.CURSOR_UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
-
-            // Text edit mode functions
-            QuickInputTool.CUT -> performCut()
-            QuickInputTool.COPY -> performCopy()
-            QuickInputTool.PASTE -> performPaste()
-            QuickInputTool.UNDO -> performUndo()
-            QuickInputTool.REDO -> performRedo()
-            QuickInputTool.SELECT_ALL -> performSelectAll()
-
-            // Cursor movement functions
-            QuickInputTool.CURSOR_LEFT -> moveCursor(Direction.Left)
-            QuickInputTool.CURSOR_RIGHT -> moveCursor(Direction.Right)
-            QuickInputTool.CURSOR_UP -> moveCursor(Direction.Up)
-            QuickInputTool.CURSOR_DOWN -> moveCursor(Direction.Down)
-            QuickInputTool.WORD_LEFT -> moveCursor(Direction.Left) // reuse or implement separately
+            QuickInputTool.WORD_LEFT -> sendModifiedKey(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.META_CTRL_ON)
             QuickInputTool.WORD_RIGHT -> sendModifiedKey(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.META_CTRL_ON)
             QuickInputTool.LINE_START -> sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_HOME)
             QuickInputTool.LINE_END -> sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_END)
@@ -2039,98 +2017,5 @@ class BayanInputMethodService :
             putExtra(MainActivity.EXTRA_OPEN_PASSWORDS, true)
         }
         startActivity(intent)
-    }
-
-    // --- Text edit mode functions ---
-
-    private fun performCut() {
-        val ic = currentInputConnection ?: return
-        val sel = ic.getSelectedText(0)?.toString()
-        if (!sel.isNullOrBlank()) {
-            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cb?.setPrimaryClip(ClipData.newPlainText("Bayan Cut", sel))
-            if (!sizeConfig.incognitoMode) {
-                serviceScope.launch { repository.captureClipboardText(sel) }
-            }
-            showTransientStatus(if (isAr) "تم القطع" else "Cut", isError = false)
-        }
-    }
-
-    private fun performCopy() {
-        val ic = currentInputConnection ?: return
-        val sel = ic.getSelectedText(0)?.toString()
-        if (!sel.isNullOrBlank()) {
-            val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            cb?.setPrimaryClip(ClipData.newPlainText("Bayan Copy", sel))
-            if (!sizeConfig.incognitoMode) {
-                serviceScope.launch { repository.captureClipboardText(sel) }
-            }
-            showTransientStatus(if (isAr) "تم النسخ" else "Copied", isError = false)
-        }
-    }
-
-    private fun performPaste() {
-        val ic = currentInputConnection ?: return
-        dismissRecentClipSuggestion()
-        if (ic != null) {
-            composingWord.clear()
-            ic.finishComposingText()
-            if (!ic.performContextMenuAction(android.R.id.paste)) {
-                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                val text = cb?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
-                if (!text.isNullOrEmpty()) {
-                    ic.commitText(text, 1)
-                }
-            }
-        }
-    }
-
-    private fun performUndo() {
-        val ic = currentInputConnection ?: return
-        if (ic != null) {
-            val previous = editUndoSnapshot
-            if (previous != null) {
-                editRedoSnapshot = readEditorText()
-                replaceTextInEditor(previous, replaceWholeField = true)
-                editUndoSnapshot = null
-                composingWord.clear()
-            } else if (!ic.performContextMenuAction(android.R.id.undo)) {
-                sendModifiedKey(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON)
-            }
-        }
-    }
-
-    private fun performRedo() {
-        val ic = currentInputConnection ?: return
-        if (ic != null) {
-            val next = editRedoSnapshot
-            if (next != null) {
-                editUndoSnapshot = readEditorText()
-                replaceTextInEditor(next, replaceWholeField = true)
-                editRedoSnapshot = null
-                composingWord.clear()
-            } else if (!ic.performContextMenuAction(android.R.id.redo)) {
-                sendModifiedKey(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
-            }
-        }
-    }
-
-    private fun performSelectAll() {
-        val ic = currentInputConnection ?: return
-        if (ic != null) {
-            // Select all text in the field
-            ic.selectAll()
-            showTransientStatus(if (isAr) "حدد الكل" else "Select All", isError = false)
-        }
-    }
-
-    private fun moveCursor(direction: Direction) {
-        val ic = currentInputConnection ?: return
-        when (direction) {
-            Direction.Up -> ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
-            Direction.Down -> ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
-            Direction.Left -> ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
-            Direction.Right -> ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
-        }
     }
 }
