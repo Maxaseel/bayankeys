@@ -313,6 +313,7 @@ class BayanInputMethodService :
                     onStopGradualPaste = ::stopGradualPaste,
                     onOpenGradualPasteSettings = ::openGradualPasteSettings,
                     onQuickToolClick = ::handleQuickTool,
+                    onTextEditTool = ::handleTextEditTool,
                     onInsertPasswordCredential = { credential ->
                         // Stay on KeyboardPanel.PASSWORDS so user can paste email then password right away
                         dismissRecentClipSuggestion()
@@ -323,6 +324,11 @@ class BayanInputMethodService :
                     onSelectTranslateTarget = ::selectTranslateTarget,
                     onUndoAiClick = ::handleUndoAi,
                     onPanelChange = { panel ->
+                        if (panel == KeyboardPanel.TEXT_EDIT) {
+                            commitCurrentWordToDictionary()
+                            composingWord.clear()
+                            currentInputConnection?.finishComposingText()
+                        }
                         keyboardState.value = keyboardState.value.copy(
                             panel = panel,
                             customizeTabIndex = if (panel == KeyboardPanel.TOOLBAR_CUSTOMIZE) 0 else keyboardState.value.customizeTabIndex
@@ -377,7 +383,8 @@ class BayanInputMethodService :
             inputClass == InputType.TYPE_CLASS_PHONE
         val panelBeforeRestart = keyboardState.value.panel
         val keepPanelOnRestart = (restarting && panelBeforeRestart == KeyboardPanel.PASSWORDS) ||
-            (panelBeforeRestart == KeyboardPanel.QUICK_TOOLS && sameEditorPackage)
+            (panelBeforeRestart == KeyboardPanel.QUICK_TOOLS && sameEditorPackage) ||
+            (restarting && sameEditorPackage && panelBeforeRestart == KeyboardPanel.TEXT_EDIT)
         keyboardState.value = keyboardState.value.copy(
             panel = if (keepPanelOnRestart) panelBeforeRestart else KeyboardPanel.KEYS,
             customizeTabIndex = 0,
@@ -1757,6 +1764,15 @@ class BayanInputMethodService :
         }
     }
 
+    private fun handleTextEditTool(tool: QuickInputTool, selecting: Boolean) {
+        val connection = currentInputConnection ?: return
+        when {
+            tool == QuickInputTool.SELECT_ALL -> connection.toggleTextEditSelectAll()
+            connection.moveTextEditCursor(tool, selecting) -> Unit
+            else -> handleQuickTool(tool)
+        }
+    }
+
     private fun handleQuickTool(tool: QuickInputTool) {
         val ic = currentInputConnection
         val isAr = keyboardState.value.activeLanguage == KeyboardLanguage.ARABIC
@@ -1859,7 +1875,7 @@ class BayanInputMethodService :
                     ic.finishComposingText()
                     if (!ic.performContextMenuAction(android.R.id.paste)) {
                         val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val text = cb?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+                        val text = cb?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
                         if (!text.isNullOrEmpty()) {
                             ic.commitText(text, 1)
                         }

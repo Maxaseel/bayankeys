@@ -164,8 +164,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material.icons.automirrored.rounded.Assignment
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.LastPage
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.rounded.BackHand
@@ -365,6 +363,7 @@ fun BayanKeyboardView(
     onStopGradualPaste: () -> Unit = {},
     onOpenGradualPasteSettings: () -> Unit = {},
     onQuickToolClick: (QuickInputTool) -> Unit = {},
+    onTextEditTool: (QuickInputTool, Boolean) -> Unit = { tool, _ -> onQuickToolClick(tool) },
     onInsertPasswordCredential: (String) -> Unit = {},
     onOpenPasswordVault: () -> Unit = {},
     onTranslateClick: () -> Unit,
@@ -454,7 +453,7 @@ fun BayanKeyboardView(
                     )
             ) {
                 // 1. Smart AI + Tools Toolbar
-                KeyboardToolbar(
+                if (state.panel != KeyboardPanel.TEXT_EDIT) KeyboardToolbar(
                     state = state,
                     toolbarConfig = toolbarConfig,
                     sizeConfig = sizeConfig,
@@ -847,22 +846,17 @@ fun BayanKeyboardView(
                         onClose = { onPanelChange(KeyboardPanel.KEYS) }
                     )
                 }
-                KeyboardPanel.TEXT_EDIT -> {
-                    KeyboardTextEditPanel(
-                        palette = palette,
-                        height = panelHeight,
-                        isArabicUi = isArabicUi,
-                        onToolClick = { tool ->
-                            performHaptic()
-                            onQuickToolClick(tool)
-                        },
-                        onEnter = {
-                            performHaptic()
-                            onEnter()
-                        },
-                        onClose = { onPanelChange(KeyboardPanel.KEYS) }
-                    )
-                }
+                KeyboardPanel.TEXT_EDIT -> KeyboardTextEditPanel(
+                    palette = palette,
+                    height = panelHeight,
+                    isArabicUi = isArabicUi,
+                    onTool = { tool, selecting ->
+                        performHaptic()
+                        onTextEditTool(tool, selecting)
+                    },
+                    onEnter = onEnter,
+                    onClose = { onPanelChange(KeyboardPanel.KEYS) }
+                )
 
                 KeyboardPanel.TOOLBAR_CUSTOMIZE -> {
                     KeyboardToolbarCustomizePanel(
@@ -1266,8 +1260,8 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.QUICK_TOOLS -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_toolbar_text_edit,
-                            contentDescription = if (isArabicUi) "تعديل النص" else "Text Edit",
+                            icon = Icons.Rounded.GridView,
+                            contentDescription = if (isArabicUi) "أدوات سريعة" else "Quick tools",
                             active = state.panel == KeyboardPanel.QUICK_TOOLS,
                             palette = palette,
                             isPreviewMode = isPreviewMode,
@@ -1473,6 +1467,20 @@ private fun KeyboardToolbar(
                 )
             }
         }
+
+        ToolbarIconButton(
+            iconRes = com.example.R.drawable.ic_toolbar_text_edit,
+            contentDescription = if (isArabicUi) "تعديل النص" else "Text Edit",
+            active = state.panel == KeyboardPanel.TEXT_EDIT,
+            palette = palette,
+            isPreviewMode = isPreviewMode,
+            iconScale = sizeConfig.toolbarIconScale,
+            style = sizeConfig.toolbarButtonStyle,
+            fixedBlueCircle = true,
+            onClick = {
+                onPanelChange(if (state.panel == KeyboardPanel.TEXT_EDIT) KeyboardPanel.KEYS else KeyboardPanel.TEXT_EDIT)
+            }
+        )
 
         // Always-visible Customize Toolbar & Number Row Button
         ToolbarIconButton(
@@ -5334,252 +5342,6 @@ private fun KeyboardReplyPanel(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun KeyboardTextEditPanel(
-    palette: ResolvedKeyboardPalette,
-    height: Dp,
-    isArabicUi: Boolean,
-    onToolClick: (QuickInputTool) -> Unit,
-    onEnter: () -> Unit,
-    onClose: () -> Unit
-) {
-    val isAr = isArabicUi
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(height)
-            .background(palette.background)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-    ) {
-        // Top bar
-        Row(
-            modifier = Modifier.fillMaxWidth().height(38.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(palette.accent.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(com.example.R.drawable.ic_toolbar_text_edit),
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Text(
-                text = if (isAr) "تعديل النص" else "Text Edit",
-                color = palette.text,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = LocalBayanFontFamily.current,
-                modifier = Modifier.weight(1f),
-                maxLines = 1
-            )
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(palette.specialKey)
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = if (isAr) "إغلاق" else "Close",
-                    tint = palette.text,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Left column: clipboard actions
-            Column(
-                modifier = Modifier.weight(0.28f).fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TextEditActionButton(
-                    label = if (isAr) "قص" else "Cut",
-                    icon = Icons.Rounded.ContentCut,
-                    palette = palette,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { onToolClick(QuickInputTool.CUT) }
-                TextEditActionButton(
-                    label = if (isAr) "نسخ" else "Copy",
-                    icon = Icons.Rounded.ContentCopy,
-                    palette = palette,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { onToolClick(QuickInputTool.COPY) }
-                TextEditActionButton(
-                    label = if (isAr) "لصق" else "Paste",
-                    icon = Icons.Rounded.ContentPaste,
-                    palette = palette,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { onToolClick(QuickInputTool.PASTE) }
-            }
-
-            // Center: cursor pad
-            Column(
-                modifier = Modifier.weight(0.44f).fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.key.copy(alpha = 0.55f))
-                        .border(1.dp, palette.specialKey.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isAr) "اختيار / تحريك" else "Select / Move",
-                        color = palette.text.copy(alpha = 0.55f),
-                        fontSize = 11.sp,
-                        fontFamily = LocalBayanFontFamily.current
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextEditArrowButton(Icons.Rounded.KeyboardArrowUp, palette) { onToolClick(QuickInputTool.CURSOR_UP) }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextEditArrowButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, palette) { onToolClick(QuickInputTool.CURSOR_LEFT) }
-                    TextEditArrowButton(Icons.Rounded.KeyboardArrowDown, palette) { onToolClick(QuickInputTool.CURSOR_DOWN) }
-                    TextEditArrowButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, palette) { onToolClick(QuickInputTool.CURSOR_RIGHT) }
-                }
-            }
-
-            // Right column: selection/navigation
-            Column(
-                modifier = Modifier.weight(0.28f).fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TextEditActionButton(
-                    label = if (isAr) "تحديد الكل" else "Select All",
-                    icon = Icons.Rounded.SelectAll,
-                    palette = palette,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { onToolClick(QuickInputTool.SELECT_ALL) }
-                TextEditActionButton(
-                    label = if (isAr) "بداية السطر" else "Line Start",
-                    icon = Icons.Rounded.FirstPage,
-                    palette = palette,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { onToolClick(QuickInputTool.LINE_START) }
-                TextEditActionButton(
-                    label = if (isAr) "نهاية السطر" else "Line End",
-                    icon = Icons.AutoMirrored.Rounded.LastPage,
-                    palette = palette,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { onToolClick(QuickInputTool.LINE_END) }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Bottom row
-        Row(
-            modifier = Modifier.fillMaxWidth().height(42.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextEditActionButton(
-                label = if (isAr) "تراجع" else "Undo",
-                icon = Icons.AutoMirrored.Rounded.Undo,
-                palette = palette,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            ) { onToolClick(QuickInputTool.UNDO) }
-            TextEditActionButton(
-                label = if (isAr) "إدخال" else "Enter",
-                icon = Icons.AutoMirrored.Rounded.KeyboardReturn,
-                palette = palette,
-                modifier = Modifier.weight(1.2f).fillMaxHeight(),
-                accent = true
-            ) { onEnter() }
-            TextEditActionButton(
-                label = if (isAr) "إعادة" else "Redo",
-                icon = Icons.AutoMirrored.Rounded.Redo,
-                palette = palette,
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            ) { onToolClick(QuickInputTool.REDO) }
-        }
-    }
-}
-
-@Composable
-private fun TextEditActionButton(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    palette: ResolvedKeyboardPalette,
-    modifier: Modifier = Modifier,
-    accent: Boolean = false,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = if (accent) palette.accent.copy(alpha = 0.22f) else palette.key,
-        contentColor = palette.text,
-        border = BorderStroke(1.dp, if (accent) palette.accent.copy(alpha = 0.7f) else palette.specialKey.copy(alpha = 0.45f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = if (accent) palette.accent else palette.text, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = label,
-                color = palette.text,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = LocalBayanFontFamily.current,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun TextEditArrowButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    palette: ResolvedKeyboardPalette,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(palette.specialKey)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = palette.text, modifier = Modifier.size(22.dp))
     }
 }
 
