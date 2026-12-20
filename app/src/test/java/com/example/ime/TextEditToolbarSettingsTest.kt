@@ -82,9 +82,30 @@ class TextEditToolbarSettingsTest {
     @Test fun newInstallDisplaysEditableTextEditInMainActions() {
         val config = ToolbarVisibilityConfig()
         assertTrue(config.visibleToolbarActions().contains(ToolbarAction.TEXT_EDIT))
-        assertFalse(ToolbarAction.isPermanent(ToolbarAction.TEXT_EDIT))
-        assertTrue(ToolbarAction.isPermanent(ToolbarAction.QUICK_TOOLS))
+        assertFalse(config.withVisibility(ToolbarAction.QUICK_TOOLS, false).isVisible(ToolbarAction.QUICK_TOOLS))
         assertTrue(config.withVisibility(ToolbarAction.TEXT_EDIT, false)
             .visibleToolbarActions().none { it == ToolbarAction.TEXT_EDIT })
+    }
+
+    @Test fun everyActionAndControlCanBeHiddenAndRestoredAfterReopening() = runBlocking {
+        val settings = SettingsRepository(ApplicationProvider.getApplicationContext<Context>())
+        settings.importSettingsJson(JSONArray(), JSONObject())
+        val controls = listOf("control:customize", "control:undo", "control:incognito")
+        settings.updateToolbarVisibility { config ->
+            val hidden = ToolbarAction.entries.fold(config) { current, action -> current.withVisibility(action, false) }
+            controls.fold(hidden) { current, key -> current.withControlVisibility(key, false) }
+        }
+        val reopened = SettingsRepository(ApplicationProvider.getApplicationContext<Context>()).toolbarVisibilityFlow.first()
+        assertTrue(ToolbarAction.entries.none(reopened::isVisible))
+        assertTrue(controls.none(reopened::isControlVisible))
+        assertTrue(reopened.showQuickTools)
+        settings.updateToolbarVisibility { config ->
+            val shown = ToolbarAction.entries.fold(config) { current, action -> current.withVisibility(action, true) }
+            controls.fold(shown) { current, key -> current.withControlVisibility(key, true) }
+        }
+        val restored = settings.toolbarVisibilityFlow.first()
+        assertTrue(ToolbarAction.entries.all(restored::isVisible))
+        assertTrue(controls.all(restored::isControlVisible))
+        assertTrue(restored.withQuickToolsVisibility(false).isVisible(ToolbarAction.QUICK_TOOLS))
     }
 }

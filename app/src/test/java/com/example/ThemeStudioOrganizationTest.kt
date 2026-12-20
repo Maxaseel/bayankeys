@@ -84,6 +84,10 @@ class ThemeStudioOrganizationTest {
         compose.onNodeWithTag("app_choose_toolbar_icon_proofread").performScrollTo().performClick()
         compose.onNodeWithTag("app_toolbar_icon_choice_edit").performClick()
         compose.runOnIdle { assertEquals("edit", toolbar.iconOverrides["proofread"]) }
+        compose.onNodeWithTag("app_visibility_proofread").performScrollTo().performClick()
+        compose.runOnIdle { assertFalse(toolbar.isVisible(com.example.data.model.ToolbarAction.PROOFREAD)) }
+        compose.onNodeWithTag("app_visibility_proofread").performClick()
+        compose.runOnIdle { assertEquals(true, toolbar.isVisible(com.example.data.model.ToolbarAction.PROOFREAD)) }
         compose.onNodeWithTag("theme_studio_settings_list").performTouchInput { swipeUp(); swipeUp() }
         compose.onNodeWithTag("theme_section_appearance").performClick()
         compose.onNodeWithTag("theme_group_presets").assertIsDisplayed()

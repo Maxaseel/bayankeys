@@ -136,6 +136,8 @@ class SettingsRepository(private val context: Context) {
         // Toolbar Icon Visibility & Order
         val TB_ORDER = stringPreferencesKey("tb_order")
         val TB_HIDDEN = stringPreferencesKey("tb_hidden")
+        val TB_VISIBILITY_V2 = booleanPreferencesKey("tb_visibility_v2")
+        val TB_HIDDEN_CONTROLS = stringPreferencesKey("tb_hidden_controls")
         val TB_ICON_OVERRIDES = stringPreferencesKey("tb_icon_overrides")
         val BOT_TOOLBAR_ORDER = stringPreferencesKey("bot_toolbar_order")
         val BOT_ACTION_ORDER = stringPreferencesKey("bot_action_order")
@@ -345,6 +347,8 @@ class SettingsRepository(private val context: Context) {
             // Persist it before writing an explicit order that includes quick tools.
             if (prefs[Keys.TB_HIDDEN] == null) {
                 prefs[Keys.TB_HIDDEN] = config.hiddenActions.joinToString(",") { it.id }
+                prefs[Keys.TB_SHOW_QUICK_TOOLS] = config.showQuickTools
+                prefs[Keys.TB_VISIBILITY_V2] = true
             }
             prefs[Keys.BOT_TOOLBAR_ORDER] = order.distinct().joinToString(",")
             if (actions != config.order) {
@@ -388,9 +392,13 @@ class SettingsRepository(private val context: Context) {
                     .forEach(::add)
             }
         }
+        val migrated = prefs[Keys.TB_VISIBILITY_V2] == true
         return ToolbarVisibilityConfig(
             order = parsedOrder,
-            hiddenActions = hiddenSet,
+            hiddenActions = if (migrated) hiddenSet else hiddenSet.filterNot { ToolbarAction.wasPermanentInLegacyToolbar(it) }.toSet(),
+            showQuickTools = if (migrated) prefs[Keys.TB_SHOW_QUICK_TOOLS] ?: true
+                else ToolbarAction.QUICK_TOOLS !in hiddenSet,
+            hiddenControls = prefs[Keys.TB_HIDDEN_CONTROLS].orEmpty().split(",").filter { it.isNotBlank() }.toSet(),
             iconOverrides = runCatching {
                 val json = JSONObject(prefs[Keys.TB_ICON_OVERRIDES] ?: "{}")
                 json.keys().asSequence().mapNotNull { key ->
@@ -1008,6 +1016,13 @@ class SettingsRepository(private val context: Context) {
         }
         context.bayanDataStore.edit { prefs ->
             if (localImages != null) prefs.clear()
+            val importedNames = (0 until settingsJson.length()).mapNotNull {
+                settingsJson.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank)
+            }.toSet()
+            if (Keys.TB_HIDDEN.name in importedNames && Keys.TB_VISIBILITY_V2.name !in importedNames) {
+                prefs.remove(Keys.TB_VISIBILITY_V2)
+                prefs.remove(Keys.TB_HIDDEN_CONTROLS)
+            }
             for (index in 0 until settingsJson.length()) {
                 val item = settingsJson.optJSONObject(index) ?: continue
                 val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
@@ -1047,6 +1062,8 @@ class SettingsRepository(private val context: Context) {
                 prefs[Keys.TB_ORDER] = next.order.joinToString(",") { it.id }
             }
             prefs[Keys.TB_HIDDEN] = next.hiddenActions.joinToString(",") { it.id }
+            prefs[Keys.TB_VISIBILITY_V2] = true
+            prefs[Keys.TB_HIDDEN_CONTROLS] = next.hiddenControls.joinToString(",")
             prefs[Keys.TB_ICON_OVERRIDES] = JSONObject(next.iconOverrides).toString()
             prefs[Keys.TB_SHOW_PROOFREAD] = next.showProofread
             prefs[Keys.TB_SHOW_BOTS] = next.showBots

@@ -896,7 +896,7 @@ enum class ToolbarAction(
             PROOFREAD, TRANSLATE, CLIPBOARD, BOTS, EMOJI, QUICK_TOOLS, PASSWORDS, TEXT_DECORATION, TEXT_EDIT, SETTINGS
         )
 
-        fun isPermanent(action: ToolbarAction): Boolean =
+        fun wasPermanentInLegacyToolbar(action: ToolbarAction): Boolean =
             action != TEXT_EDIT && action in defaultOrder()
     }
 }
@@ -912,15 +912,21 @@ val ToolbarAction.isQuickInputTool: Boolean
 data class ToolbarVisibilityConfig(
     val order: List<ToolbarAction> = ToolbarAction.defaultOrder(),
     val hiddenActions: Set<ToolbarAction> = emptySet(),
-    val iconOverrides: Map<String, String> = emptyMap()
+    val iconOverrides: Map<String, String> = emptyMap(),
+    val showQuickTools: Boolean = true,
+    val hiddenControls: Set<String> = emptySet()
 ) {
     fun withIcon(key: String, iconId: String?): ToolbarVisibilityConfig = copy(
         iconOverrides = if (iconId == null) iconOverrides - key else iconOverrides + (key to iconId)
     )
 
-    // Permanent buttons stay visible; optional buttons retain their saved visibility.
     fun isVisible(action: ToolbarAction): Boolean =
-        ToolbarAction.isPermanent(action) || !hiddenActions.contains(action)
+        !hiddenActions.contains(action)
+
+    fun isControlVisible(key: String): Boolean = key !in hiddenControls
+
+    fun withControlVisibility(key: String, visible: Boolean): ToolbarVisibilityConfig =
+        copy(hiddenControls = if (visible) hiddenControls - key else hiddenControls + key)
 
     fun visibleToolbarActions(): List<ToolbarAction> = order.filter { action ->
         isVisible(action) && (!action.isQuickInputTool || showQuickTools)
@@ -929,8 +935,6 @@ data class ToolbarVisibilityConfig(
     val showProofread: Boolean get() = isVisible(ToolbarAction.PROOFREAD)
     val showBots: Boolean get() = isVisible(ToolbarAction.BOTS)
     val showClipboard: Boolean get() = isVisible(ToolbarAction.CLIPBOARD)
-    // This switch controls selected quick-tool buttons, never the permanent grid icon.
-    val showQuickTools: Boolean get() = !hiddenActions.contains(ToolbarAction.QUICK_TOOLS)
     val showVoice: Boolean get() = isVisible(ToolbarAction.VOICE)
     val showPasswords: Boolean get() = isVisible(ToolbarAction.PASSWORDS)
     val showTranslate: Boolean get() = isVisible(ToolbarAction.TRANSLATE)
@@ -938,15 +942,12 @@ data class ToolbarVisibilityConfig(
     val showSettings: Boolean get() = isVisible(ToolbarAction.SETTINGS)
 
     fun withVisibility(action: ToolbarAction, visible: Boolean): ToolbarVisibilityConfig {
-        if (ToolbarAction.isPermanent(action)) return this
         val nextHidden = if (visible) hiddenActions - action else hiddenActions + action
         return copy(hiddenActions = nextHidden)
     }
 
     fun withQuickToolsVisibility(visible: Boolean): ToolbarVisibilityConfig {
-        val nextHidden = if (visible) hiddenActions - ToolbarAction.QUICK_TOOLS
-        else hiddenActions + ToolbarAction.QUICK_TOOLS
-        return copy(hiddenActions = nextHidden)
+        return copy(showQuickTools = visible)
     }
 
     fun moveAction(action: ToolbarAction, delta: Int): ToolbarVisibilityConfig {

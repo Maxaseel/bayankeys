@@ -26,7 +26,7 @@ internal fun orderedBotToolbarEntries(
     val anchors = actions.flatMap { action ->
         listOf(BotToolbarEntry.Action(action)) +
             if (action == ToolbarAction.BOTS) pinnedBots.map { BotToolbarEntry.Bot(it) } else emptyList()
-    }
+    } + if (ToolbarAction.BOTS !in actions) pinnedBots.map { BotToolbarEntry.Bot(it) } else emptyList()
     val visibleGroups = groups.filter { it.isVisible }.map { BotToolbarEntry.Group(it) }
     val saved = savedOrder.distinct()
     val anchorsByKey = anchors.associateBy { it.key }

@@ -234,8 +234,8 @@ class ExampleRobolectricTest {
         }
         val updated = settings.toolbarVisibilityFlow.first()
         assertEquals(false, updated.showVoice)
-        assertEquals(true, updated.showClipboard)
-        assertEquals(true, updated.showProofread)
+        assertEquals(false, updated.showClipboard)
+        assertEquals(false, updated.showProofread)
         assertEquals(2, updated.order.indexOf(ToolbarAction.PROOFREAD))
         assertTrue(updated.order.contains(ToolbarAction.PASSWORDS))
     }

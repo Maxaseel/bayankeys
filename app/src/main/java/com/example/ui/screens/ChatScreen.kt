@@ -137,11 +137,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
@@ -299,7 +301,15 @@ fun ChatScreen(
     }
     suspend fun snapToLatestMessage() {
         val lastIndex = expectedLastItemIndexState
-        if (lastIndex >= 0) listState.scrollToItem(lastIndex, Int.MAX_VALUE)
+        if (lastIndex < 0 || lastIndex >= listState.layoutInfo.totalItemsCount) return
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == lastIndex }) {
+            listState.scrollToItem(lastIndex)
+            withFrameNanos { }
+        }
+        val layout = listState.layoutInfo
+        val last = layout.visibleItemsInfo.firstOrNull { it.index == lastIndex } ?: return
+        val overflow = last.offset + last.size - (layout.viewportEndOffset - layout.afterContentPadding)
+        if (overflow > 0) listState.scrollBy(overflow.toFloat())
     }
     LaunchedEffect(listState) {
         snapshotFlow { latestScrollKey to shouldFollowLatest }
@@ -594,7 +604,7 @@ fun ChatScreen(
             ) {
                 LazyColumn(
                     state = listState,
-                    modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                    modifier = androidx.compose.ui.Modifier.fillMaxSize().testTag("chat_messages"),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 18.dp)
                 ) {

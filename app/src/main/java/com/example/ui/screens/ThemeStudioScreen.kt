@@ -935,8 +935,8 @@ fun ThemeStudioScreen(
                                     Text(
                                         text = pick(
                                             isAr,
-                                            "الأزرار الرئيسية الثمانية ثابتة. يمكنك تغيير ترتيبها، وإظهار أو إخفاء الأدوات الإضافية المحددة.",
-                                            "The eight main buttons are permanent. Reorder them and toggle visibility for optional tools."
+                                            "يمكنك تغيير ترتيب أزرار الشريط وإظهارها أو إخفاؤها.",
+                                            "Reorder toolbar buttons and choose which ones to show."
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -968,17 +968,29 @@ fun ThemeStudioScreen(
                                     Text(
                                         text = pick(
                                             isAr,
-                                            "عند إيقاف إظهار الأدوات تختفي الأدوات المحددة فقط؛ تبقى الأزرار الرئيسية التسعة ظاهرة دائماً. عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه.",
-                                            "Hiding selected tools never hides the nine main buttons. When the second row is enabled, selected tools move there."
+                                            "عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه.",
+                                            "When the second row is enabled, selected tools move there."
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    listOf(
+                                        Triple("control:customize", "تخصيص الشريط", "Toolbar customization"),
+                                        Triple("control:undo", "تراجع الذكاء الاصطناعي", "AI undo"),
+                                        Triple("control:incognito", "مؤشر التصفح المتخفي", "Incognito indicator")
+                                    ).forEach { (key, ar, en) ->
+                                        SettingToggleRow(
+                                            label = pick(isAr, ar, en),
+                                            checked = toolbarConfig.isControlVisible(key),
+                                            onCheckedChange = { visible ->
+                                                onUpdateToolbarConfig { it.withControlVisibility(key, visible) }
+                                            }
+                                        )
+                                    }
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         toolbarConfig.order.forEach { action ->
                                             val idx = toolbarConfig.order.indexOf(action)
                                             val visible = toolbarConfig.isVisible(action)
-                                            val fixedMainAction = ToolbarAction.isPermanent(action)
                                             Surface(
                                                 shape = RoundedCornerShape(14.dp),
                                                 color = if (visible) {
@@ -1019,9 +1031,9 @@ fun ThemeStudioScreen(
                                                             .size(34.dp)
                                                             .clip(RoundedCornerShape(9.dp))
                                                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.88f))
-                                                            .clickable(enabled = !fixedMainAction) {
+                                                            .clickable {
                                                                 onUpdateToolbarConfig { it.withVisibility(action, !visible) }
-                                                            },
+                                                            }.testTag("app_visibility_${action.id}"),
                                                         contentAlignment = Alignment.Center
                                                     ) {
                                                         Icon(

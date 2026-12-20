@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +21,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BotToolbarOrderTest {
+    @Test fun hidingBotAssistantKeepsIndividuallyPinnedBots() {
+        val bot = CustomBotItem(id = 3, name = "Bot", prompt = "Prompt")
+        val entries = orderedBotToolbarEntries(listOf(ToolbarAction.CLIPBOARD), listOf(bot), emptyList(), emptyList())
+        assertTrue(entries.any { it.key == "bot:3" })
+        assertFalse(entries.any { it.key == "action:bots" })
+    }
     private val actions = listOf(ToolbarAction.CLIPBOARD, ToolbarAction.BOTS, ToolbarAction.TRANSLATE)
     private val bots = listOf(CustomBotItem(id = 10, name = "Bot", prompt = "Prompt"))
     private val groups = listOf(BotGroupItem(id = 1, name = "One"), BotGroupItem(id = 2, name = "Two"))

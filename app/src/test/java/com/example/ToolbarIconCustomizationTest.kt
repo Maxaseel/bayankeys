@@ -44,6 +44,81 @@ import org.robolectric.annotation.Config
 class ToolbarIconCustomizationTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun everyMainActionAndControlCanBeHiddenOnTheKeyboard() {
+        val controls = setOf("control:customize", "control:undo", "control:incognito")
+        var config by mutableStateOf(ToolbarVisibilityConfig(hiddenActions = ToolbarAction.entries.toSet(), hiddenControls = controls))
+        compose.setContent {
+            MaterialTheme {
+                BayanKeyboardView(
+                    state = KeyboardUiState(canUndoAi = true), themeConfig = KeyboardThemeConfig(),
+                    sizeConfig = KeyboardSizeConfig(incognitoMode = true), toolbarConfig = config,
+                    clipboardItems = emptyList(), isPreviewMode = true,
+                    onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                    onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                    onTranslateClick = {}, onSelectTranslateTarget = {}, onUndoAiClick = {}, onPanelChange = {},
+                    onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
+                )
+            }
+        }
+        (controls + ToolbarAction.entries.map { "action:${it.id}" }).forEach {
+            compose.onNodeWithTag("keyboard_toolbar_entry_$it").assertDoesNotExist()
+        }
+        compose.runOnIdle {
+            config = config.withVisibility(ToolbarAction.CLIPBOARD, true)
+                .withControlVisibility("control:customize", true)
+        }
+        compose.onNodeWithTag("keyboard_toolbar_entry_action:clipboard").assertExists()
+        compose.onNodeWithTag("keyboard_toolbar_entry_control:customize").assertExists()
+    }
+
+    @Test fun botOrderSectionCanBeExpandedAndCollapsed() {
+        compose.setContent {
+            MaterialTheme {
+                BayanKeyboardView(
+                    state = KeyboardUiState(panel = KeyboardPanel.TOOLBAR_CUSTOMIZE),
+                    themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                    clipboardItems = emptyList(), isPreviewMode = true,
+                    onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                    onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                    onTranslateClick = {}, onSelectTranslateTarget = {}, onUndoAiClick = {}, onPanelChange = {},
+                    onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
+                )
+            }
+        }
+        val list = compose.onNodeWithTag("toolbar_customize_list")
+        list.performScrollToNode(hasTestTag("builtin_bot_order_toggle"))
+        compose.onNodeWithTag("builtin_bot_row_grammar").assertDoesNotExist()
+        compose.onNodeWithTag("builtin_bot_order_toggle").performClick()
+        compose.onNodeWithTag("builtin_bot_row_grammar").assertExists()
+        compose.onNodeWithTag("builtin_bot_order_toggle").performClick()
+        compose.onNodeWithTag("builtin_bot_row_grammar").assertDoesNotExist()
+    }
+
+    @Test fun previouslyFixedButtonsCanBeHiddenAndRestoredInKeyboardSettings() {
+        var state by mutableStateOf(KeyboardUiState(panel = KeyboardPanel.TOOLBAR_CUSTOMIZE))
+        var config by mutableStateOf(ToolbarVisibilityConfig(order = listOf(ToolbarAction.TRANSLATE, ToolbarAction.CLIPBOARD)))
+        compose.setContent {
+            MaterialTheme {
+                BayanKeyboardView(
+                    state = state, themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                    toolbarConfig = config, clipboardItems = emptyList(), isPreviewMode = true,
+                    onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                    onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                    onTranslateClick = {}, onSelectTranslateTarget = {}, onUndoAiClick = {},
+                    onUpdateToolbarConfig = { config = it(config) },
+                    onPanelChange = { state = state.copy(panel = it) },
+                    onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
+                )
+            }
+        }
+        val list = compose.onNodeWithTag("toolbar_customize_list")
+        list.performScrollToNode(hasTestTag("keyboard_visibility_translate"))
+        compose.onNodeWithTag("keyboard_visibility_translate").performClick()
+        compose.runOnIdle { assertTrue(!config.isVisible(ToolbarAction.TRANSLATE)) }
+        compose.onNodeWithTag("keyboard_visibility_translate").performClick()
+        compose.runOnIdle { assertTrue(config.isVisible(ToolbarAction.TRANSLATE)) }
+    }
+
     @Test fun chooseIndependentIconsAndRestoreDefault() {
         var state by mutableStateOf(KeyboardUiState(panel = KeyboardPanel.TOOLBAR_CUSTOMIZE))
         var config by mutableStateOf(ToolbarVisibilityConfig(order = listOf(ToolbarAction.TRANSLATE, ToolbarAction.CLIPBOARD)))

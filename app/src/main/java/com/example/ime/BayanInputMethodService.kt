@@ -587,7 +587,7 @@ class BayanInputMethodService :
         recordEditorUndoSnapshot()
         dismissRecentClipSuggestion()
         if (composingWord.isNotEmpty()) {
-            composingWord.deleteCharAt(composingWord.length - 1)
+            composingWord.delete(previousGraphemeStart(composingWord.toString()), composingWord.length)
             if (composingWord.isEmpty()) {
                 ic.commitText("", 1)
             } else {
@@ -598,7 +598,7 @@ class BayanInputMethodService :
             if (!selected.isNullOrEmpty()) {
                 ic.commitText("", 1)
             } else {
-                ic.deleteSurroundingText(1, 0)
+                ic.deletePreviousGrapheme()
             }
         }
         refreshSuggestions()

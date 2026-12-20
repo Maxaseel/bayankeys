@@ -1,0 +1,85 @@
+package com.example
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.KeyboardSizeConfig
+import com.example.data.model.KeyboardThemeConfig
+import com.example.data.model.PasswordEntryItem
+import com.example.ime.BayanKeyboardView
+import com.example.ime.KeyboardPanel
+import com.example.ime.KeyboardUiState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Locale
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PasswordCopyLayoutTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun copyButtonsFollowLayoutDirectionAndCopyTheirOwnValues() {
+        var language by mutableStateOf("ar")
+        val inserted = mutableListOf<String>()
+        val entry = PasswordEntryItem(id = 1, siteName = "Example site", username = "sample-user", password = "sample-password")
+        val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        compose.setContent {
+            val config = Configuration(LocalConfiguration.current).apply { setLocale(Locale.forLanguageTag(language)) }
+            CompositionLocalProvider(LocalConfiguration provides config) {
+                MaterialTheme {
+                    BayanKeyboardView(
+                        state = KeyboardUiState(panel = KeyboardPanel.PASSWORDS),
+                        themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                        clipboardItems = emptyList(), passwordEntries = listOf(entry), isPreviewMode = true,
+                        onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                        onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                        onTranslateClick = {}, onUndoAiClick = {}, onSelectTranslateTarget = {}, onPanelChange = {},
+                        onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {},
+                        onInsertPasswordCredential = { inserted.add(it); true }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Example site").performClick()
+
+        fun assertCopySide(rtl: Boolean) {
+            for ((copy, insert) in listOf("Copy username" to "Insert Username", "Copy password" to "Insert Password")) {
+                val copyX = compose.onNodeWithContentDescription(copy, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+                val insertX = compose.onNodeWithContentDescription(insert, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+                assertTrue("$copy should be on the opposite side in $language", if (rtl) copyX > insertX else copyX < insertX)
+            }
+        }
+
+        assertCopySide(rtl = true)
+        compose.onNodeWithContentDescription("Copy username").performClick()
+        compose.runOnIdle {
+            assertEquals(entry.username, clipboard.primaryClip?.getItemAt(0)?.text)
+            assertTrue(clipboard.primaryClip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+            assertTrue(inserted.isEmpty())
+            language = "en"
+        }
+        assertCopySide(rtl = false)
+        compose.onNodeWithContentDescription("Copy password").performClick()
+        compose.runOnIdle {
+            assertEquals(entry.password, clipboard.primaryClip?.getItemAt(0)?.text)
+            assertTrue(clipboard.primaryClip?.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+            assertTrue(inserted.isEmpty())
+        }
+    }
+}

@@ -27,6 +27,7 @@ import com.example.ime.KeyboardUiState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +61,10 @@ class TranslationRecentPanelTest {
             }
         }
         compose.onNodeWithText("الأخيرة:").assertExists()
+        val recentBounds = compose.onNodeWithTag("translation_recent_target").fetchSemanticsNode().boundsInRoot
+        val searchBounds = compose.onNodeWithTag("translation_language_search").fetchSemanticsNode().boundsInRoot
+        assertEquals(searchBounds.center.y, recentBounds.center.y, 1f)
+        assertTrue("Recent shortcut should sit to the right of search in Arabic", recentBounds.left >= searchBounds.right)
         compose.onNode(hasText("French") and hasAnyAncestor(hasTestTag("translation_recent_target")), useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("translation_recent_target").performClick()
         compose.runOnIdle {

@@ -415,6 +415,8 @@ fun BayanKeyboardView(
     }
     // Keep the clipboard position when the panel is closed and opened again.
     val clipboardListState = rememberLazyStaggeredGridState()
+    val recentClipboardListState = rememberLazyListState()
+    val filteredClipboardListState = rememberLazyListState()
     var commaQuickActionsOpen by remember { mutableStateOf(false) }
     var selectedBotGroupId by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(botGroups, selectedBotGroupId) {
@@ -766,6 +768,11 @@ fun BayanKeyboardView(
                         searchVisible = state.isClipboardSearchVisible,
                         searchQuery = state.clipboardSearchQuery,
                         listState = clipboardListState,
+                        recentListState = if (state.clipboardSearchQuery.isBlank()) {
+                            recentClipboardListState
+                        } else {
+                            filteredClipboardListState
+                        },
                         gradualEnabled = gradualPasteConfig.enabled,
                         palette = palette,
                         height = panelHeight,
@@ -1149,7 +1156,7 @@ private fun KeyboardToolbar(
     val originalToolbarActions = visibleActions.filterNot { it.isQuickInputTool }
     val selectedQuickTools = visibleActions.filter { it.isQuickInputTool }
     val secondaryQuickTools = selectedQuickTools
-    // The grid button is permanent. The dedicated-row option moves selected tools
+    // The dedicated-row option moves selected tools
     // below the main toolbar; otherwise they appear alongside the main icons.
     val inlineQuickToolsEnabled = toolbarConfig.showQuickTools
     val inlineActions = if (inlineQuickToolsEnabled) visibleActions else originalToolbarActions
@@ -1158,10 +1165,13 @@ private fun KeyboardToolbar(
     val secondaryActions = (if (sizeConfig.quickToolsSecondRow) secondaryQuickTools else emptyList())
         .let { if (isArabicUi) it.asReversed() else it }
     val pinnedBots = remember(customBots) {
-        customBots.filter { it.isPinnedToToolbar }
+        customBots.filter { it.isPinnedToToolbar && it.isVisible }
     }
-    val entries = remember(primaryActions, pinnedBots, botGroups, botToolbarOrder, state.canUndoAi, sizeConfig.incognitoMode) {
-        orderedBotToolbarEntries(primaryActions, pinnedBots, botGroups, botToolbarOrder, showUndo = state.canUndoAi, showIncognito = sizeConfig.incognitoMode, includeCustomize = true)
+    val entries = remember(primaryActions, pinnedBots, botGroups, botToolbarOrder, state.canUndoAi, sizeConfig.incognitoMode, toolbarConfig.hiddenControls) {
+        orderedBotToolbarEntries(primaryActions, pinnedBots, botGroups, botToolbarOrder,
+            showUndo = state.canUndoAi && toolbarConfig.isControlVisible("control:undo"),
+            showIncognito = sizeConfig.incognitoMode && toolbarConfig.isControlVisible("control:incognito"),
+            includeCustomize = toolbarConfig.isControlVisible("control:customize"))
     }
     val entryKeys = entries.map { it.key }
     val entryBounds = remember { mutableMapOf<String, Rect>() }
@@ -2291,6 +2301,7 @@ private fun QuickActionIconButton(
     Box(
         modifier = Modifier
             .size(34.dp)
+            .testTag("comma_action_$description")
             .clip(CircleShape)
             .background(KeyboardToolbarButtonColor)
             .then(if (selected) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
@@ -2314,16 +2325,12 @@ private fun quickActionIndexAt(
     density: androidx.compose.ui.unit.Density
 ): Int {
     val horizontalPadding = with(density) { 6.dp.toPx() }
-    val verticalPadding = with(density) { 5.dp.toPx() }
-    val itemSize = with(density) { 34.dp.toPx() }
     val itemStride = with(density) { 41.dp.toPx() }
-    if (y < verticalPadding || y >= heightPx - verticalPadding || x < horizontalPadding || x >= widthPx - horizontalPadding) return -1
+    if (y < 0 || y >= heightPx || x < 0 || x >= widthPx) return -1
 
     // In RTL, index zero is the rightmost item (language), then clipboard, emoji, hand, settings.
-    val distanceFromRight = widthPx - horizontalPadding - x
-    val index = (distanceFromRight / itemStride).toInt()
-    val insideIcon = distanceFromRight - index * itemStride < itemSize
-    return index.takeIf { it in 0..4 && insideIcon } ?: -1
+    val distanceFromRight = (widthPx - horizontalPadding - x).coerceAtLeast(0f)
+    return (distanceFromRight / itemStride).toInt().coerceIn(0, 4)
 }
 
 private fun clampedQuickActionsLeft(
@@ -2344,6 +2351,11 @@ private class CommaQuickActionsPositionProvider(
     private val enterReservePx: Int,
     private val verticalGapPx: Int
 ) : PopupPositionProvider {
+    var position: IntOffset? = null
+        private set
+    var contentSize: IntSize = IntSize.Zero
+        private set
+
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -2359,7 +2371,8 @@ private class CommaQuickActionsPositionProvider(
             enterReservePx
         )
         val y = (anchorBounds.top - popupContentSize.height - verticalGapPx).coerceAtLeast(edgePaddingPx)
-        return IntOffset(x, y)
+        contentSize = popupContentSize
+        return IntOffset(x, y).also { position = it }
     }
 }
 
@@ -2389,14 +2402,10 @@ private fun KeyboardKeyButton(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
     val keyHeightPx = with(density) { keyHeight.roundToPx() }
-    val quickActionsWidthPx = with(density) { 210.dp.roundToPx() }
-    val quickActionsHeightPx = with(density) { 50.dp.roundToPx() }
     val quickActionsGapPx = with(density) { 4.dp.roundToPx() }
     val popupEdgePaddingPx = with(density) { 4.dp.roundToPx() }
     val enterReservePx = with(density) { 68.dp.roundToPx() }
-    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
     val optionColumns = if (spec.longPressChars.size > 8) 5 else spec.longPressChars.size.coerceAtLeast(1)
     val optionRows = (spec.longPressChars.size + optionColumns - 1) / optionColumns
     val popupWidth = (optionColumns * 38).dp
@@ -2428,15 +2437,12 @@ private fun KeyboardKeyButton(
     val selectQuickAction: (Int) -> Unit = { index ->
         selectedQuickActionIndex = -1
         onDismissQuickActions()
-        scope.launch {
-            delay(140)
-            when (index) {
-                0 -> onQuickActionSwitchLanguage()
-                1 -> onQuickActionClipboard()
-                2 -> onQuickActionEmoji()
-                3 -> onQuickActionOneHanded()
-                4 -> onQuickActionSettings()
-            }
+        when (index) {
+            0 -> onQuickActionSwitchLanguage()
+            1 -> onQuickActionClipboard()
+            2 -> onQuickActionEmoji()
+            3 -> onQuickActionOneHanded()
+            4 -> onQuickActionSettings()
         }
     }
 
@@ -2504,8 +2510,9 @@ private fun KeyboardKeyButton(
                     )
                 }
             }
+            .then(if (isQuickActionsTrigger) Modifier.testTag("keyboard_comma_quick_actions") else Modifier)
             .pointerInput(spec, isShifted, isCapsLocked) {
-                if (spec.longPressChars.isNotEmpty() && !isPreviewMode) {
+                if ((spec.longPressChars.isNotEmpty() || isQuickActionsTrigger) && !isPreviewMode) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         down.consume()
@@ -2524,25 +2531,15 @@ private fun KeyboardKeyButton(
                                         released = true
                                         continue
                                     }
-                                    val popupLeftWindow = clampedQuickActionsLeft(
-                                        keyWindowLeftPx,
-                                        size.width,
-                                        screenWidthPx,
-                                        quickActionsWidthPx,
-                                        popupEdgePaddingPx,
-                                        enterReservePx
-                                    )
-                                    val popupTopWindow = (keyWindowTopPx - quickActionsHeightPx - quickActionsGapPx)
-                                        .coerceAtLeast(popupEdgePaddingPx)
-                                    val localX = pointer.position.x - (popupLeftWindow - keyWindowLeftPx)
-                                    val localY = pointer.position.y - (popupTopWindow - keyWindowTopPx)
-                                    val hitIndex = quickActionIndexAt(
-                                        localX,
-                                        localY,
-                                        quickActionsWidthPx.toFloat(),
-                                        quickActionsHeightPx.toFloat(),
+                                    val popupPosition = quickActionsPositionProvider.position
+                                    val popupSize = quickActionsPositionProvider.contentSize
+                                    val hitIndex = if (popupPosition != null) quickActionIndexAt(
+                                        keyWindowLeftPx + pointer.position.x - popupPosition.x,
+                                        keyWindowTopPx + pointer.position.y - popupPosition.y,
+                                        popupSize.width.toFloat(),
+                                        popupSize.height.toFloat(),
                                         density
-                                    )
+                                    ) else -1
                                     if (hitIndex >= 0) enteredQuickActions = true
                                     selectedQuickActionIndex = hitIndex
                                     pointer.consume()
@@ -2830,6 +2827,7 @@ private fun KeyboardClipboardPanel(
     searchVisible: Boolean,
     searchQuery: String,
     listState: LazyStaggeredGridState,
+    recentListState: LazyListState,
     gradualEnabled: Boolean,
     palette: ResolvedKeyboardPalette,
     height: Dp,
@@ -2965,8 +2963,9 @@ private fun KeyboardClipboardPanel(
                                 fontFamily = LocalBayanFontFamily.current
                             )
                             LazyRow(
+                                state = recentListState,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().testTag("clipboard_recent_strip")
                             ) {
                                 items(unpinned, key = { "u_${it.id}" }) { clip ->
                                     Row(
@@ -3461,6 +3460,9 @@ private fun KeyboardPasswordsPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            IconButton(onClick = { copyCredential("Username", activeEntry.username) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy username", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
+                            }
                             Icon(
                                 imageVector = Icons.Outlined.Person,
                                 contentDescription = "Insert Username",
@@ -3477,9 +3479,6 @@ private fun KeyboardPasswordsPanel(
                                 textAlign = TextAlign.End,
                                 modifier = Modifier.weight(1f)
                             )
-                            IconButton(onClick = { copyCredential("Username", activeEntry.username) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy username", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
-                            }
                         }
 
                         // Password row (Tap to insert and stay in Password Manager panel, eye icon to reveal/hide)
@@ -3496,6 +3495,9 @@ private fun KeyboardPasswordsPanel(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            IconButton(onClick = { copyCredential("Password", activeEntry.password) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy password", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
+                            }
                             Icon(
                                 imageVector = Icons.Outlined.Lock,
                                 contentDescription = "Insert Password",
@@ -3525,9 +3527,6 @@ private fun KeyboardPasswordsPanel(
                                     tint = palette.text.copy(alpha = 0.65f),
                                     modifier = Modifier.size(16.dp)
                                 )
-                            }
-                            IconButton(onClick = { copyCredential("Password", activeEntry.password) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy password", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
                             }
                         }
                     }
@@ -3819,12 +3818,22 @@ private fun KeyboardEmojiPanel(
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(palette.specialKey)
-                    .clickable(onClick = onBackspace),
+                    .clickable {
+                        if (searchActive) {
+                            searchQuery = searchQuery.dropLast(1)
+                        } else {
+                            onBackspace()
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                    contentDescription = if (isArabicUi) "حذف" else "Delete",
+                    contentDescription = if (searchActive) {
+                        if (isArabicUi) "حذف من البحث" else "Delete from search"
+                    } else {
+                        if (isArabicUi) "حذف" else "Delete"
+                    },
                     tint = palette.text,
                     modifier = Modifier.size(19.dp)
                 )
@@ -4009,43 +4018,43 @@ private fun KeyboardTranslateTargetPanel(
                 )
             }
         }
-        if (!searchKeyboardVisible) {
-            Spacer(modifier = Modifier.height(6.dp))
-            CompositionLocalProvider(LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().testTag("translation_recent_row"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = if (isArabicUi) "الأخيرة:" else "Recent:",
-                        color = palette.text.copy(alpha = 0.65f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = LocalBayanFontFamily.current
-                    )
-                    Surface(
-                        onClick = { onSelect(selected) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.specialKey,
-                        border = BorderStroke(1.dp, palette.accent),
-                        modifier = Modifier.widthIn(max = 180.dp).testTag("translation_recent_target")
+        Spacer(modifier = Modifier.height(6.dp))
+        CompositionLocalProvider(LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!searchKeyboardVisible) {
+                    Row(
+                        modifier = Modifier.weight(0.85f, fill = false).testTag("translation_recent_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Text(
+                            text = if (isArabicUi) "الأخيرة:" else "Recent:",
+                            color = palette.text.copy(alpha = 0.65f),
+                            fontSize = 11.sp,
+                            fontFamily = LocalBayanFontFamily.current,
+                            maxLines = 1
+                        )
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.weight(1f, fill = false)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.specialKey)
+                                .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
+                                .clickable { onSelect(selected) }
+                                .testTag("translation_recent_target")
+                                .padding(horizontal = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Box(
-                                modifier = Modifier.size(24.dp).clip(CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(text = selected.flagEmoji, fontSize = 19.sp)
-                            }
+                            Text(selected.flagEmoji, fontSize = 14.sp)
                             Text(
                                 text = selected.labelEn,
                                 color = palette.text,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontFamily = LocalBayanFontFamily.current,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -4053,62 +4062,63 @@ private fun KeyboardTranslateTargetPanel(
                         }
                     }
                 }
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.key)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.Search,
-                    contentDescription = "Show language search keys",
-                    tint = palette.text.copy(alpha = 0.65f),
-                    modifier = Modifier.size(17.dp).clickable { searchKeyboardVisible = true }
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "ابحث باسم اللغة أو Search language",
-                            color = palette.text.copy(alpha = 0.55f),
-                            fontSize = 12.sp,
-                            fontFamily = LocalBayanFontFamily.current
+                Box(
+                    modifier = Modifier.weight(1f)
+                        .height(36.dp)
+                        .testTag("translation_language_search")
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.key)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = "Show language search keys",
+                            tint = palette.text.copy(alpha = 0.65f),
+                            modifier = Modifier.size(17.dp).clickable { searchKeyboardVisible = true }
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = if (isArabicUi) "ابحث عن لغة" else "Search language",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = palette.text.copy(alpha = 0.55f),
+                                    fontSize = 12.sp,
+                                    fontFamily = LocalBayanFontFamily.current
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = {},
+                                singleLine = true,
+                                readOnly = true,
+                                textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
+                                cursorBrush = SolidColor(palette.accent),
+                                modifier = Modifier.fillMaxWidth().clickable { searchKeyboardVisible = true }
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = palette.text.copy(alpha = 0.7f),
+                                modifier = Modifier.size(17.dp).clickable { searchQuery = "" }
+                            )
+                        }
+                        Icon(
+                            imageVector = if (searchKeyboardVisible) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = if (searchKeyboardVisible) "Hide search keys" else "Show search keys",
+                            tint = palette.text.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp).clickable { searchKeyboardVisible = !searchKeyboardVisible }
                         )
                     }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = {},
-                        singleLine = true,
-                        readOnly = true,
-                        textStyle = TextStyle(color = palette.text, fontSize = 12.sp),
-                        cursorBrush = SolidColor(palette.accent),
-                        modifier = Modifier.fillMaxWidth().clickable { searchKeyboardVisible = true }
-                    )
                 }
-                if (searchQuery.isNotEmpty()) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear search",
-                        tint = palette.text.copy(alpha = 0.7f),
-                        modifier = Modifier.size(17.dp).clickable { searchQuery = "" }
-                    )
-                }
-                Icon(
-                    imageVector = if (searchKeyboardVisible) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = if (searchKeyboardVisible) "Hide search keys" else "Show search keys",
-                    tint = palette.text.copy(alpha = 0.7f),
-                    modifier = Modifier.size(18.dp).clickable { searchKeyboardVisible = !searchKeyboardVisible }
-                )
             }
         }
         if (searchKeyboardVisible) {
@@ -4279,6 +4289,7 @@ private fun KeyboardToolbarCustomizePanel(
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var choosingIconKey by remember { mutableStateOf<String?>(null) }
+    var botOrderExpanded by remember { mutableStateOf(false) }
     val toolbarRows = remember(config.order) { config.order.chunked(2) }
 
     val iconKey = choosingIconKey
@@ -4487,13 +4498,27 @@ private fun KeyboardToolbarCustomizePanel(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = "ترتيب بوتات التصحيح والترجمة",
-                            color = palette.text,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = LocalBayanFontFamily.current
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { botOrderExpanded = !botOrderExpanded }
+                                .testTag("builtin_bot_order_toggle"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "ترتيب بوتات التصحيح والترجمة",
+                                color = palette.text,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = LocalBayanFontFamily.current,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                if (botOrderExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = if (botOrderExpanded) "طي ترتيب البوتات" else "عرض ترتيب البوتات",
+                                tint = palette.text
+                            )
+                        }
+                        if (botOrderExpanded) {
                         Text(
                             text = "غيّر الترتيب من هنا، وسيظهر الشريط في شاشة النتيجة وفق اختيارك",
                             color = palette.text.copy(alpha = 0.65f),
@@ -4509,6 +4534,7 @@ private fun KeyboardToolbarCustomizePanel(
                                     .height(46.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.specialKey)
+                                    .testTag("builtin_bot_row_${action.id}")
                                     .padding(horizontal = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -4585,6 +4611,7 @@ private fun KeyboardToolbarCustomizePanel(
                                 }
                             }
                         }
+                        }
                     }
                 }
 
@@ -4610,7 +4637,7 @@ private fun KeyboardToolbarCustomizePanel(
                                     fontFamily = LocalBayanFontFamily.current
                                 )
                                 Text(
-                                    text = "يؤثر على الأدوات المحددة فقط؛ أزرار الشريط الرئيسي تبقى ظاهرة",
+                                    text = "يتحكم في الأدوات المحددة فقط",
                                     color = palette.text.copy(alpha = 0.65f),
                                     fontSize = 10.sp,
                                     fontFamily = LocalBayanFontFamily.current
@@ -4713,11 +4740,21 @@ private fun KeyboardToolbarCustomizePanel(
                 }
 
                 item(key = "customize_button_icon") {
-                    TextButton(
-                        onClick = { choosingIconKey = CUSTOMIZE_TOOLBAR_ICON_KEY },
-                        modifier = Modifier.testTag("choose_toolbar_icon_customize")
-                    ) {
-                        Text(if (isArabicUi) "تغيير أيقونة تخصيص الشريط" else "Change toolbar customization icon", color = palette.accent)
+                    Column {
+                        TextButton(
+                            onClick = { choosingIconKey = CUSTOMIZE_TOOLBAR_ICON_KEY },
+                            modifier = Modifier.testTag("choose_toolbar_icon_customize")
+                        ) {
+                            Text(if (isArabicUi) "تغيير أيقونة تخصيص الشريط" else "Change toolbar customization icon", color = palette.accent)
+                        }
+                        listOf("control:customize" to "تخصيص الشريط", "control:undo" to "تراجع الذكاء الاصطناعي", "control:incognito" to "مؤشر التصفح المتخفي").forEach { (key, label) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                Text(label, modifier = Modifier.weight(1f), color = palette.text, fontSize = 11.sp)
+                                Switch(checked = config.isControlVisible(key), onCheckedChange = { visible ->
+                                    onUpdateToolbar { it.withControlVisibility(key, visible) }
+                                }, modifier = Modifier.testTag("keyboard_visibility_$key"))
+                            }
+                        }
                     }
                 }
 
@@ -4730,7 +4767,6 @@ private fun KeyboardToolbarCustomizePanel(
                     ) {
                         pair.forEach { action ->
                             val idx = config.order.indexOf(action)
-                            val fixedMainAction = ToolbarAction.isPermanent(action)
                             val visible = config.isVisible(action)
                             val canMoveLeft = idx > 0
                             val canMoveRight = idx < config.order.lastIndex
@@ -4748,7 +4784,7 @@ private fun KeyboardToolbarCustomizePanel(
                                         else palette.text.copy(alpha = 0.1f),
                                         shape = RoundedCornerShape(12.dp)
                                     )
-                                    .clickable(enabled = !fixedMainAction) {
+                                    .clickable {
                                         onUpdateToolbar { it.withVisibility(action, !visible) }
                                     }
                                     .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -4776,7 +4812,7 @@ private fun KeyboardToolbarCustomizePanel(
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = if (fixedMainAction) "ثابت" else if (visible) "مفعّل" else "مخفي",
+                                            text = if (visible) "مفعّل" else "مخفي",
                                             color = if (visible) Color.White else palette.text.copy(alpha = 0.7f),
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
@@ -4808,19 +4844,16 @@ private fun KeyboardToolbarCustomizePanel(
                                         modifier = Modifier
                                             .size(26.dp)
                                             .clip(RoundedCornerShape(7.dp))
-                                            .background(
-                                                if (fixedMainAction) palette.accent.copy(alpha = 0.55f)
-                                                else palette.accent.copy(alpha = 0.9f)
-                                            )
-                                            .clickable(enabled = !fixedMainAction) {
+                                            .background(palette.accent.copy(alpha = 0.9f))
+                                            .clickable {
                                                 onUpdateToolbar { it.withVisibility(action, !visible) }
-                                            },
+                                            }.testTag("keyboard_visibility_${action.id}"),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                             contentDescription = if (visible) "إخفاء ${action.labelAr}" else "إظهار ${action.labelAr}",
-                                            tint = Color.White.copy(alpha = if (fixedMainAction) 0.72f else 1f),
+                                            tint = Color.White,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
