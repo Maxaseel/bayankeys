@@ -1370,7 +1370,7 @@ private fun KeyboardToolbar(
                         ToolbarIconButton(
                             iconRes = com.example.R.drawable.ic_toolbar_decoration,
                             contentDescription = if (isArabicUi) "زخرفة الكتابة" else "Text decoration",
-                            active = state.panel == KeyboardPanel.TEXT_DECORATION || state.decorationStyleIndex > 0,
+                            active = state.panel == KeyboardPanel.TEXT_DECORATION || (state.decorationEnabled && state.decorationStyleIndex > 0),
                             palette = palette,
                             isPreviewMode = isPreviewMode,
                             iconScale = sizeConfig.toolbarIconScale,

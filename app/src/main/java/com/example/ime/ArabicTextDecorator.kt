@@ -7,6 +7,19 @@ object ArabicTextDecorator {
     private const val SOURCE_SAMPLE = "زخرفة الكتابة"
     private const val ARABIZI_STYLE_INDEX = 11
 
+    // Canonical 31-letter Arabic order for full decoration maps (1-to-1 with decoration_id "0" order).
+    private val DECORATION_BASE_ORDER = listOf(
+        "ص", "ض", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط", "ئ", "و", "ظ", "ذ", "د", "ز", "ر", "ؤ", "ة"
+    )
+
+    // Style 41 (dotless / بدون نقط): complete mapping for all Arabic letters.
+    private val STYLE_41_FULL_MAP: Map<String, String> by lazy {
+        val replacements = listOf(
+            "ص", "ص", "ٮ", "ڡ", "ڤ", "ع", "ع", "ه", "ح", "ح", "ح", "س", "س", "ى", "ٮ", "ل", "ا", "ٺ", "ں", "م", "ك", "ط", "ى", "و", "ط", "د", "د", "ڒ", "ر", "و", "ة"
+        )
+        DECORATION_BASE_ORDER.zip(replacements).associate { (src, dst) -> normalizedKey(src) to dst }
+    }
+
     private data class LetterToken(
         val raw: String,
         val start: Int,
@@ -28,6 +41,7 @@ object ArabicTextDecorator {
     fun transform(text: String, styleIndex: Int, styleExamples: List<String>): String {
         if (text.isEmpty() || styleIndex <= 0) return text
         if (styleIndex == ARABIZI_STYLE_INDEX) return arabizi(text)
+        if (styleIndex == 41) return applyFullMap(text, STYLE_41_FULL_MAP)
         if (styleIndex >= styleExamples.size) return text
 
         val sample = styleExamples[styleIndex]
@@ -110,6 +124,28 @@ object ArabicTextDecorator {
             index += width
         }
         flushSeparator()
+        return result.toString()
+    }
+
+    private fun applyFullMap(text: String, map: Map<String, String>): String {
+        val result = StringBuilder(text.length + 8)
+        var index = 0
+        while (index < text.length) {
+            val codePoint = text.codePointAt(index)
+            val width = Character.charCount(codePoint)
+            when {
+                isArabicLetter(codePoint) -> {
+                    val raw = String(Character.toChars(codePoint))
+                    val key = normalizedKey(raw)
+                    result.append(map[key] ?: raw)
+                }
+                isCombiningMark(codePoint) -> {
+                    // Drop tashkeel/marks for this dotless style to keep output clean.
+                }
+                else -> result.appendCodePoint(codePoint)
+            }
+            index += width
+        }
         return result.toString()
     }
 

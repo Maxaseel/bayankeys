@@ -223,13 +223,45 @@ class BayanInputMethodService :
                         val selectedStyle = styleIndex.coerceIn(0, decorationStyles.lastIndex)
                         keyboardState.value = keyboardState.value.copy(
                             decorationStyleIndex = selectedStyle,
+                            decorationEnabled = true,
                             suggestions = emptyList()
                         )
-                        serviceScope.launch { settings.setDecorationStyleIndex(selectedStyle) }
-                        if (selectedStyle == 0) refreshSuggestions()
+                        serviceScope.launch {
+                            settings.setDecorationStyleIndex(selectedStyle)
+                            settings.setDecorationEnabled(true)
+                        }
+                        if (selectedStyle == 0) {
+                            val ic = currentInputConnection
+                            if (composingWord.isNotEmpty()) {
+                                ic?.setComposingText(composingWord.toString(), 1)
+                            }
+                            refreshSuggestions()
+                        } else {
+                            val ic = currentInputConnection
+                            if (composingWord.isNotEmpty()) {
+                                ic?.setComposingText(composingTextForEditor(), 1)
+                            }
+                        }
                     },
                     onToggleDecorationEnabled = { enabled ->
-                        serviceScope.launch { settings.setDecorationEnabled(enabled) }
+                        if (!enabled) {
+                            keyboardState.value = keyboardState.value.copy(
+                                decorationEnabled = false,
+                                decorationStyleIndex = 0
+                            )
+                            serviceScope.launch {
+                                settings.setDecorationEnabled(false)
+                                settings.setDecorationStyleIndex(0)
+                            }
+                            val ic = currentInputConnection
+                            if (composingWord.isNotEmpty()) {
+                                ic?.setComposingText(composingWord.toString(), 1)
+                            }
+                            refreshSuggestions()
+                        } else {
+                            keyboardState.value = keyboardState.value.copy(decorationEnabled = true)
+                            serviceScope.launch { settings.setDecorationEnabled(true) }
+                        }
                     },
                     onBackspace = ::handleBackspace,
                     onShiftToggle = ::handleShiftToggle,
@@ -466,11 +498,20 @@ class BayanInputMethodService :
         }
     }
 
-    private fun composingTextForEditor(): String = ArabicTextDecorator.transform(
-        text = composingWord.toString(),
-        styleIndex = keyboardState.value.decorationStyleIndex,
-        styleExamples = decorationStyles
-    )
+    private fun isDecorationActive(): Boolean {
+        val state = keyboardState.value
+        return state.decorationEnabled && state.decorationStyleIndex > 0
+    }
+
+    private fun composingTextForEditor(): String {
+        val state = keyboardState.value
+        val effectiveStyleIndex = if (state.decorationEnabled) state.decorationStyleIndex else 0
+        return ArabicTextDecorator.transform(
+            text = composingWord.toString(),
+            styleIndex = effectiveStyleIndex,
+            styleExamples = decorationStyles
+        )
+    }
 
     private fun handleTextInput(text: String) {
         if (keyboardState.value.panel == KeyboardPanel.CLIPBOARD && keyboardState.value.isClipboardSearchVisible) {
@@ -486,7 +527,7 @@ class BayanInputMethodService :
 
         val isBoundary = text.length == 1 && (text[0].isWhitespace() || text[0] in ".,!?;:،؛؟")
         if (isBoundary) {
-            if (text[0] == ' ' && keyboardState.value.decorationStyleIndex == 0 &&
+            if (text[0] == ' ' && !isDecorationActive() &&
                 sizeConfig.autoCorrectEnabled && composingWord.isNotEmpty()
             ) {
                 val autoCandidate = keyboardState.value.suggestions.firstOrNull {
@@ -640,7 +681,7 @@ class BayanInputMethodService :
     }
 
     private fun applySuggestion(candidate: SuggestionCandidate) {
-        if (keyboardState.value.decorationStyleIndex > 0) return
+        if (isDecorationActive()) return
         val ic = currentInputConnection ?: return
         val cursorContext = cursorWordContext()
         val replacesActiveComposition = candidate.replacesComposing && composingWord.isNotEmpty() && cursorContext?.suffix.isNullOrEmpty()
@@ -748,7 +789,7 @@ class BayanInputMethodService :
 
     private fun refreshSuggestions() {
         suggestionJob?.cancel()
-        if (keyboardState.value.decorationStyleIndex > 0) {
+        if (isDecorationActive()) {
             keyboardState.value = keyboardState.value.copy(suggestions = emptyList())
             return
         }
