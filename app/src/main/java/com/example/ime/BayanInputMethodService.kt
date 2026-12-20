@@ -223,8 +223,14 @@ class BayanInputMethodService :
                     sizeConfig = currentSize,
                     toolbarConfig = toolbarConfig,
                     botToolbarOrder = botToolbarOrder,
-                    onMoveBotGroup = { id, order, target ->
-                        serviceScope.launch { settings.updateBotToolbarOrder { saved -> moveBotGroupInToolbar(saved, order, id, target) } }
+                    onMoveToolbarEntry = { key, order, target, isArabicUi ->
+                        serviceScope.launch {
+                            settings.updateToolbarOrderAndActions { saved, config ->
+                                val moved = moveToolbarEntry(saved, order, key, target)
+                                val actions = if (key.startsWith("action:")) toolbarActionsAfterMove(config.order, moved.filter { it in order }, isArabicUi) else config.order
+                                moved to actions
+                            }
+                        }
                     },
                     builtinBotOrder = builtinBotOrder,
                     builtinBotHidden = builtinBotHidden,
@@ -301,11 +307,7 @@ class BayanInputMethodService :
                     onOpenGradualPasteSettings = ::openGradualPasteSettings,
                     onQuickToolClick = ::handleQuickTool,
                     onTextEditTool = ::handleTextEditTool,
-                    onInsertPasswordCredential = { credential ->
-                        // Stay on KeyboardPanel.PASSWORDS so user can paste email then password right away
-                        dismissRecentClipSuggestion()
-                        commitAndResetComposing(credential)
-                    },
+                    onInsertPasswordCredential = ::insertPasswordCredential,
                     onOpenPasswordVault = ::openPasswordVaultInApp,
                     onTranslateClick = ::handleAiTranslate,
                     onSelectTranslateTarget = ::selectTranslateTarget,
@@ -464,6 +466,12 @@ class BayanInputMethodService :
     private fun captureSystemClipboard() {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val clip = clipboard.primaryClip ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            clip.description.extras?.getBoolean(SENSITIVE_CLIP_KEY) == true
+        ) {
+            dismissRecentClipSuggestion()
+            return
+        }
         if (clip.description?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true ||
             clip.description?.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) == true
         ) {
@@ -755,6 +763,14 @@ class BayanInputMethodService :
         }
     }
 
+    private fun insertPasswordCredential(value: String): Boolean {
+        val connection = currentInputConnection ?: return false
+        dismissRecentClipSuggestion()
+        composingWord.clear()
+        previousWord = null
+        return connection.insertCredential(value, keyEventsOnly = currentInputEditorInfo?.inputType == InputType.TYPE_NULL)
+    }
+
     private fun commitAndResetComposing(text: String) {
         val ic = currentInputConnection ?: return
         dismissRecentClipSuggestion()
@@ -793,7 +809,9 @@ class BayanInputMethodService :
 
     private fun refreshSuggestions() {
         suggestionJob?.cancel()
-        if (isDecorationActive()) {
+        if (isDecorationActive() || keyboardState.value.panel == KeyboardPanel.PASSWORDS ||
+            isCredentialEditor(currentInputEditorInfo?.inputType)
+        ) {
             keyboardState.value = keyboardState.value.copy(suggestions = emptyList())
             return
         }

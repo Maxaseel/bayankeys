@@ -911,8 +911,13 @@ val ToolbarAction.isQuickInputTool: Boolean
 
 data class ToolbarVisibilityConfig(
     val order: List<ToolbarAction> = ToolbarAction.defaultOrder(),
-    val hiddenActions: Set<ToolbarAction> = emptySet()
+    val hiddenActions: Set<ToolbarAction> = emptySet(),
+    val iconOverrides: Map<String, String> = emptyMap()
 ) {
+    fun withIcon(key: String, iconId: String?): ToolbarVisibilityConfig = copy(
+        iconOverrides = if (iconId == null) iconOverrides - key else iconOverrides + (key to iconId)
+    )
+
     // Permanent buttons stay visible; optional buttons retain their saved visibility.
     fun isVisible(action: ToolbarAction): Boolean =
         ToolbarAction.isPermanent(action) || !hiddenActions.contains(action)

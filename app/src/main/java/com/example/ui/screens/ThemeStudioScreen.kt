@@ -21,18 +21,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
@@ -46,10 +52,13 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -64,6 +73,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +81,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.Bolt
@@ -91,10 +106,14 @@ import com.example.data.model.PasswordEntryItem
 import com.example.data.model.ThemeMode
 import com.example.data.model.ToolbarAction
 import com.example.data.model.ToolbarVisibilityConfig
+import com.example.data.model.isQuickInputTool
 import com.example.data.model.UserKeyboardTheme
 import com.example.ime.BayanKeyboardView
 import com.example.ime.KeyboardPanel
 import com.example.ime.KeyboardUiState
+import com.example.ime.CUSTOMIZE_TOOLBAR_ICON_KEY
+import com.example.ime.toolbarIconChoices
+import com.example.ime.toolbarIconFor
 import com.example.ui.AppStrings.pick
 import com.example.ui.theme.fontFamilyFor
 import com.example.ui.components.GradualPasteSettingsSection
@@ -199,12 +218,11 @@ private val customColorSwatches: List<Long> = listOf(
     0xFFF59E0B, 0xFFD97706, 0xFF0F172A, 0xFFF8FAFC, 0xFF334155, 0xFFEC4899
 )
 
-private enum class ThemeStudioSection { APPEARANCE, KEYBOARD, MY_THEMES }
+private enum class ThemeStudioSection { APPEARANCE, KEYBOARD, TOOLBAR, MY_THEMES }
 
 @Composable
 private fun ThemeStudioCategoryCard(
     title: String,
-    subtitle: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
@@ -215,17 +233,70 @@ private fun ThemeStudioCategoryCard(
         shape = RoundedCornerShape(18.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier
+        modifier = modifier.semantics { this.selected = selected }
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun ThemeStudioCollapsible(
+    id: String,
+    title: String,
+    isAr: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(
+            onClick = onToggle,
+            modifier = Modifier.fillMaxWidth().testTag("theme_group_$id").semantics {
+                stateDescription = if (expanded) pick(isAr, "مفتوح", "Expanded") else pick(isAr, "مطوي", "Collapsed")
+            },
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Icon(
+                    if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) pick(isAr, "طي", "Collapse") else pick(isAr, "توسيع", "Expand")
+                )
+            }
+        }
+        if (expanded) content()
+    }
+}
+
+@Composable
+private fun AppToolbarIconTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics { this.selected = selected },
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(Modifier.padding(horizontal = 2.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -272,13 +343,19 @@ fun ThemeStudioScreen(
     onPreviewShift: () -> Unit,
     onPreviewSymbols: () -> Unit,
     onPreviewPanel: (KeyboardPanel) -> Unit,
+    onOpenAppAppearance: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val resolved = themeConfig.resolvePalette(isSystemInDarkTheme())
     var selectedColorTarget by remember { mutableIntStateOf(0) } // 0=bg, 1=key, 2=special, 3=accent, 4=text
     var presetFilter by remember { mutableStateOf("all") }
-    var selectedSection by remember { mutableStateOf(ThemeStudioSection.APPEARANCE) }
-    var newThemeName by remember { mutableStateOf("") }
+    var selectedSection by rememberSaveable { mutableStateOf(ThemeStudioSection.APPEARANCE) }
+    var expandedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var previewExpanded by rememberSaveable { mutableStateOf(false) }
+    var choosingToolbarIcon by rememberSaveable { mutableStateOf<String?>(null) }
+    var newThemeName by rememberSaveable { mutableStateOf("") }
+    val settingsListState = rememberLazyListState()
+    LaunchedEffect(selectedSection) { settingsListState.scrollToItem(0) }
     val context = LocalContext.current
     val backgroundImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -306,6 +383,44 @@ fun ThemeStudioScreen(
         }
     }
 
+    choosingToolbarIcon?.let { key ->
+        val action = ToolbarAction.fromId(key)
+        val title = if (action != null) {
+            if (isAr) action.labelAr else action.labelEn
+        } else pick(isAr, "تخصيص الشريط", "Toolbar customization")
+        val selectedIconId = toolbarConfig.iconOverrides[key]?.takeIf { toolbarIconFor(it) != null }
+        AlertDialog(
+            onDismissRequest = { choosingToolbarIcon = null },
+            title = { Text(if (isAr) "أيقونة $title" else "$title icon") },
+            text = {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(5),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("app_toolbar_icon_picker")
+                ) {
+                    item(key = "default") {
+                        AppToolbarIconTile(
+                            icon = Icons.Rounded.Refresh,
+                            label = pick(isAr, "الافتراضي", "Default"), selected = selectedIconId == null,
+                            modifier = Modifier.testTag("app_toolbar_icon_default"),
+                            onClick = { onUpdateToolbarConfig { it.withIcon(key, null) }; choosingToolbarIcon = null }
+                        )
+                    }
+                    items(toolbarIconChoices, key = { it.id }) { choice ->
+                        AppToolbarIconTile(
+                            icon = choice.icon, label = if (isAr) choice.labelAr else choice.labelEn,
+                            selected = selectedIconId == choice.id,
+                            modifier = Modifier.testTag("app_toolbar_icon_choice_${choice.id}"),
+                            onClick = { onUpdateToolbarConfig { it.withIcon(key, choice.id) }; choosingToolbarIcon = null }
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingToolbarIcon = null }) { Text(pick(isAr, "إغلاق", "Close")) } }
+        )
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         // Pinned Live Interactive Preview
         Surface(
@@ -322,7 +437,8 @@ fun ThemeStudioScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().clickable { previewExpanded = !previewExpanded }.testTag("theme_preview_toggle")
+                        .semantics { stateDescription = if (previewExpanded) pick(isAr, "مفتوح", "Expanded") else pick(isAr, "مطوي", "Collapsed") },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -335,10 +451,13 @@ fun ThemeStudioScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    Icon(if (previewExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (previewExpanded) pick(isAr, "طي المعاينة", "Collapse preview") else pick(isAr, "عرض المعاينة", "Expand preview"))
                 }
-                Box(
+                if (previewExpanded) Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .testTag("theme_live_preview")
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
                 ) {
@@ -376,868 +495,877 @@ fun ThemeStudioScreen(
             }
         }
 
+        Row(
+            modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
+                .padding(horizontal = 12.dp, vertical = 10.dp).testTag("theme_categories"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                Triple(ThemeStudioSection.APPEARANCE, pick(isAr, "المظهر", "Appearance"), Icons.Rounded.Palette),
+                Triple(ThemeStudioSection.KEYBOARD, pick(isAr, "اللوحة", "Keyboard"), Icons.Rounded.AspectRatio),
+                Triple(ThemeStudioSection.TOOLBAR, pick(isAr, "الشريط", "Toolbar"), Icons.Rounded.Tune),
+                Triple(ThemeStudioSection.MY_THEMES, pick(isAr, "موضوعاتي", "My themes"), Icons.Rounded.ColorLens)
+            ).forEach { (section, title, icon) ->
+                ThemeStudioCategoryCard(
+                    title = title, icon = icon, selected = selectedSection == section,
+                    onClick = { selectedSection = section; expandedGroup = null },
+                    modifier = Modifier.weight(1f).testTag("theme_section_${section.name.lowercase()}")
+                )
+            }
+        }
+
         // Scrollable Customization Controls
         LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("theme_studio_settings_list"),
+            state = settingsListState,
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            item {
-                Row(
-                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ThemeStudioCategoryCard(
-                        title = pick(isAr, "المظهر", "Appearance"),
-                        subtitle = pick(isAr, "الألوان والثيم والخط", "Colors, themes & fonts"),
-                        icon = Icons.Rounded.Palette,
-                        selected = selectedSection == ThemeStudioSection.APPEARANCE,
-                        onClick = { selectedSection = ThemeStudioSection.APPEARANCE },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ThemeStudioCategoryCard(
-                        title = pick(isAr, "اللوحة", "Keyboard"),
-                        subtitle = pick(isAr, "الحجم والأدوات واللغات", "Size, tools & languages"),
-                        icon = Icons.Rounded.AspectRatio,
-                        selected = selectedSection == ThemeStudioSection.KEYBOARD,
-                        onClick = { selectedSection = ThemeStudioSection.KEYBOARD },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                ThemeStudioCategoryCard(
-                    title = pick(isAr, "موضوعاتي", "My Themes"),
-                    subtitle = pick(isAr, "حفظ مظاهرك وتطبيقها", "Save and apply your designs"),
-                    icon = Icons.Rounded.ColorLens,
-                    selected = selectedSection == ThemeStudioSection.MY_THEMES,
-                    onClick = { selectedSection = ThemeStudioSection.MY_THEMES },
-                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
-                )
-            }
             item {
                 Column(
                     modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (selectedSection == ThemeStudioSection.APPEARANCE) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(pick(isAr, "مظهر لوحة المفاتيح", "Keyboard appearance"),
+                                style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            TextButton(onClick = onOpenAppAppearance, modifier = Modifier.testTag("open_app_appearance")) {
+                                Text(pick(isAr, "مظهر التطبيق", "App appearance"))
+                            }
+                        }
                         // 1. Theme Mode & Presets
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                        ThemeStudioCollapsible(
+                            id = "presets", title = pick(isAr, "الوضع والثيمات الجاهزة", "Theme mode and presets"), isAr = isAr,
+                            expanded = expandedGroup == "presets",
+                            onToggle = { expandedGroup = if (expandedGroup == "presets") null else "presets" }
                         ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(painterResource(com.example.R.drawable.ic_settings), contentDescription = null, tint = Color.Unspecified)
-                                    Text(
-                                        text = pick(isAr, "الوضع والثيمات الجاهزة", "Theme Mode & Presets"),
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                }
 
-                                ThemeMode.entries.chunked(2).forEach { modePair ->
+                                    ThemeMode.entries.chunked(2).forEach { modePair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            modePair.forEach { mode ->
+                                                val selected = themeConfig.themeMode == mode
+                                                Surface(
+                                                    onClick = { onSetThemeMode(mode) },
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                                    ),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Text(
+                                                        text = if (isAr) mode.labelAr else mode.labelEn,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                }
+                                            }
+                                            if (modePair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        modePair.forEach { mode ->
-                                            val selected = themeConfig.themeMode == mode
-                                            Surface(
-                                                onClick = { onSetThemeMode(mode) },
-                                                shape = RoundedCornerShape(14.dp),
-                                                color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                                ),
-                                                modifier = Modifier.weight(1f)
+                                        listOf(
+                                            "all" to pick(isAr, "الكل", "All"),
+                                            "dark" to pick(isAr, "داكن", "Dark"),
+                                            "light" to pick(isAr, "فاتح", "Light"),
+                                            "new" to pick(isAr, "جديد", "New")
+                                        ).forEach { (key, label) ->
+                                            FilterChip(
+                                                selected = presetFilter == key,
+                                                onClick = { presetFilter = key },
+                                                label = { Text(label) }
+                                            )
+                                        }
+                                    }
+                                    val visiblePresets = KeyboardThemePresets.all.filter { preset ->
+                                        when (presetFilter) {
+                                            "dark" -> preset.isDark
+                                            "light" -> !preset.isDark
+                                            "new" -> preset.isNew
+                                            else -> true
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        visiblePresets.chunked(2).forEach { rowPresets ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
-                                                Text(
-                                                    text = if (isAr) mode.labelAr else mode.labelEn,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                                )
-                                            }
-                                        }
-                                        if (modePair.size == 1) Spacer(Modifier.weight(1f))
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    listOf(
-                                        "all" to pick(isAr, "الكل", "All"),
-                                        "dark" to pick(isAr, "داكن", "Dark"),
-                                        "light" to pick(isAr, "فاتح", "Light"),
-                                        "new" to pick(isAr, "جديد", "New")
-                                    ).forEach { (key, label) ->
-                                        FilterChip(
-                                            selected = presetFilter == key,
-                                            onClick = { presetFilter = key },
-                                            label = { Text(label) }
-                                        )
-                                    }
-                                }
-                                val visiblePresets = KeyboardThemePresets.all.filter { preset ->
-                                    when (presetFilter) {
-                                        "dark" -> preset.isDark
-                                        "light" -> !preset.isDark
-                                        "new" -> preset.isNew
-                                        else -> true
-                                    }
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    visiblePresets.chunked(2).forEach { rowPresets ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            rowPresets.forEach { preset ->
-                                                ThemePresetCard(
-                                                    preset = preset,
-                                                    isAr = isAr,
-                                                    selected = themeConfig.presetId == preset.id && themeConfig.themeMode != ThemeMode.CUSTOM,
-                                                    onClick = { onApplyPreset(preset) },
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            if (rowPresets.size == 1) Spacer(Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
-                        ) {
-                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(pick(isAr, "خلفية لوحة المفاتيح", "Keyboard Background"), style = MaterialTheme.typography.titleMedium)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    KeyboardBackgroundMode.entries.forEach { mode ->
-                                        FilterChip(
-                                            selected = themeConfig.backgroundMode == mode,
-                                            onClick = {
-                                                if (mode == KeyboardBackgroundMode.IMAGE) {
-                                                    backgroundImagePicker.launch(arrayOf("image/*"))
-                                                } else {
-                                                    onUpdateKeyboardBackground(mode, null, null)
-                                                    if (mode == KeyboardBackgroundMode.GRADIENT) selectedColorTarget = 5
+                                                rowPresets.forEach { preset ->
+                                                    ThemePresetCard(
+                                                        preset = preset,
+                                                        isAr = isAr,
+                                                        selected = themeConfig.presetId == preset.id && themeConfig.themeMode != ThemeMode.CUSTOM,
+                                                        onClick = { onApplyPreset(preset) },
+                                                        modifier = Modifier.weight(1f)
+                                                    )
                                                 }
-                                            },
-                                            label = { Text(if (isAr) mode.labelAr else mode.labelEn) }
-                                        )
-                                    }
-                                }
-                                if (themeConfig.backgroundMode == KeyboardBackgroundMode.IMAGE) {
-                                    TextButton(onClick = { backgroundImagePicker.launch(arrayOf("image/*")) }) {
-                                        Text(
-                                            if (themeConfig.backgroundImageUri == null) {
-                                                pick(isAr, "اختيار صورة من الجهاز", "Choose an image")
-                                            } else {
-                                                pick(isAr, "تغيير صورة الخلفية", "Change background image")
+                                                if (rowPresets.size == 1) Spacer(Modifier.weight(1f))
                                             }
-                                        )
+                                        }
                                     }
-                                }
-                                if (themeConfig.backgroundMode == KeyboardBackgroundMode.GRADIENT) {
-                                    Text(
-                                        pick(isAr, "اختر «لون التدرج» أدناه لتخصيص الطرف الثاني.", "Select Gradient End below to customize the second color."),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
                             }
-                        }
 
-                        // 2. Full Custom Color Editor
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                        }
+                        ThemeStudioCollapsible(
+                            id = "background", title = pick(isAr, "خلفية لوحة المفاتيح", "Keyboard background"), isAr = isAr,
+                            expanded = expandedGroup == "background",
+                            onToggle = { expandedGroup = if (expandedGroup == "background") null else "background" }
                         ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        KeyboardBackgroundMode.entries.forEach { mode ->
+                                            FilterChip(
+                                                selected = themeConfig.backgroundMode == mode,
+                                                onClick = {
+                                                    if (mode == KeyboardBackgroundMode.IMAGE) {
+                                                        backgroundImagePicker.launch(arrayOf("image/*"))
+                                                    } else {
+                                                        onUpdateKeyboardBackground(mode, null, null)
+                                                        if (mode == KeyboardBackgroundMode.GRADIENT) selectedColorTarget = 5
+                                                    }
+                                                },
+                                                label = { Text(if (isAr) mode.labelAr else mode.labelEn) }
+                                            )
+                                        }
+                                    }
+                                    if (themeConfig.backgroundMode == KeyboardBackgroundMode.IMAGE) {
+                                        TextButton(onClick = { backgroundImagePicker.launch(arrayOf("image/*")) }) {
+                                            Text(
+                                                if (themeConfig.backgroundImageUri == null) {
+                                                    pick(isAr, "اختيار صورة من الجهاز", "Choose an image")
+                                                } else {
+                                                    pick(isAr, "تغيير صورة الخلفية", "Change background image")
+                                                }
+                                            )
+                                        }
+                                    }
+                                    if (themeConfig.backgroundMode == KeyboardBackgroundMode.GRADIENT) {
+                                        Text(
+                                            pick(isAr, "اختر «لون التدرج» أدناه لتخصيص الطرف الثاني.", "Select Gradient End below to customize the second color."),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                        }
+                        // 2. Full Custom Color Editor
+                        ThemeStudioCollapsible(
+                            id = "colors", title = pick(isAr, "الألوان وشكل المفاتيح", "Colors and key shapes"), isAr = isAr,
+                            expanded = expandedGroup == "colors",
+                            onToggle = { expandedGroup = if (expandedGroup == "colors") null else "colors" }
+                        ) {
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(painterResource(com.example.R.drawable.ic_setting_darkmode), contentDescription = null, tint = Color.Unspecified)
+
+                                    val colorTargets = buildList {
+                                        addAll(listOf(
+                                        0 to pick(isAr, "الخلفية", "Background"),
+                                        1 to pick(isAr, "المفاتيح", "Keys"),
+                                        2 to pick(isAr, "الوظائف", "Special"),
+                                        3 to pick(isAr, "التمييز", "Accent"),
+                                        4 to pick(isAr, "لون الأحرف", "Key letters")
+                                        ))
+                                        if (themeConfig.backgroundMode == KeyboardBackgroundMode.GRADIENT) {
+                                            add(5 to pick(isAr, "لون التدرج", "Gradient end"))
+                                        }
+                                    }
+
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        colorTargets.forEach { (idx, label) ->
+                                            val targetColor = when (idx) {
+                                                0 -> resolved.background
+                                                1 -> resolved.key
+                                                2 -> resolved.specialKey
+                                                3 -> resolved.accent
+                                                4 -> resolved.text
+                                                else -> Color(themeConfig.gradientEndArgb)
+                                            }
+                                            FilterChip(
+                                                selected = selectedColorTarget == idx,
+                                                onClick = { selectedColorTarget = idx },
+                                                leadingIcon = {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .clip(CircleShape)
+                                                            .background(targetColor)
+                                                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                                    )
+                                                },
+                                                label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                                            )
+                                        }
+                                    }
+
+                                    // Swatch Grid
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        customColorSwatches.forEach { argb ->
+                                            val isChosen = (activeColorArgb and 0xFFFFFFL) == (argb and 0xFFFFFFL)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(argb))
+                                                    .border(
+                                                        width = if (isChosen) 2.5.dp else 1.dp,
+                                                        color = if (isChosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable {
+                                                        applySelectedColor(argb)
+                                                    }
+                                            )
+                                        }
+                                    }
+
+                                    // Fine-grained RGB Sliders for full color freedom
+                                    val r = ((activeColorArgb shr 16) and 0xFF).toFloat()
+                                    val g = ((activeColorArgb shr 8) and 0xFF).toFloat()
+                                    val b = (activeColorArgb and 0xFF).toFloat()
+
+                                    ColorChannelSlider("R", r, Color(0xFFEF4444)) { newR ->
+                                        val next = (0xFFL shl 24) or (newR.roundToInt().toLong() shl 16) or (g.roundToInt().toLong() shl 8) or b.roundToInt().toLong()
+                                        applySelectedColor(next)
+                                    }
+                                    ColorChannelSlider("G", g, Color(0xFF10B981)) { newG ->
+                                        val next = (0xFFL shl 24) or (r.roundToInt().toLong() shl 16) or (newG.roundToInt().toLong() shl 8) or b.roundToInt().toLong()
+                                        applySelectedColor(next)
+                                    }
+                                    ColorChannelSlider("B", b, Color(0xFF3B82F6)) { newB ->
+                                        val next = (0xFFL shl 24) or (r.roundToInt().toLong() shl 16) or (g.roundToInt().toLong() shl 8) or newB.roundToInt().toLong()
+                                        applySelectedColor(next)
+                                    }
+
+                                    SettingToggleRow(
+                                        label = pick(isAr, "إظهار حدود المفاتيح", "Show Key Borders"),
+                                        checked = themeConfig.showKeyBorders,
+                                        onCheckedChange = { onUpdateCustomColors(null, null, null, null, null, null, it) }
+                                    )
+
                                     Text(
-                                        text = pick(isAr, "تخصيص ألوان الواجهة بالكامل", "Full Custom Color Studio"),
-                                        style = MaterialTheme.typography.titleMedium
+                                        text = "${pick(isAr, "استدارة حواف المفاتيح", "Key Corner Radius")}: ${themeConfig.keyCornerRadiusDp.roundToInt()}dp",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Slider(
+                                        value = themeConfig.keyCornerRadiusDp,
+                                        onValueChange = {
+                                            onUpdateCustomColors(null, null, null, null, null, it, null)
+                                        },
+                                        valueRange = 2f..18f
+                                    )
+
+                                    KeyButtonShapeGrid(
+                                        selectedShape = themeConfig.keyShape,
+                                        isAr = isAr,
+                                        accentColor = MaterialTheme.colorScheme.primary,
+                                        surfaceColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        textColor = MaterialTheme.colorScheme.onSurface,
+                                        compact = false,
+                                        onSelectShape = onSetKeyShape
                                     )
                                 }
-
-                                val colorTargets = buildList {
-                                    addAll(listOf(
-                                    0 to pick(isAr, "الخلفية", "Background"),
-                                    1 to pick(isAr, "المفاتيح", "Keys"),
-                                    2 to pick(isAr, "الوظائف", "Special"),
-                                    3 to pick(isAr, "التمييز", "Accent"),
-                                    4 to pick(isAr, "لون الأحرف", "Key letters")
-                                    ))
-                                    if (themeConfig.backgroundMode == KeyboardBackgroundMode.GRADIENT) {
-                                        add(5 to pick(isAr, "لون التدرج", "Gradient end"))
-                                    }
-                                }
-
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    colorTargets.forEach { (idx, label) ->
-                                        val targetColor = when (idx) {
-                                            0 -> resolved.background
-                                            1 -> resolved.key
-                                            2 -> resolved.specialKey
-                                            3 -> resolved.accent
-                                            4 -> resolved.text
-                                            else -> Color(themeConfig.gradientEndArgb)
-                                        }
-                                        FilterChip(
-                                            selected = selectedColorTarget == idx,
-                                            onClick = { selectedColorTarget = idx },
-                                            leadingIcon = {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(14.dp)
-                                                        .clip(CircleShape)
-                                                        .background(targetColor)
-                                                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                                )
-                                            },
-                                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-                                        )
-                                    }
-                                }
-
-                                // Swatch Grid
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    customColorSwatches.forEach { argb ->
-                                        val isChosen = (activeColorArgb and 0xFFFFFFL) == (argb and 0xFFFFFFL)
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(argb))
-                                                .border(
-                                                    width = if (isChosen) 2.5.dp else 1.dp,
-                                                    color = if (isChosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                                    shape = CircleShape
-                                                )
-                                                .clickable {
-                                                    applySelectedColor(argb)
-                                                }
-                                        )
-                                    }
-                                }
-
-                                // Fine-grained RGB Sliders for full color freedom
-                                val r = ((activeColorArgb shr 16) and 0xFF).toFloat()
-                                val g = ((activeColorArgb shr 8) and 0xFF).toFloat()
-                                val b = (activeColorArgb and 0xFF).toFloat()
-
-                                ColorChannelSlider("R", r, Color(0xFFEF4444)) { newR ->
-                                    val next = (0xFFL shl 24) or (newR.roundToInt().toLong() shl 16) or (g.roundToInt().toLong() shl 8) or b.roundToInt().toLong()
-                                    applySelectedColor(next)
-                                }
-                                ColorChannelSlider("G", g, Color(0xFF10B981)) { newG ->
-                                    val next = (0xFFL shl 24) or (r.roundToInt().toLong() shl 16) or (newG.roundToInt().toLong() shl 8) or b.roundToInt().toLong()
-                                    applySelectedColor(next)
-                                }
-                                ColorChannelSlider("B", b, Color(0xFF3B82F6)) { newB ->
-                                    val next = (0xFFL shl 24) or (r.roundToInt().toLong() shl 16) or (g.roundToInt().toLong() shl 8) or newB.roundToInt().toLong()
-                                    applySelectedColor(next)
-                                }
-
-                                SettingToggleRow(
-                                    label = pick(isAr, "إظهار حدود المفاتيح", "Show Key Borders"),
-                                    checked = themeConfig.showKeyBorders,
-                                    onCheckedChange = { onUpdateCustomColors(null, null, null, null, null, null, it) }
-                                )
-
-                                Text(
-                                    text = "${pick(isAr, "استدارة حواف المفاتيح", "Key Corner Radius")}: ${themeConfig.keyCornerRadiusDp.roundToInt()}dp",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Slider(
-                                    value = themeConfig.keyCornerRadiusDp,
-                                    onValueChange = {
-                                        onUpdateCustomColors(null, null, null, null, null, it, null)
-                                    },
-                                    valueRange = 2f..18f
-                                )
-
-                                KeyButtonShapeGrid(
-                                    selectedShape = themeConfig.keyShape,
-                                    isAr = isAr,
-                                    accentColor = MaterialTheme.colorScheme.primary,
-                                    surfaceColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    textColor = MaterialTheme.colorScheme.onSurface,
-                                    compact = false,
-                                    onSelectShape = onSetKeyShape
-                                )
                             }
-                        }
 
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                        }
+                        ThemeStudioCollapsible(
+                            id = "font", title = pick(isAr, "الخط", "Font"), isAr = isAr,
+                            expanded = expandedGroup == "font",
+                            onToggle = { expandedGroup = if (expandedGroup == "font") null else "font" }
                         ) {
-                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(pick(isAr, "خط التطبيق ولوحة المفاتيح", "App & Keyboard Font"), style = MaterialTheme.typography.titleMedium)
-                                Text(pick(isAr, "اختر الخط الذي يناسب العربية والإنجليزية. المعاينة أدناه.", "Choose a font for Arabic and English. Preview below."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    KeyboardFontStyle.entries.forEach { font ->
-                                        FilterChip(
-                                            selected = themeConfig.fontStyle == font,
-                                            onClick = { onSetFontStyle(font) },
-                                            label = { Text(if (isAr) font.labelAr else font.labelEn) }
-                                        )
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                            ) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(pick(isAr, "اختر الخط الذي يناسب العربية والإنجليزية. المعاينة أدناه.", "Choose a font for Arabic and English. Preview below."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        KeyboardFontStyle.entries.forEach { font ->
+                                            FilterChip(
+                                                selected = themeConfig.fontStyle == font,
+                                                onClick = { onSetFontStyle(font) },
+                                                label = { Text(if (isAr) font.labelAr else font.labelEn) }
+                                            )
+                                        }
                                     }
+                                    Text("العربية • Bayan Keyboard", fontFamily = fontFamilyFor(themeConfig.fontStyle), style = MaterialTheme.typography.titleLarge)
                                 }
-                                Text("العربية • Bayan Keyboard", fontFamily = fontFamilyFor(themeConfig.fontStyle), style = MaterialTheme.typography.titleLarge)
                             }
                         }
                     }
 
                     if (selectedSection == ThemeStudioSection.KEYBOARD) {
                         // 3. Keyboard Size & Ergonomics
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                        ThemeStudioCollapsible(
+                            id = "size", title = pick(isAr, "حجم اللوحة", "Keyboard size"), isAr = isAr,
+                            expanded = expandedGroup == "size",
+                            onToggle = { expandedGroup = if (expandedGroup == "size") null else "size" }
                         ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(painterResource(com.example.R.drawable.ic_setting_keyboard_setting), contentDescription = null, tint = Color.Unspecified)
+
                                     Text(
-                                        text = pick(isAr, "حجم اللوحة والتخصيص", "Keyboard Size & Ergonomics"),
-                                        style = MaterialTheme.typography.titleMedium
+                                        text = "${pick(isAr, "ارتفاع لوحة المفاتيح", "Keyboard Height")}: ${(sizeConfig.heightScale * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
                                     )
+                                    Slider(
+                                        value = sizeConfig.heightScale,
+                                        onValueChange = { v -> onUpdateSizeConfig { it.copy(heightScale = v) } },
+                                        valueRange = 0.78f..1.35f
+                                    )
+
+                                    Text(
+                                        text = "${pick(isAr, "حجم خط المفاتيح", "Key Font Size")}: ${(sizeConfig.fontScale * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Slider(
+                                        value = sizeConfig.fontScale,
+                                        onValueChange = { v -> onUpdateSizeConfig { it.copy(fontScale = v) } },
+                                        valueRange = 0.85f..1.30f
+                                    )
+
+
+                                    Text(
+                                        text = "${pick(isAr, "المسافة السفلية", "Bottom Padding")}: ${sizeConfig.bottomPaddingDp.roundToInt()}dp",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Slider(
+                                        value = sizeConfig.bottomPaddingDp,
+                                        onValueChange = { v -> onUpdateSizeConfig { it.copy(bottomPaddingDp = v) } },
+                                        valueRange = 0f..28f
+                                    )
+
                                 }
-
-                                Text(
-                                    text = "${pick(isAr, "ارتفاع لوحة المفاتيح", "Keyboard Height")}: ${(sizeConfig.heightScale * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Slider(
-                                    value = sizeConfig.heightScale,
-                                    onValueChange = { v -> onUpdateSizeConfig { it.copy(heightScale = v) } },
-                                    valueRange = 0.78f..1.35f
-                                )
-
-                                Text(
-                                    text = "${pick(isAr, "حجم خط المفاتيح", "Key Font Size")}: ${(sizeConfig.fontScale * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Slider(
-                                    value = sizeConfig.fontScale,
-                                    onValueChange = { v -> onUpdateSizeConfig { it.copy(fontScale = v) } },
-                                    valueRange = 0.85f..1.30f
-                                )
-
-                                Text(
-                                    text = "${pick(isAr, "حجم أيقونات شريط اللوحة", "Toolbar Icon Size")}: ${(sizeConfig.toolbarIconScale * 100).roundToInt()}%",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Slider(
-                                    value = sizeConfig.toolbarIconScale,
-                                    onValueChange = { v -> onUpdateSizeConfig { it.copy(toolbarIconScale = v) } },
-                                    valueRange = 0.75f..1.50f
-                                )
-
-                                Text(
-                                    text = "${pick(isAr, "المسافة السفلية", "Bottom Padding")}: ${sizeConfig.bottomPaddingDp.roundToInt()}dp",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Slider(
-                                    value = sizeConfig.bottomPaddingDp,
-                                    onValueChange = { v -> onUpdateSizeConfig { it.copy(bottomPaddingDp = v) } },
-                                    valueRange = 0f..28f
-                                )
-
-                                SettingToggleRow(
-                                    label = pick(isAr, "إظهار صف الأرقام بالأعلى", "Show Top Number Row"),
-                                    checked = sizeConfig.showNumberRow,
-                                    onCheckedChange = { c -> onUpdateSizeConfig { it.copy(showNumberRow = c) } }
-                                )
-                                SettingToggleRow(
-                                    label = pick(isAr, "إظهار شريط الاقتراحات", "Show Suggestion Strip"),
-                                    checked = sizeConfig.showSuggestions,
-                                    onCheckedChange = { c -> onUpdateSizeConfig { it.copy(showSuggestions = c) } }
-                                )
-                                if (sizeConfig.showNumberRow) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            text = pick(isAr, "نوع أرقام صف الأرقام", "Number Row Numerals"),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            NumberRowStyle.entries.forEach { style ->
-                                                FilterChip(
-                                                    selected = sizeConfig.numberRowStyle == style,
-                                                    onClick = {
-                                                        onUpdateSizeConfig { it.copy(numberRowStyle = style) }
-                                                    },
-                                                    label = {
-                                                        Text(if (isAr) style.labelAr else style.labelEn)
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                SettingToggleRow(
-                                    label = pick(isAr, "اهتزاز اللمس عند الضغط", "Haptic Feedback"),
-                                    checked = sizeConfig.hapticFeedback,
-                                    onCheckedChange = { c -> onUpdateSizeConfig { it.copy(hapticFeedback = c) } }
-                                )
-                                SettingToggleRow(
-                                    label = pick(isAr, "الكتابة بحروف كبيرة تلقائياً", "Auto-Capitalize"),
-                                    checked = sizeConfig.autoCapitalize,
-                                    onCheckedChange = { c -> onUpdateSizeConfig { it.copy(autoCapitalize = c) } }
-                                )
                             }
-                        }
 
+                        }
+                    }
+
+                    if (selectedSection == ThemeStudioSection.TOOLBAR) {
                         // 3b. Toolbar Icons Order & Visibility
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                        ThemeStudioCollapsible(
+                            id = "toolbar", title = pick(isAr, "أزرار الشريط وترتيبها", "Toolbar buttons and order"), isAr = isAr,
+                            expanded = expandedGroup == "toolbar",
+                            onToggle = { expandedGroup = if (expandedGroup == "toolbar") null else "toolbar" }
                         ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(painterResource(com.example.R.drawable.ic_setting_privacy), contentDescription = null, tint = Color.Unspecified)
+
                                     Text(
-                                        text = pick(isAr, "ترتيب وإظهار أيقونات الشريط", "Toolbar Icon Order & Visibility"),
-                                        style = MaterialTheme.typography.titleMedium
+                                        text = "${pick(isAr, "حجم أيقونات شريط اللوحة", "Toolbar Icon Size")}: ${(sizeConfig.toolbarIconScale * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
                                     )
-                                }
-                                Text(
-                                    text = pick(
-                                        isAr,
-                                        "الأزرار الرئيسية الثمانية ثابتة. يمكنك تغيير ترتيبها، وإظهار أو إخفاء الأدوات الإضافية المحددة.",
-                                        "The eight main buttons are permanent. Reorder them and toggle visibility for optional tools."
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                SettingToggleRow(
-                                    label = pick(
-                                        isAr,
-                                        "إظهار أدوات الإدخال والتحرير المحددة",
-                                        "Show Selected Input & Editing Tools"
-                                    ),
-                                    checked = toolbarConfig.showQuickTools,
-                                    onCheckedChange = { checked ->
-                                        onUpdateToolbarConfig {
-                                            it.withQuickToolsVisibility(checked)
-                                        }
+                                    Slider(
+                                        value = sizeConfig.toolbarIconScale,
+                                        onValueChange = { v -> onUpdateSizeConfig { it.copy(toolbarIconScale = v) } },
+                                        valueRange = 0.75f..1.50f
+                                    )
+                                    TextButton(onClick = { choosingToolbarIcon = CUSTOMIZE_TOOLBAR_ICON_KEY }, modifier = Modifier.testTag("app_choose_toolbar_icon_customize")) {
+                                        Text(pick(isAr, "تغيير أيقونة تخصيص الشريط", "Change toolbar customization icon"))
                                     }
-                                )
-                                SettingToggleRow(
-                                    label = pick(
-                                        isAr,
-                                        "إظهار الأدوات المحددة في صف ثانٍ",
-                                        "Show Selected Tools in a Second Row"
-                                    ),
-                                    checked = sizeConfig.quickToolsSecondRow,
-                                    onCheckedChange = { checked ->
-                                        onUpdateSizeConfig { it.copy(quickToolsSecondRow = checked) }
-                                    }
-                                )
-                                Text(
-                                    text = pick(
-                                        isAr,
-                                        "عند إيقاف إظهار الأدوات تختفي الأدوات المحددة فقط؛ تبقى الأزرار الرئيسية التسعة ظاهرة دائماً. عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه.",
-                                        "Hiding selected tools never hides the nine main buttons. When the second row is enabled, selected tools move there."
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    toolbarConfig.order.forEach { action ->
-                                        val idx = toolbarConfig.order.indexOf(action)
-                                        val visible = toolbarConfig.isVisible(action)
-                                        val fixedMainAction = ToolbarAction.isPermanent(action)
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (visible) {
-                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
-                                            },
-                                            border = BorderStroke(
-                                                width = 1.dp,
-                                                color = if (visible) MaterialTheme.colorScheme.outlineVariant
-                                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                                            ),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(62.dp)
-                                                    .padding(horizontal = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (isAr) action.labelAr else action.labelEn,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    maxLines = 1,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .clip(RoundedCornerShape(9.dp))
-                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.88f))
-                                                        .clickable(enabled = !fixedMainAction) {
-                                                            onUpdateToolbarConfig { it.withVisibility(action, !visible) }
-                                                        },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                                        contentDescription = if (visible) "إخفاء" else "إظهار",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(20.dp)
-                                                    )
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .clip(RoundedCornerShape(9.dp))
-                                                        .pointerInput(action, toolbarConfig.order) {
-                                                            var distance = 0f
-                                                            detectDragGesturesAfterLongPress(
-                                                                onDrag = { change, dragAmount ->
-                                                                    change.consume()
-                                                                    distance += dragAmount.y
-                                                                    if (kotlin.math.abs(distance) >= 28f) {
-                                                                        val delta = if (distance > 0f) 1 else -1
-                                                                        onUpdateToolbarConfig { it.moveAction(action, delta) }
-                                                                        distance = 0f
-                                                                    }
-                                                                },
-                                                                onDragEnd = { distance = 0f },
-                                                                onDragCancel = { distance = 0f }
-                                                            )
-                                                        },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.DragHandle,
-                                                        contentDescription = "سحب ${if (isAr) action.labelAr else action.labelEn}",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(23.dp)
-                                                    )
-                                                }
+
+                                    Text(
+                                        text = pick(
+                                            isAr,
+                                            "الأزرار الرئيسية الثمانية ثابتة. يمكنك تغيير ترتيبها، وإظهار أو إخفاء الأدوات الإضافية المحددة.",
+                                            "The eight main buttons are permanent. Reorder them and toggle visibility for optional tools."
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    SettingToggleRow(
+                                        label = pick(
+                                            isAr,
+                                            "إظهار أدوات الإدخال والتحرير المحددة",
+                                            "Show Selected Input & Editing Tools"
+                                        ),
+                                        checked = toolbarConfig.showQuickTools,
+                                        onCheckedChange = { checked ->
+                                            onUpdateToolbarConfig {
+                                                it.withQuickToolsVisibility(checked)
                                             }
                                         }
-                                    }
-                                }
-                            }
-                        }
-
-                        // 3c. Independent AI bot ordering, matching the reference list.
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(com.example.R.drawable.ic_bot_order_settings),
-                                            contentDescription = null,
-                                            tint = Color.Unspecified,
-                                            modifier = Modifier.size(42.dp)
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = pick(isAr, "إعادة ترتيب بوتات لوحة المفاتيح", "Reorder Keyboard AI Bots"),
-                                            style = MaterialTheme.typography.titleMedium
-                                        )
-                                        Text(
-                                            text = pick(isAr, "استخدم الأسهم للترتيب والعين للإظهار أو الإخفاء", "Use arrows to reorder and the eye to show or hide"),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                builtinBotOrder.chunked(2).forEach { pair ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        pair.forEach { action ->
-                                            val index = builtinBotOrder.indexOf(action)
-                                            val visible = action !in builtinBotHidden
+                                    )
+                                    SettingToggleRow(
+                                        label = pick(
+                                            isAr,
+                                            "إظهار الأدوات المحددة في صف ثانٍ",
+                                            "Show Selected Tools in a Second Row"
+                                        ),
+                                        checked = sizeConfig.quickToolsSecondRow,
+                                        onCheckedChange = { checked ->
+                                            onUpdateSizeConfig { it.copy(quickToolsSecondRow = checked) }
+                                        }
+                                    )
+                                    Text(
+                                        text = pick(
+                                            isAr,
+                                            "عند إيقاف إظهار الأدوات تختفي الأدوات المحددة فقط؛ تبقى الأزرار الرئيسية التسعة ظاهرة دائماً. عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه.",
+                                            "Hiding selected tools never hides the nine main buttons. When the second row is enabled, selected tools move there."
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        toolbarConfig.order.forEach { action ->
+                                            val idx = toolbarConfig.order.indexOf(action)
+                                            val visible = toolbarConfig.isVisible(action)
+                                            val fixedMainAction = ToolbarAction.isPermanent(action)
                                             Surface(
                                                 shape = RoundedCornerShape(14.dp),
-                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                modifier = Modifier.weight(1f)
+                                                color = if (visible) {
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                                                },
+                                                border = BorderStroke(
+                                                    width = 1.dp,
+                                                    color = if (visible) MaterialTheme.colorScheme.outlineVariant
+                                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Icon(builtinBotActionIcon(action), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
-                                                        Text(if (isAr) action.labelAr else action.labelEn, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1)
-                                                        IconButton(onClick = { onUpdateBuiltinBotHidden { current -> if (action in current) current - action else current + action } }, modifier = Modifier.size(30.dp)) {
-                                                            Icon(if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "إظهار أو إخفاء", tint = MaterialTheme.colorScheme.onSurface)
-                                                        }
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(62.dp)
+                                                        .padding(horizontal = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (isAr) action.labelAr else action.labelEn,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                if (!action.isQuickInputTool) {
+                                                    IconButton(onClick = { choosingToolbarIcon = action.id }, modifier = Modifier.size(34.dp).testTag("app_choose_toolbar_icon_${action.id}")) {
+                                                        Icon(Icons.Rounded.Edit,
+                                                            contentDescription = if (isAr) "تغيير أيقونة ${action.labelAr}" else "Change ${action.labelEn} icon",
+                                                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                                                     }
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index - 1, list.removeAt(index)) } } }, enabled = index > 0, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = Color.White) }
-                                                        IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index + 1, list.removeAt(index)) } } }, enabled = index < builtinBotOrder.lastIndex, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = Color.White) }
+                                                }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.88f))
+                                                            .clickable(enabled = !fixedMainAction) {
+                                                                onUpdateToolbarConfig { it.withVisibility(action, !visible) }
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                                            contentDescription = if (visible) "إخفاء" else "إظهار",
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(20.dp)
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(34.dp)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .pointerInput(action, toolbarConfig.order) {
+                                                                var distance = 0f
+                                                                detectDragGesturesAfterLongPress(
+                                                                    onDrag = { change, dragAmount ->
+                                                                        change.consume()
+                                                                        distance += dragAmount.y
+                                                                        if (kotlin.math.abs(distance) >= 28f) {
+                                                                            val delta = if (distance > 0f) 1 else -1
+                                                                            onUpdateToolbarConfig { it.moveAction(action, delta) }
+                                                                            distance = 0f
+                                                                        }
+                                                                    },
+                                                                    onDragEnd = { distance = 0f },
+                                                                    onDragCancel = { distance = 0f }
+                                                                )
+                                                            },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.DragHandle,
+                                                            contentDescription = "سحب ${if (isAr) action.labelAr else action.labelEn}",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(23.dp)
+                                                        )
                                                     }
                                                 }
                                             }
                                         }
-                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
+                                }
+                            }
+
+                        }
+                        // 3c. Independent AI bot ordering, matching the reference list.
+                        ThemeStudioCollapsible(
+                            id = "bots", title = pick(isAr, "بوتات لوحة المفاتيح", "Keyboard bots"), isAr = isAr,
+                            expanded = expandedGroup == "bots",
+                            onToggle = { expandedGroup = if (expandedGroup == "bots") null else "bots" }
+                        ) {
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+
+                                    Text(pick(isAr, "استخدم الأسهم للترتيب والعين للإظهار أو الإخفاء", "Use arrows to reorder and the eye to show or hide"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    builtinBotOrder.chunked(2).forEach { pair ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            pair.forEach { action ->
+                                                val index = builtinBotOrder.indexOf(action)
+                                                val visible = action !in builtinBotHidden
+                                                Surface(
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Icon(builtinBotActionIcon(action), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+                                                            Text(if (isAr) action.labelAr else action.labelEn, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1)
+                                                            IconButton(onClick = { onUpdateBuiltinBotHidden { current -> if (action in current) current - action else current + action } }, modifier = Modifier.size(30.dp)) {
+                                                                Icon(if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, "إظهار أو إخفاء", tint = MaterialTheme.colorScheme.onSurface)
+                                                            }
+                                                        }
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                            IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index - 1, list.removeAt(index)) } } }, enabled = index > 0, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = Color.White) }
+                                                            IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index + 1, list.removeAt(index)) } } }, enabled = index < builtinBotOrder.lastIndex, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = Color.White) }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+
+                        }
+                    }
+
+                    if (selectedSection == ThemeStudioSection.KEYBOARD) {
+                        ThemeStudioCollapsible(
+                            id = "input", title = pick(isAr, "الإدخال وصف الأرقام", "Typing and number row"), isAr = isAr,
+                            expanded = expandedGroup == "input",
+                            onToggle = { expandedGroup = if (expandedGroup == "input") null else "input" }
+                        ) {
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                            ) {
+                                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SettingToggleRow(
+                                        label = pick(isAr, "إظهار صف الأرقام بالأعلى", "Show Top Number Row"),
+                                        checked = sizeConfig.showNumberRow,
+                                        onCheckedChange = { c -> onUpdateSizeConfig { it.copy(showNumberRow = c) } }
+                                    )
+                                    SettingToggleRow(
+                                        label = pick(isAr, "إظهار شريط الاقتراحات", "Show Suggestion Strip"),
+                                        checked = sizeConfig.showSuggestions,
+                                        onCheckedChange = { c -> onUpdateSizeConfig { it.copy(showSuggestions = c) } }
+                                    )
+                                    if (sizeConfig.showNumberRow) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                text = pick(isAr, "نوع أرقام صف الأرقام", "Number Row Numerals"),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                NumberRowStyle.entries.forEach { style ->
+                                                    FilterChip(
+                                                        selected = sizeConfig.numberRowStyle == style,
+                                                        onClick = {
+                                                            onUpdateSizeConfig { it.copy(numberRowStyle = style) }
+                                                        },
+                                                        label = {
+                                                            Text(if (isAr) style.labelAr else style.labelEn)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    SettingToggleRow(
+                                        label = pick(isAr, "اهتزاز اللمس عند الضغط", "Haptic Feedback"),
+                                        checked = sizeConfig.hapticFeedback,
+                                        onCheckedChange = { c -> onUpdateSizeConfig { it.copy(hapticFeedback = c) } }
+                                    )
+                                    SettingToggleRow(
+                                        label = pick(isAr, "الكتابة بحروف كبيرة تلقائياً", "Auto-Capitalize"),
+                                        checked = sizeConfig.autoCapitalize,
+                                        onCheckedChange = { c -> onUpdateSizeConfig { it.copy(autoCapitalize = c) } }
+                                    )
                                 }
                             }
                         }
 
                         // 3c. Gradual Paste & Typing Settings
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                        ThemeStudioCollapsible(
+                            id = "paste", title = pick(isAr, "اللصق والإدخال التدريجي", "Gradual paste and typing"), isAr = isAr,
+                            expanded = expandedGroup == "paste",
+                            onToggle = { expandedGroup = if (expandedGroup == "paste") null else "paste" }
                         ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
                             ) {
-                                GradualPasteSettingsSection(
-                                    config = gradualPasteConfig,
-                                    isAr = isAr,
-                                    accentColor = MaterialTheme.colorScheme.primary,
-                                    cardColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                    pillColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    textColor = MaterialTheme.colorScheme.onSurface,
-                                    compact = false,
-                                    onUpdateConfig = onUpdateGradualPasteConfig
-                                )
-                            }
-                        }
-
-                        // 4. Multilingual Support & Smart Learning
-                        Card(
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(painterResource(com.example.R.drawable.ic_setting_language), contentDescription = null, tint = Color.Unspecified)
-                                    Text(
-                                        text = pick(isAr, "اللغات والتبديل التلقائي والتعلم", "Languages, Auto-Switch & Learning"),
-                                        style = MaterialTheme.typography.titleMedium
+                                    GradualPasteSettingsSection(
+                                        config = gradualPasteConfig,
+                                        isAr = isAr,
+                                        accentColor = MaterialTheme.colorScheme.primary,
+                                        cardColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        pillColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        textColor = MaterialTheme.colorScheme.onSurface,
+                                        compact = false,
+                                        onUpdateConfig = onUpdateGradualPasteConfig
                                     )
                                 }
+                            }
 
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        }
+                        // 4. Multilingual Support & Smart Learning
+                        ThemeStudioCollapsible(
+                            id = "languages", title = pick(isAr, "اللغات والتعلم", "Languages and learning"), isAr = isAr,
+                            expanded = expandedGroup == "languages",
+                            onToggle = { expandedGroup = if (expandedGroup == "languages") null else "languages" }
+                        ) {
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    KeyboardLanguage.entries.forEach { lang ->
-                                        val enabled = enabledLanguages.contains(lang)
-                                        FilterChip(
-                                            selected = enabled,
-                                            onClick = { onToggleLanguage(lang) },
-                                            label = {
-                                                Text(if (isAr) "${lang.labelAr} (${lang.shortBadge})" else "${lang.labelEn} (${lang.shortBadge})")
-                                            }
-                                        )
-                                    }
-                                }
 
-                                SettingToggleRow(
-                                    label = pick(
-                                        isAr,
-                                        "التبديل التلقائي للغة أثناء الكتابة",
-                                        "Auto-Switch Language While Typing"
-                                    ),
-                                    checked = sizeConfig.autoSwitchLanguage,
-                                    onCheckedChange = { c -> onUpdateSizeConfig { it.copy(autoSwitchLanguage = c) } }
-                                )
-                                SettingToggleRow(
-                                    label = pick(
-                                        isAr,
-                                        "التعلم المستمر من كتاباتك للاقتراحات",
-                                        "Continuous Learning for Suggestions"
-                                    ),
-                                    checked = sizeConfig.learningEnabled,
-                                    onCheckedChange = { c -> onUpdateSizeConfig { it.copy(learningEnabled = c) } }
-                                )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        KeyboardLanguage.entries.forEach { lang ->
+                                            val enabled = enabledLanguages.contains(lang)
+                                            FilterChip(
+                                                selected = enabled,
+                                                onClick = { onToggleLanguage(lang) },
+                                                label = {
+                                                    Text(if (isAr) "${lang.labelAr} (${lang.shortBadge})" else "${lang.labelEn} (${lang.shortBadge})")
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    SettingToggleRow(
+                                        label = pick(
+                                            isAr,
+                                            "التبديل التلقائي للغة أثناء الكتابة",
+                                            "Auto-Switch Language While Typing"
+                                        ),
+                                        checked = sizeConfig.autoSwitchLanguage,
+                                        onCheckedChange = { c -> onUpdateSizeConfig { it.copy(autoSwitchLanguage = c) } }
+                                    )
+                                    SettingToggleRow(
+                                        label = pick(
+                                            isAr,
+                                            "التعلم المستمر من كتاباتك للاقتراحات",
+                                            "Continuous Learning for Suggestions"
+                                        ),
+                                        checked = sizeConfig.learningEnabled,
+                                        onCheckedChange = { c -> onUpdateSizeConfig { it.copy(learningEnabled = c) } }
+                                    )
+                                }
                             }
                         }
                     }
 
                     if (selectedSection == ThemeStudioSection.MY_THEMES) {
-                        Card(
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                            modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                        ThemeStudioCollapsible(
+                            id = "save_theme", title = pick(isAr, "حفظ مظهر", "Save a theme"), isAr = isAr,
+                            expanded = expandedGroup == "save_theme",
+                            onToggle = { expandedGroup = if (expandedGroup == "save_theme") null else "save_theme" }
                         ) {
-                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Text(
-                                    pick(isAr, "إنشاء مظهر جديد", "Create a theme"),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    pick(
-                                        isAr,
-                                        "عدّل الألوان والخلفية وشكل المفاتيح والخط، ثم احفظ المظهر باسمك.",
-                                        "Customize colors, background, key shape and font, then save your design by name."
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                OutlinedTextField(
-                                    value = newThemeName,
-                                    onValueChange = { newThemeName = it.take(40) },
-                                    label = { Text(pick(isAr, "اسم المظهر", "Theme name")) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Button(
-                                    onClick = {
-                                        onSaveUserKeyboardTheme(newThemeName.trim(), themeConfig)
-                                        newThemeName = ""
-                                    },
-                                    enabled = newThemeName.isNotBlank(),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Rounded.Save, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(pick(isAr, "حفظ المظهر", "Save theme"))
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                            ) {
+                                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Text(
+                                        pick(
+                                            isAr,
+                                            "عدّل الألوان والخلفية وشكل المفاتيح والخط، ثم احفظ المظهر باسمك.",
+                                            "Customize colors, background, key shape and font, then save your design by name."
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedTextField(
+                                        value = newThemeName,
+                                        onValueChange = { newThemeName = it.take(40) },
+                                        label = { Text(pick(isAr, "اسم المظهر", "Theme name")) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Button(
+                                        onClick = {
+                                            onSaveUserKeyboardTheme(newThemeName.trim(), themeConfig)
+                                            newThemeName = ""
+                                        },
+                                        enabled = newThemeName.isNotBlank(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Rounded.Save, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(pick(isAr, "حفظ المظهر", "Save theme"))
+                                    }
                                 }
                             }
-                        }
 
-                        if (userKeyboardThemes.isEmpty()) {
-                            Text(
-                                pick(isAr, "لم تحفظ أي مظاهر بعد. أنشئ مظهرك الأول من هنا.", "No saved themes yet. Create your first theme here."),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
-                            )
-                        } else {
-                            userKeyboardThemes.forEach { userTheme ->
-                                val config = userTheme.config
-                                val previewPreset = KeyboardThemePreset(
-                                    id = userTheme.id,
-                                    nameEn = userTheme.name,
-                                    nameAr = userTheme.name,
-                                    isDark = config.resolvePalette(isSystemInDarkTheme()).isDark,
-                                    backgroundArgb = config.backgroundArgb,
-                                    keyArgb = config.keyArgb,
-                                    specialKeyArgb = config.specialKeyArgb,
-                                    accentArgb = config.accentArgb,
-                                    textArgb = config.textArgb
+                        }
+                        ThemeStudioCollapsible(
+                            id = "saved_themes", title = pick(isAr, "المظاهر المحفوظة", "Saved themes"), isAr = isAr,
+                            expanded = expandedGroup == "saved_themes",
+                            onToggle = { expandedGroup = if (expandedGroup == "saved_themes") null else "saved_themes" }
+                        ) {
+                            if (userKeyboardThemes.isEmpty()) {
+                                Text(
+                                    pick(isAr, "لم تحفظ أي مظاهر بعد. أنشئ مظهرك الأول من هنا.", "No saved themes yet. Create your first theme here."),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
                                 )
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        MiniKeyboardPreview(previewPreset)
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                userTheme.name,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Button(onClick = { onApplyUserKeyboardTheme(userTheme) }) {
-                                                Text(pick(isAr, "تطبيق", "Apply"))
-                                            }
-                                            IconButton(onClick = { onDeleteUserKeyboardTheme(userTheme.id) }) {
-                                                Icon(
-                                                    Icons.Rounded.DeleteOutline,
-                                                    contentDescription = pick(isAr, "حذف المظهر", "Delete theme"),
-                                                    tint = MaterialTheme.colorScheme.error
+                            } else {
+                                userKeyboardThemes.forEach { userTheme ->
+                                    val config = userTheme.config
+                                    val previewPreset = KeyboardThemePreset(
+                                        id = userTheme.id,
+                                        nameEn = userTheme.name,
+                                        nameAr = userTheme.name,
+                                        isDark = config.resolvePalette(isSystemInDarkTheme()).isDark,
+                                        backgroundArgb = config.backgroundArgb,
+                                        keyArgb = config.keyArgb,
+                                        specialKeyArgb = config.specialKeyArgb,
+                                        accentArgb = config.accentArgb,
+                                        textArgb = config.textArgb
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            MiniKeyboardPreview(previewPreset)
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    userTheme.name,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.weight(1f)
                                                 )
+                                                Button(onClick = { onApplyUserKeyboardTheme(userTheme) }) {
+                                                    Text(pick(isAr, "تطبيق", "Apply"))
+                                                }
+                                                IconButton(onClick = { onDeleteUserKeyboardTheme(userTheme.id) }) {
+                                                    Icon(
+                                                        Icons.Rounded.DeleteOutline,
+                                                        contentDescription = pick(isAr, "حذف المظهر", "Delete theme"),
+                                                        tint = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
                                             }
                                         }
                                     }

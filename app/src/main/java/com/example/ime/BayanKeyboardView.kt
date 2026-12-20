@@ -85,6 +85,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -166,6 +167,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -347,7 +349,7 @@ fun BayanKeyboardView(
     onDeleteLearnedSuggestion: (SuggestionCandidate) -> Unit = {},
     onProofreadClick: () -> Unit,
     onRunCustomBot: (CustomBotItem) -> Unit = {},
-    onMoveBotGroup: (Long, List<String>, Int) -> Unit = { _, _, _ -> },
+    onMoveToolbarEntry: (String, List<String>, Int, Boolean) -> Unit = { _, _, _, _ -> },
     onRunBuiltinBotAction: (BuiltinBotAction) -> Unit = {},
     onReplyDraftChange: (String) -> Unit = {},
     onReplyQuickStyleChange: (String) -> Unit = {},
@@ -377,7 +379,7 @@ fun BayanKeyboardView(
     onOpenGradualPasteSettings: () -> Unit = {},
     onQuickToolClick: (QuickInputTool) -> Unit = {},
     onTextEditTool: (QuickInputTool, Boolean) -> Unit = { tool, _ -> onQuickToolClick(tool) },
-    onInsertPasswordCredential: (String) -> Unit = {},
+    onInsertPasswordCredential: (String) -> Boolean = { false },
     onOpenPasswordVault: () -> Unit = {},
     onTranslateClick: () -> Unit,
     onSelectTranslateTarget: (TargetTranslateLanguage) -> Unit,
@@ -518,7 +520,7 @@ fun BayanKeyboardView(
                         selectedBotGroupId = groupId
                         onPanelChange(KeyboardPanel.BOTS)
                     },
-                    onMoveBotGroup = onMoveBotGroup,
+                    onMoveToolbarEntry = onMoveToolbarEntry,
                     onOpenSettings = onOpenSettings
                 )
 
@@ -814,6 +816,7 @@ fun BayanKeyboardView(
                     ) {
                         KeyboardPasswordsPanel(
                             entries = passwordEntries,
+                            isArabicUi = isArabicUi,
                             palette = palette,
                             height = panelHeight,
                             onInsertCredential = { value ->
@@ -896,6 +899,7 @@ fun BayanKeyboardView(
                     KeyboardToolbarCustomizePanel(
                         initialTab = state.customizeTabIndex,
                         config = toolbarConfig,
+                        isArabicUi = isArabicUi,
                         builtinBotOrder = builtinBotOrder,
                         builtinBotHidden = builtinBotHidden,
                         sizeConfig = sizeConfig,
@@ -1134,7 +1138,7 @@ private fun KeyboardToolbar(
     onUndoAiClick: () -> Unit,
     onPanelChange: (KeyboardPanel) -> Unit,
     onOpenBotGroup: (Long) -> Unit,
-    onMoveBotGroup: (Long, List<String>, Int) -> Unit,
+    onMoveToolbarEntry: (String, List<String>, Int, Boolean) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val visibleActions = remember(toolbarConfig) {
@@ -1156,8 +1160,8 @@ private fun KeyboardToolbar(
     val pinnedBots = remember(customBots) {
         customBots.filter { it.isPinnedToToolbar }
     }
-    val entries = remember(primaryActions, pinnedBots, botGroups, botToolbarOrder) {
-        orderedBotToolbarEntries(primaryActions, pinnedBots, botGroups, botToolbarOrder)
+    val entries = remember(primaryActions, pinnedBots, botGroups, botToolbarOrder, state.canUndoAi, sizeConfig.incognitoMode) {
+        orderedBotToolbarEntries(primaryActions, pinnedBots, botGroups, botToolbarOrder, showUndo = state.canUndoAi, showIncognito = sizeConfig.incognitoMode, includeCustomize = true)
     }
     val entryKeys = entries.map { it.key }
     val entryBounds = remember { mutableMapOf<String, Rect>() }
@@ -1191,8 +1195,7 @@ private fun KeyboardToolbar(
                 var dragDistance by remember(entryKey) { mutableFloatStateOf(0f) }
                 var startCenter by remember(entryKey) { mutableFloatStateOf(0f) }
                 var startScroll by remember(entryKey) { mutableIntStateOf(0) }
-                val moveModifier = if (entry is BotToolbarEntry.Group) {
-                    Modifier.pointerInput(entryKey, entryKeys) {
+                val moveModifier = Modifier.pointerInput(entryKey, entryKeys, isArabicUi) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
                                 dragDistance = 0f
@@ -1220,7 +1223,7 @@ private fun KeyboardToolbar(
                                     val target = entryKeys.filter { it != entryKey }.count { key ->
                                         entryBounds[key]?.center?.x?.let { it < dropX } == true
                                     }
-                                    onMoveBotGroup(entry.group.id, entryKeys, target)
+                                    onMoveToolbarEntry(entryKey, entryKeys, target, isArabicUi)
                                 }
                                 dragOffset = 0f
                                 dragDistance = 0f
@@ -1230,14 +1233,13 @@ private fun KeyboardToolbar(
                     }.semantics {
                         customActions = listOfNotNull(
                             if (entryIndex > 0) CustomAccessibilityAction(if (isArabicUi) "نقل لليسار" else "Move left") {
-                                onMoveBotGroup(entry.group.id, entryKeys, entryIndex - 1); true
+                                onMoveToolbarEntry(entryKey, entryKeys, entryIndex - 1, isArabicUi); true
                             } else null,
                             if (entryIndex < entryKeys.lastIndex) CustomAccessibilityAction(if (isArabicUi) "نقل لليمين" else "Move right") {
-                                onMoveBotGroup(entry.group.id, entryKeys, entryIndex + 1); true
+                                onMoveToolbarEntry(entryKey, entryKeys, entryIndex + 1, isArabicUi); true
                             } else null
                         )
                     }
-                } else Modifier
                 Box(
                     modifier = Modifier.onGloballyPositioned {
                         val origin = it.positionInWindow()
@@ -1247,6 +1249,40 @@ private fun KeyboardToolbar(
                         .graphicsLayer { translationX = dragOffset }
                 ) {
                 when (entry) {
+                BotToolbarEntry.Customize -> {
+                    ToolbarIconButton(
+                        icon = toolbarIconFor(toolbarConfig.iconOverrides[CUSTOMIZE_TOOLBAR_ICON_KEY]) ?: Icons.Rounded.Tune,
+                        contentDescription = "Customize Toolbar Icons & Number Row",
+                        active = state.panel == KeyboardPanel.TOOLBAR_CUSTOMIZE,
+                        palette = palette, isPreviewMode = isPreviewMode,
+                        iconScale = sizeConfig.toolbarIconScale, style = sizeConfig.toolbarButtonStyle,
+                        onClick = {
+                            onPanelChange(if (state.panel == KeyboardPanel.TOOLBAR_CUSTOMIZE) KeyboardPanel.KEYS else KeyboardPanel.TOOLBAR_CUSTOMIZE)
+                        }
+                    )
+                }
+                BotToolbarEntry.Incognito -> {
+                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF8B5CF6).copy(alpha = 0.25f),
+                        modifier = Modifier.height(if (isPreviewMode) 26.dp else 30.dp)) {
+                        Box(Modifier.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Shield, contentDescription = "Incognito Mode Active",
+                                tint = Color(0xFFC4B5FD), modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale))
+                        }
+                    }
+                }
+                BotToolbarEntry.Undo -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize)
+                            .clip(toolbarStyleShape(sizeConfig.toolbarButtonStyle))
+                            .background(toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette))
+                            .clickable(onClick = onUndoAiClick)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Undo,
+                            contentDescription = if (state.activeLanguage == KeyboardLanguage.ARABIC) "تراجع" else "Undo",
+                            tint = Color.White, modifier = Modifier.size(18.dp * sizeConfig.toolbarIconScale))
+                    }
+                }
                 is BotToolbarEntry.Group -> {
                 val group = entry.group
                 val groupActive = state.panel == KeyboardPanel.BOTS && selectedBotGroupId == group.id
@@ -1280,6 +1316,7 @@ private fun KeyboardToolbar(
                 }
                 is BotToolbarEntry.Action -> {
                 val action = entry.action
+                val customIcon = toolbarIconFor(toolbarConfig.iconOverrides[action.id])
                 when (action) {
                     ToolbarAction.PROOFREAD -> {
                         val buttonSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
@@ -1321,7 +1358,7 @@ private fun KeyboardToolbar(
                                         )
                                     } else {
                                         Icon(
-                                            imageVector = Icons.Rounded.AutoFixHigh,
+                                            imageVector = customIcon ?: Icons.Rounded.AutoFixHigh,
                                             contentDescription = if (isArabicUi) "تصحيح" else "AI Proofread",
                                             tint = contentColor,
                                             modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
@@ -1347,7 +1384,7 @@ private fun KeyboardToolbar(
                         val btnSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
                         val active = state.panel == KeyboardPanel.BOTS
                         ToolbarBotIconButton(
-                            icon = Icons.Rounded.SmartToy,
+                            icon = customIcon ?: Icons.Rounded.SmartToy,
                             contentDescription = "AI Bots Assistant",
                             iconColor = if (active) Color.White else Color(0xFF4F8FF7),
                             active = active,
@@ -1356,6 +1393,7 @@ private fun KeyboardToolbar(
                             iconSize = (if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale,
                             style = sizeConfig.toolbarButtonStyle,
                             palette = palette,
+                            transparentBackground = true,
                             onClick = {
                                 onPanelChange(
                                     if (active) KeyboardPanel.KEYS else KeyboardPanel.BOTS
@@ -1366,7 +1404,8 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.CLIPBOARD -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_ks_clipboard,
+                            icon = customIcon,
+                            iconRes = if (customIcon == null) com.example.R.drawable.ic_ks_clipboard else null,
                             contentDescription = "Clipboard",
                             active = state.panel == KeyboardPanel.CLIPBOARD,
                             palette = palette,
@@ -1385,7 +1424,8 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.TEXT_EDIT -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_toolbar_text_edit,
+                            icon = customIcon,
+                            iconRes = if (customIcon == null) com.example.R.drawable.ic_toolbar_text_edit else null,
                             contentDescription = if (isArabicUi) "تعديل النص" else "Text Edit",
                             active = state.panel == KeyboardPanel.TEXT_EDIT,
                             palette = palette,
@@ -1404,7 +1444,8 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.QUICK_TOOLS -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_toolbar_edit_text_mode,
+                            icon = customIcon,
+                            iconRes = if (customIcon == null) com.example.R.drawable.ic_toolbar_edit_text_mode else null,
                             contentDescription = if (isArabicUi) "أدوات الإدخال السريعة" else "Quick input tools",
                             active = state.panel == KeyboardPanel.QUICK_TOOLS,
                             palette = palette,
@@ -1433,12 +1474,15 @@ private fun KeyboardToolbar(
                                 .clickable(onClick = onVoiceClick),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                painter = painterResource(com.example.R.drawable.ic_ks_voice),
-                                contentDescription = "Voice Typing",
-                                tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette),
-                                modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale)
-                            )
+                            if (customIcon == null) {
+                                Icon(painterResource(com.example.R.drawable.ic_ks_voice), "Voice Typing",
+                                    tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette),
+                                    modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale))
+                            } else {
+                                Icon(customIcon, "Voice Typing",
+                                    tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette),
+                                    modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale))
+                            }
                             if (micActive) {
                                 Box(
                                     modifier = Modifier
@@ -1454,7 +1498,8 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.PASSWORDS -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_ks_password,
+                            icon = customIcon,
+                            iconRes = if (customIcon == null) com.example.R.drawable.ic_ks_password else null,
                             contentDescription = "Password Manager",
                             active = state.panel == KeyboardPanel.PASSWORDS,
                             palette = palette,
@@ -1488,7 +1533,7 @@ private fun KeyboardToolbar(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Translate,
+                                    imageVector = customIcon ?: Icons.Rounded.Translate,
                                     contentDescription = "Translate ${state.targetTranslateLang.labelAr}",
                                     tint = toolbarStyleContentColor(
                                         sizeConfig.toolbarButtonStyle,
@@ -1508,7 +1553,7 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.EMOJI -> {
                         ToolbarIconButton(
-                            icon = Icons.Rounded.EmojiEmotions,
+                            icon = customIcon ?: Icons.Rounded.EmojiEmotions,
                             contentDescription = "Emoji",
                             active = state.panel == KeyboardPanel.EMOJI,
                             palette = palette,
@@ -1527,7 +1572,8 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.TEXT_DECORATION -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_toolbar_decoration,
+                            icon = customIcon,
+                            iconRes = if (customIcon == null) com.example.R.drawable.ic_toolbar_decoration else null,
                             contentDescription = if (isArabicUi) "زخرفة الكتابة" else "Text decoration",
                             active = state.panel == KeyboardPanel.TEXT_DECORATION || (state.decorationEnabled && state.decorationStyleIndex > 0),
                             palette = palette,
@@ -1546,7 +1592,8 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.SETTINGS -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_ks_setting,
+                            icon = customIcon,
+                            iconRes = if (customIcon == null) com.example.R.drawable.ic_ks_setting else null,
                             contentDescription = "Keyboard Settings",
                             active = false,
                             palette = palette,
@@ -1575,62 +1622,6 @@ private fun KeyboardToolbar(
             }
         }
 
-        // Incognito active badge if forced
-        if (sizeConfig.incognitoMode) {
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF8B5CF6).copy(alpha = 0.25f),
-                modifier = Modifier.height(if (isPreviewMode) 26.dp else 30.dp)
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = "Incognito Mode Active",
-                        tint = Color(0xFFC4B5FD),
-                        modifier = Modifier.size(14.dp * sizeConfig.toolbarIconScale)
-                    )
-                }
-            }
-        }
-
-        // Undo AI chip when available
-        if (state.canUndoAi) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize)
-                    .clip(toolbarStyleShape(sizeConfig.toolbarButtonStyle))
-                    .background(toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette))
-                    .clickable(onClick = onUndoAiClick)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Undo,
-                    contentDescription = if (state.activeLanguage == KeyboardLanguage.ARABIC) "تراجع" else "Undo",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp * sizeConfig.toolbarIconScale)
-                )
-            }
-        }
-
-        // Always-visible Customize Toolbar & Number Row Button
-        ToolbarIconButton(
-            icon = Icons.Rounded.Tune,
-            contentDescription = "Customize Toolbar Icons & Number Row",
-            active = state.panel == KeyboardPanel.TOOLBAR_CUSTOMIZE,
-            palette = palette,
-            isPreviewMode = isPreviewMode,
-            iconScale = sizeConfig.toolbarIconScale,
-                            style = sizeConfig.toolbarButtonStyle,
-            onClick = {
-                onPanelChange(
-                    if (state.panel == KeyboardPanel.TOOLBAR_CUSTOMIZE) KeyboardPanel.KEYS
-                    else KeyboardPanel.TOOLBAR_CUSTOMIZE
-                )
-            }
-        )
         }
         if (secondaryActions.isNotEmpty()) {
             KeyboardQuickToolbarRow(
@@ -1832,6 +1823,7 @@ private fun ToolbarBotIconButton(
     iconSize: Dp,
     style: KeyboardToolbarButtonStyle,
     palette: ResolvedKeyboardPalette,
+    transparentBackground: Boolean = false,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1849,9 +1841,9 @@ private fun ToolbarBotIconButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.52f
             }
-            .toolbarStyleBackground(style, palette, active)
+            .then(if (transparentBackground) Modifier else Modifier.toolbarStyleBackground(style, palette, active))
             .toolbarStyleBorder(style, palette)
-            .toolbarBotAccentBorder(style, iconColor)
+            .then(if (transparentBackground) Modifier else Modifier.toolbarBotAccentBorder(style, iconColor))
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -3198,19 +3190,25 @@ private fun KeyboardPinnedClipboardCard(
 @Composable
 private fun KeyboardPasswordsPanel(
     entries: List<PasswordEntryItem>,
+    isArabicUi: Boolean,
     palette: ResolvedKeyboardPalette,
     height: Dp,
-    onInsertCredential: (String) -> Unit,
+    onInsertCredential: (String) -> Boolean,
     onOpenVaultManager: () -> Unit,
     onClose: () -> Unit
 ) {
     var selectedEntryId by remember { mutableStateOf<Long?>(null) }
     var revealPassword by remember { mutableStateOf(false) }
     var usernameInsertedBanner by remember { mutableStateOf(false) }
+    var insertionFailed by remember { mutableStateOf(false) }
     val context = LocalContext.current
     fun copyCredential(label: String, value: String) {
         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+        val clip = android.content.ClipData.newPlainText(label, value)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            clip.description.extras = android.os.PersistableBundle().apply { putBoolean(SENSITIVE_CLIP_KEY, true) }
+        }
+        clipboard?.setPrimaryClip(clip)
     }
 
     Box(
@@ -3337,6 +3335,7 @@ private fun KeyboardPasswordsPanel(
                                 .clickable {
                                     revealPassword = false
                                     usernameInsertedBanner = false
+                                    insertionFailed = false
                                     selectedEntryId = entry.id
                                 }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -3431,7 +3430,15 @@ private fun KeyboardPasswordsPanel(
                             }
                         }
 
-                        if (usernameInsertedBanner) {
+                        if (insertionFailed) {
+                            Text(
+                                text = if (isArabicUi) "تعذّر الإدخال. حدّد الحقل المطلوب، أو انسخ القيمة والصقها إذا كان الحقل يسمح بذلك."
+                                else "Couldn't insert. Focus the field, or copy and paste if the field allows it.",
+                                color = palette.text,
+                                fontSize = 10.5.sp,
+                                fontFamily = LocalBayanFontFamily.current
+                            )
+                        } else if (usernameInsertedBanner) {
                             Text(
                                 text = "✓ تم لصق البريد/اسم المستخدم — يمكنك الآن لصق كلمة المرور أو الانتقال لحقلها",
                                 color = Color(0xFF10B981),
@@ -3447,8 +3454,8 @@ private fun KeyboardPasswordsPanel(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(palette.specialKey.copy(alpha = 0.6f))
                                 .clickable {
-                                    onInsertCredential(activeEntry.username)
-                                    usernameInsertedBanner = true
+                                    usernameInsertedBanner = onInsertCredential(activeEntry.username)
+                                    insertionFailed = !usernameInsertedBanner
                                 }
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -3482,13 +3489,29 @@ private fun KeyboardPasswordsPanel(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(palette.specialKey.copy(alpha = 0.6f))
                                 .clickable {
-                                    onInsertCredential(activeEntry.password)
-                                    selectedEntryId = null
+                                    insertionFailed = !onInsertCredential(activeEntry.password)
+                                    if (!insertionFailed) selectedEntryId = null
                                 }
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "Insert Password",
+                                tint = Color(0xFF3B82F6),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (revealPassword) activeEntry.password else "•".repeat(activeEntry.password.length.coerceIn(8, 14)),
+                                color = palette.text,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.weight(1f)
+                            )
                             Box(
                                 modifier = Modifier
                                     .size(26.dp)
@@ -3506,22 +3529,6 @@ private fun KeyboardPasswordsPanel(
                             IconButton(onClick = { copyCredential("Password", activeEntry.password) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy password", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
                             }
-                            Text(
-                                text = if (revealPassword) activeEntry.password else "•".repeat(activeEntry.password.length.coerceIn(8, 14)),
-                                color = palette.text,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Icon(
-                                imageVector = Icons.Outlined.Lock,
-                                contentDescription = "Insert Password",
-                                tint = Color(0xFF3B82F6),
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
                     }
                 }
@@ -4002,6 +4009,52 @@ private fun KeyboardTranslateTargetPanel(
                 )
             }
         }
+        if (!searchKeyboardVisible) {
+            Spacer(modifier = Modifier.height(6.dp))
+            CompositionLocalProvider(LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().testTag("translation_recent_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = if (isArabicUi) "الأخيرة:" else "Recent:",
+                        color = palette.text.copy(alpha = 0.65f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = LocalBayanFontFamily.current
+                    )
+                    Surface(
+                        onClick = { onSelect(selected) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.specialKey,
+                        border = BorderStroke(1.dp, palette.accent),
+                        modifier = Modifier.widthIn(max = 180.dp).testTag("translation_recent_target")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(24.dp).clip(CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = selected.flagEmoji, fontSize = 19.sp)
+                            }
+                            Text(
+                                text = selected.labelEn,
+                                color = palette.text,
+                                fontSize = 12.sp,
+                                fontFamily = LocalBayanFontFamily.current,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(6.dp))
         Box(
             modifier = Modifier
@@ -4090,6 +4143,7 @@ private fun KeyboardTranslateTargetPanel(
                     val isSelected = lang == selected
                     Row(
                         modifier = Modifier
+                            .testTag("translation_target_${lang.code}")
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isSelected) palette.accent else palette.key)
                             .border(
@@ -4130,9 +4184,84 @@ private fun KeyboardTranslateTargetPanel(
 }
 
 @Composable
+private fun KeyboardToolbarIconPicker(
+    title: String,
+    selectedId: String?,
+    isArabicUi: Boolean,
+    palette: ResolvedKeyboardPalette,
+    height: Dp,
+    onSelect: (String?) -> Unit,
+    onBack: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().height(height).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (isArabicUi) "أيقونة $title" else "$title icon",
+                color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                fontFamily = LocalBayanFontFamily.current, modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onBack, modifier = Modifier.testTag("toolbar_icon_picker_back")) {
+                Text(if (isArabicUi) "رجوع" else "Back", color = palette.accent)
+            }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(5),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxSize().testTag("toolbar_icon_picker")
+        ) {
+            item(key = "default") {
+                ToolbarIconChoiceTile(
+                    icon = Icons.Rounded.Refresh,
+                    label = if (isArabicUi) "الافتراضي" else "Default",
+                    selected = selectedId == null,
+                    palette = palette,
+                    modifier = Modifier.testTag("toolbar_icon_default"),
+                    onClick = { onSelect(null) }
+                )
+            }
+            items(toolbarIconChoices, key = { it.id }) { choice ->
+                ToolbarIconChoiceTile(
+                    icon = choice.icon,
+                    label = if (isArabicUi) choice.labelAr else choice.labelEn,
+                    selected = selectedId == choice.id,
+                    palette = palette,
+                    modifier = Modifier.testTag("toolbar_icon_option_${choice.id}"),
+                    onClick = { onSelect(choice.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolbarIconChoiceTile(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    palette: ResolvedKeyboardPalette,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics { this.selected = selected },
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) palette.accent.copy(alpha = 0.3f) else palette.key,
+        border = BorderStroke(1.dp, if (selected) palette.accent else palette.text.copy(alpha = 0.12f))
+    ) {
+        Column(Modifier.padding(horizontal = 2.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = label, tint = palette.text, modifier = Modifier.size(20.dp))
+            Text(label, color = palette.text, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 private fun KeyboardToolbarCustomizePanel(
     initialTab: Int,
     config: ToolbarVisibilityConfig,
+    isArabicUi: Boolean,
     builtinBotOrder: List<BuiltinBotAction>,
     builtinBotHidden: Set<BuiltinBotAction>,
     sizeConfig: KeyboardSizeConfig,
@@ -4149,7 +4278,28 @@ private fun KeyboardToolbarCustomizePanel(
     onClose: () -> Unit
 ) {
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
+    var choosingIconKey by remember { mutableStateOf<String?>(null) }
     val toolbarRows = remember(config.order) { config.order.chunked(2) }
+
+    val iconKey = choosingIconKey
+    if (iconKey != null) {
+        val action = ToolbarAction.fromId(iconKey)
+        KeyboardToolbarIconPicker(
+            title = if (action != null) {
+                if (isArabicUi) action.labelAr else action.labelEn
+            } else if (isArabicUi) "تخصيص الشريط" else "Customize toolbar",
+            selectedId = config.iconOverrides[iconKey]?.takeIf { toolbarIconFor(it) != null },
+            isArabicUi = isArabicUi,
+            palette = palette,
+            height = height,
+            onSelect = { id ->
+                onUpdateToolbar { it.withIcon(iconKey, id) }
+                choosingIconKey = null
+            },
+            onBack = { choosingIconKey = null }
+        )
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -4210,7 +4360,7 @@ private fun KeyboardToolbarCustomizePanel(
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(bottom = 6.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().testTag("toolbar_customize_list")
         ) {
             if (activeTab == 0) {
                 // Number Row Show/Hide + Arabic/English Numeral Selector
@@ -4562,6 +4712,15 @@ private fun KeyboardToolbarCustomizePanel(
                     }
                 }
 
+                item(key = "customize_button_icon") {
+                    TextButton(
+                        onClick = { choosingIconKey = CUSTOMIZE_TOOLBAR_ICON_KEY },
+                        modifier = Modifier.testTag("choose_toolbar_icon_customize")
+                    ) {
+                        Text(if (isArabicUi) "تغيير أيقونة تخصيص الشريط" else "Change toolbar customization icon", color = palette.accent)
+                    }
+                }
+
                 // Grid (2 columns) for Toolbar Actions. Reordering is done with the arrows only.
                 items(toolbarRows.size, key = { "tb_grid_row_$it" }) { rowIdx ->
                     val pair = toolbarRows[rowIdx]
@@ -4631,6 +4790,20 @@ private fun KeyboardToolbarCustomizePanel(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    if (!action.isQuickInputTool) {
+                                        Box(
+                                            modifier = Modifier.size(26.dp)
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .background(palette.accent.copy(alpha = 0.9f))
+                                                .clickable { choosingIconKey = action.id }
+                                                .testTag("choose_toolbar_icon_${action.id}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Rounded.Edit,
+                                                contentDescription = if (isArabicUi) "تغيير أيقونة ${action.labelAr}" else "Change ${action.labelEn} icon",
+                                                tint = Color.White, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .size(26.dp)

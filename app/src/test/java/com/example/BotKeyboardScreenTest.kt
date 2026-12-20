@@ -28,7 +28,8 @@ import com.example.data.model.visibleKeyboardBots
 import com.example.ime.BayanKeyboardView
 import com.example.ime.KeyboardPanel
 import com.example.ime.KeyboardUiState
-import com.example.ime.moveBotGroupInToolbar
+import com.example.ime.moveToolbarEntry
+import com.example.ime.toolbarActionsAfterMove
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -148,7 +149,7 @@ class BotKeyboardScreenTest {
                     onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
                     onTranslateClick = {}, onSelectTranslateTarget = {}, onUndoAiClick = {},
                     onPanelChange = { state = state.copy(panel = it) },
-                    onMoveBotGroup = { id, current, target -> order = moveBotGroupInToolbar(order, current, id, target) },
+                    onMoveToolbarEntry = { key, current, target, _ -> order = moveToolbarEntry(order, current, key, target) },
                     onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
                 )
             }
@@ -163,5 +164,56 @@ class BotKeyboardScreenTest {
             assertTrue("Group should move past the other group", order.indexOf("group:1") > order.indexOf("group:2"))
             assertEquals(KeyboardPanel.KEYS, state.panel)
         }
+    }
+
+    @Test
+    fun longPressMovesActionsPinnedBotsAndCustomizeWithoutActivatingThem() {
+        var order by mutableStateOf(emptyList<String>())
+        var config by mutableStateOf(ToolbarVisibilityConfig(order = listOf(ToolbarAction.BOTS, ToolbarAction.CLIPBOARD, ToolbarAction.TRANSLATE)))
+        var state by mutableStateOf(KeyboardUiState())
+        val bot = CustomBotItem(id = 3, name = "Bot", prompt = "Prompt")
+        compose.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply { setLocale(Locale.ENGLISH) }
+            CompositionLocalProvider(LocalConfiguration provides configuration) {
+                MaterialTheme {
+                    BayanKeyboardView(
+                        state = state, themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                        toolbarConfig = config, botToolbarOrder = order, clipboardItems = emptyList(),
+                        customBots = listOf(bot), isPreviewMode = true,
+                        onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                        onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                        onTranslateClick = {}, onSelectTranslateTarget = {}, onUndoAiClick = {},
+                        onPanelChange = { state = state.copy(panel = it) },
+                        onMoveToolbarEntry = { key, current, target, arabic ->
+                            order = moveToolbarEntry(order, current, key, target)
+                            if (key.startsWith("action:")) config = config.copy(order = toolbarActionsAfterMove(config.order, order.filter { it in current }, arabic))
+                        },
+                        onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("keyboard_toolbar_entry_action:clipboard").performTouchInput {
+            down(center); advanceEventTime(800); moveBy(Offset(-200f, 0f)); up()
+        }
+        compose.runOnIdle {
+            assertTrue(config.order.indexOf(ToolbarAction.CLIPBOARD) < config.order.indexOf(ToolbarAction.BOTS))
+            assertEquals(KeyboardPanel.KEYS, state.panel)
+        }
+        compose.onNodeWithTag("keyboard_toolbar_entry_bot:3").performTouchInput {
+            down(center); advanceEventTime(800); moveBy(Offset(-200f, 0f)); up()
+        }
+        compose.runOnIdle { assertEquals("bot:3", order.first()) }
+        compose.onNodeWithTag("keyboard_toolbar_entry_control:customize").performTouchInput {
+            down(center); advanceEventTime(800); moveBy(Offset(150f, 0f)); up()
+        }
+        compose.runOnIdle {
+            assertTrue(order.indexOf("control:customize") > order.indexOf("bot:3"))
+            assertEquals(KeyboardPanel.KEYS, state.panel)
+        }
+        compose.onNodeWithContentDescription("Clipboard").performClick()
+        compose.runOnIdle { assertEquals(KeyboardPanel.CLIPBOARD, state.panel) }
+        compose.onNodeWithContentDescription("AI Bots Assistant").performClick()
+        compose.runOnIdle { assertEquals(KeyboardPanel.BOTS, state.panel) }
     }
 }

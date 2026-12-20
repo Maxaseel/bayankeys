@@ -136,6 +136,7 @@ class SettingsRepository(private val context: Context) {
         // Toolbar Icon Visibility & Order
         val TB_ORDER = stringPreferencesKey("tb_order")
         val TB_HIDDEN = stringPreferencesKey("tb_hidden")
+        val TB_ICON_OVERRIDES = stringPreferencesKey("tb_icon_overrides")
         val BOT_TOOLBAR_ORDER = stringPreferencesKey("bot_toolbar_order")
         val BOT_ACTION_ORDER = stringPreferencesKey("bot_action_order")
         val BOT_ACTION_HIDDEN = stringPreferencesKey("bot_action_hidden")
@@ -333,6 +334,25 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun updateToolbarOrderAndActions(
+        transform: (List<String>, ToolbarVisibilityConfig) -> Pair<List<String>, List<ToolbarAction>>
+    ) {
+        context.bayanDataStore.edit { prefs ->
+            val current = prefs[Keys.BOT_TOOLBAR_ORDER].orEmpty().split(',').filter { it.isNotBlank() }.distinct()
+            val config = readToolbarVisibility(prefs)
+            val (order, actions) = transform(current, config)
+            // On first use visibility may be inferred from missing legacy keys.
+            // Persist it before writing an explicit order that includes quick tools.
+            if (prefs[Keys.TB_HIDDEN] == null) {
+                prefs[Keys.TB_HIDDEN] = config.hiddenActions.joinToString(",") { it.id }
+            }
+            prefs[Keys.BOT_TOOLBAR_ORDER] = order.distinct().joinToString(",")
+            if (actions != config.order) {
+                prefs[Keys.TB_ORDER] = actions.distinct().joinToString(",") { it.id }
+            }
+        }
+    }
+
     private fun readToolbarVisibility(prefs: Preferences): ToolbarVisibilityConfig {
         val rawOrder = prefs[Keys.TB_ORDER]
         val savedOrder = rawOrder.orEmpty().split(",")
@@ -370,7 +390,13 @@ class SettingsRepository(private val context: Context) {
         }
         return ToolbarVisibilityConfig(
             order = parsedOrder,
-            hiddenActions = hiddenSet
+            hiddenActions = hiddenSet,
+            iconOverrides = runCatching {
+                val json = JSONObject(prefs[Keys.TB_ICON_OVERRIDES] ?: "{}")
+                json.keys().asSequence().mapNotNull { key ->
+                    json.optString(key).takeIf { it.isNotBlank() }?.let { key to it }
+                }.toMap()
+            }.getOrDefault(emptyMap())
         )
     }
 
@@ -1015,9 +1041,13 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun updateToolbarVisibility(transform: (ToolbarVisibilityConfig) -> ToolbarVisibilityConfig) {
         context.bayanDataStore.edit { prefs ->
-            val next = transform(readToolbarVisibility(prefs))
-            prefs[Keys.TB_ORDER] = next.order.joinToString(",") { it.id }
+            val current = readToolbarVisibility(prefs)
+            val next = transform(current)
+            if (next.order != current.order) {
+                prefs[Keys.TB_ORDER] = next.order.joinToString(",") { it.id }
+            }
             prefs[Keys.TB_HIDDEN] = next.hiddenActions.joinToString(",") { it.id }
+            prefs[Keys.TB_ICON_OVERRIDES] = JSONObject(next.iconOverrides).toString()
             prefs[Keys.TB_SHOW_PROOFREAD] = next.showProofread
             prefs[Keys.TB_SHOW_BOTS] = next.showBots
             prefs[Keys.TB_SHOW_CLIPBOARD] = next.showClipboard

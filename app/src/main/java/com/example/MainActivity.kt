@@ -709,6 +709,7 @@ private fun BayanAppShell(
                     composable(Routes.THEME) {
                         ThemeStudioScreen(
                             isAr = isAr,
+                            onOpenAppAppearance = { navigateToChild(Routes.APP_APPEARANCE) },
                             themeConfig = themeConfig,
                             userKeyboardThemes = userKeyboardThemes,
                             sizeConfig = sizeConfig,
