@@ -168,6 +168,11 @@ class BayanInputMethodService :
                 )
             }
         }
+        serviceScope.launch {
+            settings.decorationEnabledFlow.collectLatest { enabled ->
+                keyboardState.value = keyboardState.value.copy(decorationEnabled = enabled)
+            }
+        }
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -222,6 +227,9 @@ class BayanInputMethodService :
                         )
                         serviceScope.launch { settings.setDecorationStyleIndex(selectedStyle) }
                         if (selectedStyle == 0) refreshSuggestions()
+                    },
+                    onToggleDecorationEnabled = { enabled ->
+                        serviceScope.launch { settings.setDecorationEnabled(enabled) }
                     },
                     onBackspace = ::handleBackspace,
                     onShiftToggle = ::handleShiftToggle,

@@ -272,6 +272,7 @@ data class KeyboardUiState(
     val isCapsLocked: Boolean = false,
     val panel: KeyboardPanel = KeyboardPanel.KEYS,
     val decorationStyleIndex: Int = 0,
+    val decorationEnabled: Boolean = true,
     val customizeTabIndex: Int = 0,
     val suggestions: List<SuggestionCandidate> = emptyList(),
     val recentClipSuggestion: String? = null,
@@ -373,7 +374,8 @@ fun BayanKeyboardView(
     onClipboardSearchVisibleChange: (Boolean) -> Unit = {},
     onClipboardSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
-    onDecorationStyleSelected: (Int) -> Unit = {}
+    onDecorationStyleSelected: (Int) -> Unit = {},
+    onToggleDecorationEnabled: (Boolean) -> Unit = {}
 ) {
     val palette = themeConfig.resolvePalette(isSystemInDarkTheme())
     val appLanguage = LocalConfiguration.current.locales[0]?.language.orEmpty()
@@ -828,7 +830,9 @@ fun BayanKeyboardView(
                 KeyboardPanel.TEXT_DECORATION -> {
                     ArabicDecorationPanel(
                         styles = decorationStyles,
-                        selectedIndex = state.decorationStyleIndex,
+                        selectedIndex = if (state.decorationEnabled) state.decorationStyleIndex else 0,
+                        decorationEnabled = state.decorationEnabled,
+                        onToggleDecorationEnabled = onToggleDecorationEnabled,
                         palette = palette,
                         height = panelHeight,
                         isArabicUi = isArabicUi,

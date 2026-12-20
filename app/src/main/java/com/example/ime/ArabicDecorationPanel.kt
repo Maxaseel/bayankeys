@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,6 +43,8 @@ internal fun ArabicDecorationPanel(
     palette: ResolvedKeyboardPalette,
     height: Dp,
     isArabicUi: Boolean,
+    decorationEnabled: Boolean,
+    onToggleDecorationEnabled: (Boolean) -> Unit,
     onSelect: (Int) -> Unit,
     onClose: () -> Unit
 ) {
@@ -91,6 +94,27 @@ internal fun ArabicDecorationPanel(
                 }
             }
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (isArabicUi) "الزخرفة" else "Decoration",
+                    color = palette.text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = LocalBayanFontFamily.current,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = decorationEnabled,
+                    onCheckedChange = onToggleDecorationEnabled
+                )
+            }
+
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(vertical = 4.dp),
@@ -101,7 +125,6 @@ internal fun ArabicDecorationPanel(
                     Surface(
                         onClick = {
                             onSelect(index)
-                            onClose()
                         },
                         shape = RoundedCornerShape(10.dp),
                         color = if (selected) palette.accent.copy(alpha = 0.17f) else palette.key,

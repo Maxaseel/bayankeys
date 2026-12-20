@@ -137,6 +137,7 @@ class SettingsRepository(private val context: Context) {
         val TB_SHOW_EMOJI = booleanPreferencesKey("tb_show_emoji")
         val TB_SHOW_SETTINGS = booleanPreferencesKey("tb_show_settings")
         val DECORATION_STYLE_INDEX = intPreferencesKey("decoration_style_index")
+        val DECORATION_ENABLED = booleanPreferencesKey("decoration_enabled")
         val CHAT_SESSIONS = stringPreferencesKey("chat_sessions")
 
         fun aiKeyFor(providerId: String) = stringPreferencesKey("ai_key_$providerId")
@@ -341,6 +342,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun setDecorationStyleIndex(index: Int) {
         context.bayanDataStore.edit { prefs ->
             prefs[Keys.DECORATION_STYLE_INDEX] = index.coerceIn(0, 42)
+        }
+    }
+
+    val decorationEnabledFlow: Flow<Boolean> = context.bayanDataStore.data.map { prefs ->
+        prefs[Keys.DECORATION_ENABLED] ?: true
+    }
+
+    suspend fun setDecorationEnabled(enabled: Boolean) {
+        context.bayanDataStore.edit { prefs ->
+            prefs[Keys.DECORATION_ENABLED] = enabled
         }
     }
 
