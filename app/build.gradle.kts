@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.bayankeys.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 10
-    versionName = "1.0.10"
+    versionCode = 496
+    versionName = "2.9.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

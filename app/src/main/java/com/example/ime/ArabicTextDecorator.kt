@@ -17,7 +17,9 @@ object ArabicTextDecorator {
 
     private data class Rule(
         val replacements: Map<String, String>,
-        val separator: String,
+        // Separator that follows each source letter in the reference style.
+        // A single global separator would add kashidas where the reference has none.
+        val separators: Map<String, String>,
         val fallbackMarks: String
     )
 
@@ -40,72 +42,74 @@ object ArabicTextDecorator {
         val sample = label.replaceFirst(Regex("^\\s*\\d+\\s*[-–]\\s*"), "").trim()
         val sourceTokens = letterTokens(SOURCE_SAMPLE)
         val sampleTokens = letterTokens(sample)
-        if (sampleTokens.isEmpty()) return Rule(emptyMap(), "", "")
+        if (sampleTokens.isEmpty()) return Rule(emptyMap(), emptyMap(), "")
 
         val replacements = linkedMapOf<String, String>()
+        // The gap belongs to the letter that precedes it in the reference style,
+        // never to every letter in the user's text. This keeps "زِّخـ♥ـرفـ♥ـةّ"
+        // instead of adding a kashida after ز and ر as well.
+        val gapsBySource = linkedMapOf<String, LinkedHashMap<String, Int>>()
         align(sourceTokens, sampleTokens).forEach { (sourceIndex, sampleIndex) ->
-            replacements.putIfAbsent(
-                sourceTokens[sourceIndex].normalized,
-                sampleTokens[sampleIndex].raw
-            )
-        }
-
-        // Count every gap, including the empty one. Otherwise a single decorative
-        // kashida in the sample would be treated as the style's separator and get
-        // injected between every letter of the user's text.
-        val separatorCounts = linkedMapOf<String, Int>()
-        var countedGaps = 0
-        sampleTokens.zipWithNext().forEach { (left, right) ->
-            val between = sample.substring(left.end, right.start)
-            if (between.none(Char::isWhitespace)) {
-                separatorCounts[between] = (separatorCounts[between] ?: 0) + 1
-                countedGaps++
+            val key = sourceTokens[sourceIndex].normalized
+            replacements.putIfAbsent(key, sampleTokens[sampleIndex].raw)
+            val gap = if (sampleIndex + 1 < sampleTokens.size)
+                sample.substring(sampleTokens[sampleIndex].end, sampleTokens[sampleIndex + 1].start)
+            else ""
+            // Word spaces are taken from the user's own text, not injected here.
+            if (gap.none(Char::isWhitespace)) {
+                val counts = gapsBySource.getOrPut(key) { linkedMapOf() }
+                counts[gap] = (counts[gap] ?: 0) + 1
             }
         }
-        val dominant = separatorCounts.entries
-            .maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key.length })
-        // A separator made only of tatweel is not a symbol: using it as the
-        // universal separator would add kashidas that are not part of the style.
-        // Symbol-bearing connectors such as "ـ♥ـ" are kept as-is.
-        val rawSeparator = dominant?.key.orEmpty()
-        val separator = if (rawSeparator.all { it == '\u0640' }) "" else rawSeparator
-        // Only apply a separator when it really dominates the sample; a rare
-        // gap must never change every letter pair in the user's text.
-        val effectiveSeparator = if (dominant != null && dominant.value * 2 >= countedGaps) separator else ""
+        val separators = gapsBySource.mapValues { (_, counts) ->
+            counts.maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key.length })?.key.orEmpty()
+        }
 
         val markCounts = linkedMapOf<String, Int>()
         sampleTokens.map { it.marks }.filter(String::isNotEmpty).forEach { marks ->
             markCounts[marks] = (markCounts[marks] ?: 0) + 1
         }
         val fallbackMarks = markCounts.entries.maxByOrNull { it.value }?.key.orEmpty()
-        return Rule(replacements, effectiveSeparator, fallbackMarks)
+        return Rule(replacements, separators, fallbackMarks)
     }
 
     private fun applyRule(text: String, rule: Rule): String {
         val result = StringBuilder(text.length + 16)
         var index = 0
         var previousArabicLetter = false
+        // Flush after any combining marks of the letter, so the connector never
+        // lands between a letter and its tashkeel.
+        var pendingSeparator = ""
+        fun flushSeparator() {
+            if (pendingSeparator.isNotEmpty()) {
+                result.append(pendingSeparator)
+                pendingSeparator = ""
+            }
+        }
         while (index < text.length) {
             val codePoint = text.codePointAt(index)
             val width = Character.charCount(codePoint)
             when {
                 isArabicLetter(codePoint) -> {
-                    if (previousArabicLetter && rule.separator.isNotEmpty()) result.append(rule.separator)
+                    flushSeparator()
                     val raw = String(Character.toChars(codePoint))
                     val key = normalizedKey(raw)
                     result.append(rule.replacements[key] ?: (raw + rule.fallbackMarks))
+                    pendingSeparator = rule.separators[key].orEmpty()
                     previousArabicLetter = true
                 }
                 isCombiningMark(codePoint) && previousArabicLetter -> {
                     result.appendCodePoint(codePoint)
                 }
                 else -> {
+                    flushSeparator()
                     result.appendCodePoint(codePoint)
                     previousArabicLetter = false
                 }
             }
             index += width
         }
+        flushSeparator()
         return result.toString()
     }
 
