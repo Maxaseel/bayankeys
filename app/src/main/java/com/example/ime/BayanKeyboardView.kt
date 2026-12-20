@@ -1257,7 +1257,7 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.TEXT_EDIT -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_toolbar_edit_text_mode,
+                            iconRes = com.example.R.drawable.ic_toolbar_text_edit,
                             contentDescription = if (isArabicUi) "تعديل النص" else "Text Edit",
                             active = state.panel == KeyboardPanel.TEXT_EDIT,
                             palette = palette,
@@ -1276,7 +1276,7 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.QUICK_TOOLS -> {
                         ToolbarIconButton(
-                            iconRes = com.example.R.drawable.ic_toolbar_text_edit,
+                            iconRes = com.example.R.drawable.ic_toolbar_edit_text_mode,
                             contentDescription = if (isArabicUi) "أدوات الإدخال السريعة" else "Quick input tools",
                             active = state.panel == KeyboardPanel.QUICK_TOOLS,
                             palette = palette,
