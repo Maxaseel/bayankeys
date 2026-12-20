@@ -1260,21 +1260,6 @@ private fun KeyboardToolbar(
                                 onClick = { onRunCustomBot(bot) }
                             )
                         }
-                        botGroups.forEach { group ->
-                            val groupActive = active && selectedBotGroupId == group.id
-                            Surface(
-                                onClick = { onOpenBotGroup(group.id) },
-                                shape = toolbarStyleShape(sizeConfig.toolbarButtonStyle),
-                                color = if (groupActive) palette.accent.copy(alpha = 0.35f) else toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette),
-                                border = toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, Color(group.accentArgb)),
-                                modifier = Modifier.height(btnSize).testTag("keyboard_bot_group_${group.id}")
-                            ) {
-                                Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = palette.text, modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale))
-                                    Text(group.name, color = palette.text, fontSize = if (isPreviewMode) 8.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
                     }
 
                     ToolbarAction.CLIPBOARD -> {
@@ -1541,6 +1526,30 @@ private fun KeyboardToolbar(
                 )
             }
         )
+        }
+        val visibleGroups = botGroups.filter { it.isVisible }
+        if (visibleGroups.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 3.dp).testTag("keyboard_bot_groups_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                visibleGroups.forEach { group ->
+                    val groupActive = state.panel == KeyboardPanel.BOTS && selectedBotGroupId == group.id
+                    Surface(
+                        onClick = { onOpenBotGroup(group.id) },
+                        shape = toolbarStyleShape(sizeConfig.toolbarButtonStyle),
+                        color = if (groupActive) palette.accent.copy(alpha = 0.35f) else toolbarStyleColor(sizeConfig.toolbarButtonStyle, palette),
+                        border = toolbarStyleBorder(sizeConfig.toolbarButtonStyle, palette, Color(group.accentArgb)),
+                        modifier = Modifier.height(if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize).widthIn(max = 160.dp).testTag("keyboard_bot_group_${group.id}")
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = palette.text, modifier = Modifier.size(16.dp * sizeConfig.toolbarIconScale))
+                            Text(group.name, color = palette.text, fontSize = if (isPreviewMode) 8.sp else 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
         }
         if (secondaryActions.isNotEmpty()) {
             KeyboardQuickToolbarRow(
