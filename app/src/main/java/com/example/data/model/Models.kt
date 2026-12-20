@@ -843,7 +843,7 @@ enum class ToolbarAction(
     PROOFREAD("proofread", "تصحيح الذكاء الاصطناعي", "AI Proofread"),
     BOTS("bots", "مساعد روبوت", "AI Bots"),
     CLIPBOARD("clipboard", "الحافظة", "Clipboard"),
-    QUICK_TOOLS("quick_tools", "أدوات سريعة", "Quick tools"),
+    QUICK_TOOLS("quick_tools", "تعديل النص", "Text Edit"),
     VOICE("voice", "الكتابة بالصوت", "Voice Typing"),
     PASSWORDS("passwords", "مدير كلمات المرور", "Passwords"),
     TRANSLATE("translate", "الترجمة", "Translate"),

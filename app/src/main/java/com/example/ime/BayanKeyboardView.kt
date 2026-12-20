@@ -1260,8 +1260,8 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.QUICK_TOOLS -> {
                         ToolbarIconButton(
-                            icon = Icons.Rounded.GridView,
-                            contentDescription = if (isArabicUi) "أدوات سريعة" else "Quick tools",
+                            iconRes = com.example.R.drawable.ic_toolbar_text_edit,
+                            contentDescription = if (isArabicUi) "أدوات الإدخال السريعة" else "Quick input tools",
                             active = state.panel == KeyboardPanel.QUICK_TOOLS,
                             palette = palette,
                             isPreviewMode = isPreviewMode,
@@ -1469,7 +1469,7 @@ private fun KeyboardToolbar(
         }
 
         ToolbarIconButton(
-            iconRes = com.example.R.drawable.ic_toolbar_text_edit,
+            iconRes = com.example.R.drawable.ic_toolbar_edit_text_mode,
             contentDescription = if (isArabicUi) "تعديل النص" else "Text Edit",
             active = state.panel == KeyboardPanel.TEXT_EDIT,
             palette = palette,
