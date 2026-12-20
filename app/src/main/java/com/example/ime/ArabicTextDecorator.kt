@@ -50,23 +50,35 @@ object ArabicTextDecorator {
             )
         }
 
+        // Count every gap, including the empty one. Otherwise a single decorative
+        // kashida in the sample would be treated as the style's separator and get
+        // injected between every letter of the user's text.
         val separatorCounts = linkedMapOf<String, Int>()
+        var countedGaps = 0
         sampleTokens.zipWithNext().forEach { (left, right) ->
             val between = sample.substring(left.end, right.start)
-            if (between.isNotEmpty() && between.none(Char::isWhitespace)) {
+            if (between.none(Char::isWhitespace)) {
                 separatorCounts[between] = (separatorCounts[between] ?: 0) + 1
+                countedGaps++
             }
         }
-        val separator = separatorCounts.entries
+        val dominant = separatorCounts.entries
             .maxWithOrNull(compareBy<Map.Entry<String, Int>> { it.value }.thenBy { it.key.length })
-            ?.key.orEmpty()
+        // A separator made only of tatweel is not a symbol: using it as the
+        // universal separator would add kashidas that are not part of the style.
+        // Symbol-bearing connectors such as "ـ♥ـ" are kept as-is.
+        val rawSeparator = dominant?.key.orEmpty()
+        val separator = if (rawSeparator.all { it == '\u0640' }) "" else rawSeparator
+        // Only apply a separator when it really dominates the sample; a rare
+        // gap must never change every letter pair in the user's text.
+        val effectiveSeparator = if (dominant != null && dominant.value * 2 >= countedGaps) separator else ""
 
         val markCounts = linkedMapOf<String, Int>()
         sampleTokens.map { it.marks }.filter(String::isNotEmpty).forEach { marks ->
             markCounts[marks] = (markCounts[marks] ?: 0) + 1
         }
         val fallbackMarks = markCounts.entries.maxByOrNull { it.value }?.key.orEmpty()
-        return Rule(replacements, separator, fallbackMarks)
+        return Rule(replacements, effectiveSeparator, fallbackMarks)
     }
 
     private fun applyRule(text: String, rule: Rule): String {
