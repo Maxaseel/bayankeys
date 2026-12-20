@@ -1246,13 +1246,14 @@ private fun KeyboardToolbar(
 
                     ToolbarAction.QUICK_TOOLS -> {
                         ToolbarIconButton(
-                            icon = Icons.Rounded.GridView,
-                            contentDescription = "Input Tools Grid",
+                            iconRes = com.example.R.drawable.ic_toolbar_text_edit,
+                            contentDescription = if (isArabicUi) "تعديل النص" else "Text Edit",
                             active = state.panel == KeyboardPanel.QUICK_TOOLS,
                             palette = palette,
                             isPreviewMode = isPreviewMode,
                             iconScale = sizeConfig.toolbarIconScale,
                             style = sizeConfig.toolbarButtonStyle,
+                            fixedBlueCircle = true,
                             onClick = {
                                 onPanelChange(
                                     if (state.panel == KeyboardPanel.QUICK_TOOLS) KeyboardPanel.KEYS
@@ -4963,7 +4964,7 @@ private fun KeyboardQuickToolsPanel(
                 )
             }
             Text(
-                text = if (isAr) "شبكة أدوات الإدخال والتحرير" else "Quick Input & Edit Tools",
+                text = if (isAr) "تعديل النص" else "Text Edit",
                 color = palette.text,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
