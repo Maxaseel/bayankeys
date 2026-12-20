@@ -39,6 +39,8 @@ jobs:
           packages: 'platforms;android-36.1 build-tools;36.0.0'
 
       - name: Run unit and Robolectric tests
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Generate temporary debug keystore
