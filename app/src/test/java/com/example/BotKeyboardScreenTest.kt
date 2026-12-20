@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -41,13 +43,14 @@ class BotKeyboardScreenTest {
     fun visibleGroupShortcutAppearsWithoutScrollingInArabicToolbar() {
         val groups = listOf(BotGroupItem(id = 7, name = "كتابة"))
         val bots = (1L..3L).map { CustomBotItem(id = it, name = "بوت $it", prompt = "نص") }
+        var separateQuickTools by mutableStateOf(false)
         compose.setContent {
-            val configuration = Configuration(LocalConfiguration.current).apply { setLocale(Locale("ar")) }
+            val configuration = Configuration(LocalConfiguration.current).apply { setLocale(Locale.forLanguageTag("ar")) }
             CompositionLocalProvider(LocalConfiguration provides configuration) {
                 MaterialTheme {
                     BayanKeyboardView(
-                        state = KeyboardUiState(), themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
-                        toolbarConfig = ToolbarVisibilityConfig(), clipboardItems = emptyList(),
+                        state = KeyboardUiState(), themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(quickToolsSecondRow = separateQuickTools),
+                        toolbarConfig = ToolbarVisibilityConfig(order = ToolbarAction.defaultOrder() + ToolbarAction.TOOL_COPY), clipboardItems = emptyList(),
                         customBots = bots, botGroups = groups,
                         onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
                         onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
@@ -58,7 +61,18 @@ class BotKeyboardScreenTest {
             }
         }
         compose.onNodeWithTag("keyboard_bot_group_7").assertIsDisplayed()
+        compose.onNode(
+            hasTestTag("keyboard_bot_group_7") and hasAnyAncestor(hasTestTag("keyboard_primary_toolbar")),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+        compose.onNodeWithTag("keyboard_bot_groups_row").assertDoesNotExist()
         compose.onNodeWithContentDescription("Customize Toolbar Icons & Number Row").assertIsDisplayed()
+        compose.runOnIdle { separateQuickTools = true }
+        compose.onNodeWithTag("keyboard_quick_tools_row").assertIsDisplayed()
+        compose.onNode(
+            hasTestTag("keyboard_bot_group_7") and hasAnyAncestor(hasTestTag("keyboard_primary_toolbar")),
+            useUnmergedTree = true
+        ).assertIsDisplayed()
     }
 
     @Test
