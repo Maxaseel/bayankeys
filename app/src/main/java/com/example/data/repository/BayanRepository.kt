@@ -1,5 +1,7 @@
 package com.example.data.repository
 
+import com.example.data.local.BackupApiKeyStore
+import com.example.util.BackupCrypto
 import com.example.data.local.BayanDao
 import com.example.data.local.ClipboardEntity
 import com.example.data.local.PinnedClipboardPlacement
@@ -21,6 +23,7 @@ import com.example.util.VaultCryptoHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,7 +40,8 @@ data class SuggestionCandidate(
 
 class BayanRepository(
     private val dao: BayanDao,
-    private val settings: SettingsRepository
+    private val settings: SettingsRepository,
+    private val deepgramKeys: BackupApiKeyStore? = null
 ) {
     val clipboardItems: Flow<List<ClipboardEntity>> = dao.observeClipboardItems()
     val learnedWords: Flow<List<LearnedWordEntity>> = dao.observeLearnedWords()
@@ -153,7 +157,7 @@ class BayanRepository(
     }
 
 
-    suspend fun exportBackup(): String = withContext(Dispatchers.IO) {
+    suspend fun exportBackup(password: String): String = withContext(Dispatchers.IO) {
         val words = dao.getAllLearnedWords()
         val wordsJson = JSONArray().apply {
             words.forEach { word ->
@@ -190,8 +194,9 @@ class BayanRepository(
                 })
             }
         }
+        val entries = dao.getAllPasswordEntries()
         val passwordsJson = JSONArray().apply {
-            dao.getAllPasswordEntries().forEach { entry ->
+            entries.forEach { entry ->
                 put(JSONObject().apply {
                     put("siteName", entry.siteName)
                     put("siteUrl", entry.siteUrl)
@@ -204,24 +209,37 @@ class BayanRepository(
                 })
             }
         }
-        JSONObject().apply {
-            put("backupVersion", 5)
+        val providersJson = JSONArray().apply {
+            dao.observeCustomProviders().first().forEach { provider ->
+                put(JSONObject().put("id", provider.id).put("name", provider.name)
+                    .put("baseUrl", provider.baseUrl).put("apiKey", provider.apiKey)
+                    .put("selectedModel", provider.selectedModel).put("fetchedModelsCsv", provider.fetchedModelsCsv)
+                    .put("updatedAt", provider.updatedAt))
+            }
+        }
+        val payload = JSONObject().apply {
+            put("backupVersion", 7)
             put("createdAt", System.currentTimeMillis())
             put("learnedWords", wordsJson)
             put("wordBigrams", bigramsJson)
             put("pinnedClipboard", pinnedClipboardJson)
             put("passwords", passwordsJson)
-            // Keep the generic settings payload for backward compatibility and expose
-            // the complete keyboard customization payload explicitly for newer clients.
-            val settingsJson = settings.exportSettingsJson()
-            put("settings", settingsJson)
-            put("keyboardSettings", settingsJson)
-        }.toString(2)
+            put("passwordIcons", settings.exportPasswordIcons(entries.mapNotNull { it.localIconPath }))
+            put("customProviders", providersJson)
+            put("deepgramApiKey", deepgramKeys?.read() ?: JSONObject.NULL)
+            val themeImages = JSONObject()
+            put("settings", settings.exportSettingsJson(themeImages))
+            put("themeImages", themeImages)
+        }.toString()
+        BackupCrypto.encrypt(payload, password)
     }
 
-    suspend fun importBackup(rawJson: String): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun importBackup(rawJson: String, password: String = ""): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val root = JSONObject(rawJson)
+            val envelope = JSONObject(rawJson)
+            val encrypted = envelope.has("format")
+            val root = if (encrypted) JSONObject(BackupCrypto.decrypt(rawJson, password)) else envelope
+            require(root.has("backupVersion") && root.optJSONArray("learnedWords") != null) { "Invalid backup" }
             val wordsJson = root.optJSONArray("learnedWords") ?: JSONArray()
             val restored = buildList {
                 for (index in 0 until wordsJson.length()) {
@@ -248,7 +266,6 @@ class BayanRepository(
             val settingsJson = root.optJSONArray("settings")
                 ?: root.optJSONArray("keyboardSettings")
                 ?: JSONArray()
-            settings.importSettingsJson(settingsJson)
 
             val pinnedJson = root.optJSONArray("pinnedClipboard") ?: JSONArray()
             val pinned = buildList {
@@ -272,23 +289,38 @@ class BayanRepository(
                     }
                 }
             }
+            val portableIcons = if (encrypted) root.optJSONObject("passwordIcons") else null
+            val restoredIcons = portableIcons?.let(settings::restorePasswordIcons)
             val passwordsJson = root.optJSONArray("passwords") ?: JSONArray()
             val passwords = buildList {
                 for (index in 0 until passwordsJson.length()) {
                     val item = passwordsJson.optJSONObject(index) ?: continue
                     val siteName = item.optString("siteName").trim()
                     val username = item.optString("username")
-                    if (siteName.isNotBlank()) add(PasswordEntryEntity(siteName = siteName, siteUrl = item.optString("siteUrl"), username = username, encryptedPassword = VaultCryptoHelper.encrypt(item.optString("password")), brandId = item.optString("brandId", "custom"), localIconPath = item.optString("localIconPath").takeIf { it.isNotBlank() && it != "null" }, notes = item.optString("notes"), updatedAt = item.optLong("updatedAt", System.currentTimeMillis())))
+                    if (siteName.isNotBlank()) add(PasswordEntryEntity(siteName = siteName, siteUrl = item.optString("siteUrl"), username = username, encryptedPassword = VaultCryptoHelper.encrypt(item.optString("password")), brandId = item.optString("brandId", "custom"), localIconPath = item.optString("localIconPath").let { path ->
+                        if (restoredIcons != null) restoredIcons[path]
+                        else settings.existingPasswordIcon(path)?.absolutePath
+                    }, notes = item.optString("notes"), updatedAt = item.optLong("updatedAt", System.currentTimeMillis())))
                 }
             }
-            dao.clearAllLearnedWords()
-            if (restored.isNotEmpty()) dao.insertWordsIgnore(restored)
-            dao.clearAllBigrams()
-            if (restoredBigrams.isNotEmpty()) dao.insertBigrams(restoredBigrams)
-            dao.clearPinnedClipboard()
-            pinned.forEach { dao.insertClipboardItem(it) }
-            dao.clearAllPasswordEntries()
-            passwords.forEach { dao.insertPasswordEntry(it) }
+            val themeImages = if (encrypted && root.getInt("backupVersion") == 7) root.getJSONObject("themeImages") else null
+            val providers = if (encrypted && root.has("customProviders")) {
+                val items = root.getJSONArray("customProviders")
+                (0 until items.length()).map { index ->
+                    val item = items.getJSONObject(index)
+                    CustomProviderEntity(id = item.getLong("id"), name = item.getString("name"),
+                        baseUrl = item.getString("baseUrl"), apiKey = item.getString("apiKey"),
+                        selectedModel = item.getString("selectedModel"), fetchedModelsCsv = item.optString("fetchedModelsCsv"),
+                        updatedAt = item.optLong("updatedAt", System.currentTimeMillis()))
+                }
+            } else null
+            // Older backups omit this field and leave the existing key untouched.
+            if (encrypted && root.has("deepgramApiKey") && deepgramKeys != null) {
+                if (root.isNull("deepgramApiKey")) deepgramKeys.delete()
+                else deepgramKeys.save(root.getString("deepgramApiKey"))
+            }
+            settings.importSettingsJson(settingsJson, themeImages)
+            dao.restoreBackupRows(restored, restoredBigrams, pinned, passwords, providers)
             restored.size
         }
     }

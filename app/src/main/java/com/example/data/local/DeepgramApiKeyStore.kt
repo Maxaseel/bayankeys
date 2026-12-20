@@ -10,8 +10,14 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+interface BackupApiKeyStore {
+    fun read(): String?
+    fun save(apiKey: String)
+    fun delete()
+}
+
 /** Stores only an AES-GCM ciphertext and its random IV in private preferences. */
-class DeepgramApiKeyStore(context: Context) {
+class DeepgramApiKeyStore(context: Context) : BackupApiKeyStore {
     private val prefs = context.applicationContext.getSharedPreferences("deepgram_credentials", Context.MODE_PRIVATE)
     private val alias = "bayan_deepgram_api_key_aes_v1"
     private val lock = Any()
@@ -19,7 +25,7 @@ class DeepgramApiKeyStore(context: Context) {
     fun hasKey(): Boolean = prefs.contains(KEY_BLOB)
 
     @Synchronized
-    fun save(apiKey: String) {
+    override fun save(apiKey: String) {
         require(apiKey.isNotBlank()) { "Enter a Deepgram API key." }
         try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -34,7 +40,7 @@ class DeepgramApiKeyStore(context: Context) {
     }
 
     @Synchronized
-    fun read(): String? {
+    override fun read(): String? {
         val blob = prefs.getString(KEY_BLOB, null) ?: return null
         return try {
             val pieces = blob.split(":", limit = 2)
@@ -48,7 +54,7 @@ class DeepgramApiKeyStore(context: Context) {
     }
 
     @Synchronized
-    fun delete() {
+    override fun delete() {
         prefs.edit().remove(KEY_BLOB).apply()
     }
 

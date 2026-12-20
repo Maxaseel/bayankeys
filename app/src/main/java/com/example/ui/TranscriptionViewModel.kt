@@ -88,6 +88,10 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
         }
     }
 
+    fun refreshApiKey() {
+        mutableState.value = mutableState.value.copy(hasSavedApiKey = keyStore.hasKey())
+    }
+
     fun saveApiKey(apiKey: String) {
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(isSavingApiKey = true, errorMessage = null, apiKeyTestMessage = null)

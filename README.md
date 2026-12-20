@@ -66,8 +66,27 @@
 - شاشة تفريغ وسجلّ للملفات، مع إعدادات مزوّد الصوت ضمن الإضافات.
 
 ### 💾 نسخ احتياطي واستعادة
-- تصدير نسخة **JSON** تشمل قاموس الكلمات المتعلّمة وإعدادات المستخدم، واستعادتها من ملف يختاره المستخدم.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0a3e98058e61ef66e9f75e5b1f17aa9dbc2c628ae0b4d0044284f9966759bd2a -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2a7ef4cad52a0a476569b619c9207f3affaa43ab0a608db4d5046f74df4ed669 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:be37e6aa81783b2d6a87afe3da8a7ad9ddc4949f8aba5f883f57114ebfb7eea6 -->
+
+- يحفظ التطبيق كل نسخة مشفّرة بكلمة مرور في ملف واحد داخل `Downloads/bayankeys`. تشمل النسخة كلمات المرور وأيقوناتها ومفاتيح API المخزنة والنصوص المثبّتة وترتيبها والكلمات المتعلّمة وإعدادات اللوحة وصور خلفيات الثيمات.
+
+<!-- /coderabbit-ai-generated:v1 -->
+- لاستعادتها، اختر الملف من شاشة النسخ الاحتياطي وأدخل كلمة المرور. يمكنك نقل الملف إلى هاتف آخر واستعادته بالطريقة نفسها. تظل ملفات JSON القديمة قابلة للاستعادة.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - حفظ إعدادات اللوحة والشريط واللغات والمظهر واللصق الذكي.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ---
 
@@ -93,7 +112,13 @@
 
 يوجد [Workflow جاهز](.github/workflows/android-apk.yml) يعمل عند الدفع إلى `main` أو عبر `workflow_dispatch`:
 
-- تشغيل اختبارات الوحدة وRobolectric (لا تمنع بناء APK).
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c799df502b566978a0cc8ce1fc8e9428ec3425c2285aeb47f43e125c915b3b75 -->
+
+- تشغيل اختبارات الوحدة وRobolectric قبل بناء APK. يُسجّل سير العمل فشلاً إذا فشل أي اختبار.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - توليد مفتاح debug مؤقت.
 - بناء **debug APK** و**unsigned release APK**.
 - رفعهما كأدوات (artifacts) تبقى 14 يوماً.

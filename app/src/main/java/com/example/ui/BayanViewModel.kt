@@ -1105,9 +1105,9 @@ class BayanViewModel(
         }
     }
 
-    suspend fun exportBackup(): String = repository.exportBackup()
+    suspend fun exportBackup(password: String): String = repository.exportBackup(password)
 
-    suspend fun importBackup(rawJson: String): Result<Int> = repository.importBackup(rawJson)
+    suspend fun importBackup(rawJson: String, password: String): Result<Int> = repository.importBackup(rawJson, password)
 
     // Password Manager
     fun savePasswordEntry(

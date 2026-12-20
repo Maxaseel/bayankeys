@@ -155,6 +155,28 @@ interface BayanDao {
     @Query("DELETE FROM word_bigrams")
     suspend fun clearAllBigrams()
 
+    @Transaction
+    suspend fun restoreBackupRows(
+        words: List<LearnedWordEntity>,
+        bigrams: List<WordBigramEntity>,
+        pinned: List<ClipboardEntity>,
+        passwords: List<PasswordEntryEntity>,
+        providers: List<CustomProviderEntity>?
+    ) {
+        if (providers != null) {
+            clearCustomProviders()
+            providers.forEach { insertCustomProvider(it) }
+        }
+        clearAllLearnedWords()
+        if (words.isNotEmpty()) insertWordsIgnore(words)
+        clearAllBigrams()
+        if (bigrams.isNotEmpty()) insertBigrams(bigrams)
+        clearPinnedClipboard()
+        pinned.forEach { insertClipboardItem(it) }
+        clearAllPasswordEntries()
+        passwords.forEach { insertPasswordEntry(it) }
+    }
+
     // --- Saved Custom AI Providers ---
     @Query("SELECT * FROM custom_providers ORDER BY updatedAt DESC")
     fun observeCustomProviders(): Flow<List<CustomProviderEntity>>
@@ -164,6 +186,9 @@ interface BayanDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomProvider(provider: CustomProviderEntity): Long
+
+    @Query("DELETE FROM custom_providers")
+    suspend fun clearCustomProviders()
 
     @Query("DELETE FROM custom_providers WHERE id = :id")
     suspend fun deleteCustomProvider(id: Long)

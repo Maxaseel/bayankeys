@@ -2,6 +2,10 @@ package com.example.data.local
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
+import com.example.util.readBackupBytes
+import java.io.File
+import java.util.UUID
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -46,6 +50,10 @@ import org.json.JSONObject
 private val Context.bayanDataStore: DataStore<Preferences> by preferencesDataStore(name = "bayan_settings")
 
 class SettingsRepository(private val context: Context) {
+
+    private companion object {
+        const val MAX_BACKUP_IMAGE_BYTES = 8 * 1024 * 1024
+    }
 
     private object Keys {
         val APP_UI_LANG = stringPreferencesKey("app_ui_lang")
@@ -863,8 +871,19 @@ class SettingsRepository(private val context: Context) {
         }.sortedWith(compareByDescending<ChatSession> { it.pinned }.thenByDescending { it.updatedAt })
     }.getOrDefault(emptyList())
 
-    suspend fun exportSettingsJson(): JSONArray {
+    suspend fun exportSettingsJson(themeImages: JSONObject): JSONArray {
         val snapshot = context.bayanDataStore.data.first()
+        val paths = listOfNotNull(snapshot[Keys.BACKGROUND_IMAGE_URI]) +
+            decodeUserKeyboardThemes(snapshot[Keys.USER_KEYBOARD_THEMES].orEmpty())
+                .mapNotNull { it.config.backgroundImageUri }
+        var remaining = MAX_BACKUP_IMAGE_BYTES
+        for (path in paths.filter { it.isNotBlank() }.distinct()) {
+            val bytes = checkNotNull(context.contentResolver.openInputStream(Uri.parse(path))).use {
+                it.readBackupBytes(remaining)
+            }
+            remaining -= bytes.size
+            themeImages.put(path, Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }
         return JSONArray().apply {
             snapshot.asMap().forEach { (key, value) ->
                 val item = JSONObject().put("name", key.name)
@@ -880,8 +899,47 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun importSettingsJson(settingsJson: JSONArray) {
+    fun existingPasswordIcon(path: String?): File? {
+        val library = File(context.filesDir, "password_icon_library").canonicalFile
+        val file = path?.takeIf { it.isNotBlank() }?.let { File(it).canonicalFile } ?: return null
+        return file.takeIf { it.toPath().startsWith(library.toPath()) && it.isFile }
+    }
+
+    fun exportPasswordIcons(paths: List<String>): JSONObject = JSONObject().apply {
+        var remaining = MAX_BACKUP_IMAGE_BYTES
+        for (path in paths.distinct()) {
+            val file = existingPasswordIcon(path) ?: continue
+            val bytes = file.inputStream().use { it.readBackupBytes(remaining) }
+            remaining -= bytes.size
+            put(path, Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }
+    }
+
+    fun restorePasswordIcons(images: JSONObject): Map<String, String> =
+        restoreBackupImages(images, File(context.filesDir, "password_icon_library/Restored backup"))
+            .mapValues { (_, file) -> file.absolutePath }
+
+    private fun restoreBackupImages(images: JSONObject, folder: File): Map<String, File> {
+        if (images.length() == 0) return emptyMap()
+        check(folder.mkdirs() || folder.isDirectory)
+        var remaining = MAX_BACKUP_IMAGE_BYTES
+        return images.keys().asSequence().associateWith { path ->
+            val encoded = images.getString(path)
+            require(encoded.length <= ((remaining + 2) / 3) * 4)
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            require(bytes.size <= remaining)
+            remaining -= bytes.size
+            File(folder, UUID.randomUUID().toString()).apply { writeBytes(bytes) }
+        }
+    }
+
+    suspend fun importSettingsJson(settingsJson: JSONArray, themeImages: JSONObject? = null) {
+        val localImages = themeImages?.let { images ->
+            restoreBackupImages(images, File(context.filesDir, "restored-keyboard-backgrounds"))
+                .mapValues { (_, file) -> Uri.fromFile(file).toString() }
+        }
         context.bayanDataStore.edit { prefs ->
+            if (localImages != null) prefs.clear()
             for (index in 0 until settingsJson.length()) {
                 val item = settingsJson.optJSONObject(index) ?: continue
                 val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
@@ -891,7 +949,23 @@ class SettingsRepository(private val context: Context) {
                     "int" -> prefs[intPreferencesKey(name)] = item.optInt("value")
                     "long" -> prefs[longPreferencesKey(name)] = item.optLong("value")
                     "float" -> prefs[floatPreferencesKey(name)] = item.optDouble("value").toFloat()
-                    "string" -> prefs[stringPreferencesKey(name)] = item.optString("value")
+                    "string" -> {
+                        val value = item.optString("value")
+                        when {
+                            localImages == null -> prefs[stringPreferencesKey(name)] = value
+                            name == Keys.BACKGROUND_IMAGE_URI.name ->
+                                localImages[value]?.let { prefs[Keys.BACKGROUND_IMAGE_URI] = it }
+                            name == Keys.USER_KEYBOARD_THEMES.name ->
+                                prefs[Keys.USER_KEYBOARD_THEMES] = encodeUserKeyboardThemes(
+                                    decodeUserKeyboardThemes(value).map { theme ->
+                                        theme.copy(config = theme.config.copy(
+                                            backgroundImageUri = theme.config.backgroundImageUri?.let(localImages::get)
+                                        ))
+                                    }
+                                )
+                            else -> prefs[stringPreferencesKey(name)] = value
+                        }
+                    }
                 }
             }
         }

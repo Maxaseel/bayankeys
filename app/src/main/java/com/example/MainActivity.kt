@@ -718,7 +718,11 @@ private fun BayanAppShell(
                         BackupScreen(
                             isAr = isAr,
                             onExportBackup = viewModel::exportBackup,
-                            onImportBackup = viewModel::importBackup,
+                            onImportBackup = { raw, password ->
+                                viewModel.importBackup(raw, password).also { result ->
+                                    if (result.isSuccess) transcriptionViewModel.refreshApiKey()
+                                }
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -736,8 +740,6 @@ private fun BayanAppShell(
                             onAddCustomWord = viewModel::addCustomWord,
                             onDeleteLearnedWord = viewModel::deleteLearnedWord,
                             onResetDictionary = viewModel::resetLearnedDictionary,
-                            onExportBackup = viewModel::exportBackup,
-                            onImportBackup = viewModel::importBackup,
                             onOpenBackup = { navigateToChild(Routes.BACKUP) },
                             onBack = { navController.popBackStack() }
                         )

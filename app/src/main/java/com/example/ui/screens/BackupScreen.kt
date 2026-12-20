@@ -1,151 +1,182 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.example.ui.AppStrings.pick
 import com.example.ui.components.common.BayanCard
 import com.example.ui.components.common.BayanPrimaryButton
 import com.example.ui.theme.BayanDimens
-import com.example.ui.theme.BayanShapes
+import com.example.util.BackupCrypto
+import com.example.util.BackupFiles
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun BackupScreen(
     isAr: Boolean,
-    onExportBackup: suspend () -> String,
-    onImportBackup: suspend (String) -> Result<Int>,
+    onExportBackup: suspend (String) -> String,
+    onImportBackup: suspend (String, String) -> Result<Int>,
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-        if (uri != null) scope.launch {
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    var pendingBackup by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    suspend fun restore(raw: String, secret: String) {
+            busy = true
             message = try {
-                val json = onExportBackup()
-                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
-                    ?: error("Unable to open file")
-                pick(isAr, "تم تصدير النسخة الاحتياطية بنجاح", "Backup exported successfully")
-            } catch (_: Throwable) {
-                pick(isAr, "تعذر تصدير النسخة الاحتياطية", "Could not export backup")
+                val count = onImportBackup(raw, secret).getOrThrow()
+                pick(isAr, "تمت الاستعادة بنجاح ($count كلمة)", "Restore completed ($count words)")
+            } catch (_: Exception) {
+                pick(isAr, "تعذرت الاستعادة. تحقق من كلمة المرور وصلاحية الملف.", "Restore failed. Check the password and backup file.")
+            } finally { busy = false }
+    }
+
+    fun export(secret: String) {
+        busy = true
+        scope.launch {
+            message = try {
+                val encrypted = onExportBackup(secret)
+                val name = withContext(Dispatchers.IO) { BackupFiles.save(context, encrypted) }
+                pick(isAr, "حُفظت النسخة المشفرة في Downloads/bayankeys/$name",
+                    "Encrypted backup saved in Downloads/bayankeys/$name")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                pick(isAr, "تعذر حفظ النسخة في Downloads/bayankeys", "Could not save the backup in Downloads/bayankeys")
+            } finally {
+                busy = false
             }
         }
     }
+
+    val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) dialog = "export"
+        else message = pick(isAr, "يلزم إذن التخزين لحفظ النسخة في التنزيلات.", "Storage permission is needed to save the backup in Downloads.")
+    }
+
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
-            message = try {
-                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Unable to read file")
-                val count = onImportBackup(json).getOrThrow()
-                pick(isAr, "تمت الاستعادة بنجاح ($count كلمة)", "Restore completed ($count words)")
-            } catch (_: Throwable) {
-                pick(isAr, "ملف النسخة الاحتياطية غير صالح", "Invalid backup file")
-            }
+            busy = true
+            try {
+                val (raw, encrypted) = withContext(Dispatchers.IO) {
+                    val contents = BackupFiles.read(context, uri)
+                    contents to BackupCrypto.isEncrypted(contents)
+                }
+                if (encrypted) {
+                    pendingBackup = raw
+                    dialog = "import"
+                } else {
+                    restore(raw, "")
+                }
+            } catch (_: Exception) {
+                message = pick(isAr, "ملف النسخة الاحتياطية غير صالح", "Invalid backup file")
+            } finally { busy = false }
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxSize().padding(BayanDimens.spacingMd),
-        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
-    ) {
-        BayanCard {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(BayanDimens.iconTileLarge)
-                ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.CloudUpload,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+    if (dialog != null) {
+        val exporting = dialog == "export"
+        AlertDialog(
+            onDismissRequest = { dialog = null; password = ""; confirmation = ""; pendingBackup = null },
+            title = { Text(if (exporting) pick(isAr, "كلمة مرور النسخة", "Backup password") else pick(isAr, "فتح النسخة المشفرة", "Unlock encrypted backup")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)) {
+                    if (exporting) Text(pick(isAr, "اختر كلمة مرور من 8 أحرف على الأقل واحتفظ بها؛ ستحتاجها للاستعادة.", "Choose a password of at least 8 characters and keep it; you will need it to restore."))
+                    OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true,
+                        label = { Text(pick(isAr, "كلمة المرور", "Password")) },
+                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    if (exporting) OutlinedTextField(value = confirmation, onValueChange = { confirmation = it }, singleLine = true,
+                        label = { Text(pick(isAr, "تأكيد كلمة المرور", "Confirm password")) },
+                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = if (exporting) password.length >= 8 && password == confirmation else password.isNotEmpty(), onClick = {
+                    dialog = null
+                    confirmation = ""
+                    if (exporting) {
+                        val secret = password
+                        password = ""
+                        export(secret)
                     }
-                }
-                Text(pick(isAr, "النسخ الاحتياطي والاستعادة", "Backup and restore"), style = MaterialTheme.typography.titleLarge)
-            }
-            Text(
-                pick(
-                    isAr,
-                    "يحفظ كلمات المرور والنصوص المثبتة وترتيبها والكلمات المتعلمة والتخصيص الكامل للوحة المفاتيح، بما في ذلك الثيم وحجم الأيقونات وأزرار الشريط.",
-                    "Saves passwords, pinned clipboard text and order, learned words, and complete keyboard customization including theme, icon size, and toolbar buttons."
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
-            )
+                    else {
+                        val raw = pendingBackup
+                        val secret = password
+                        pendingBackup = null
+                        password = ""
+                        if (raw != null) scope.launch { restore(raw, secret) }
+                    }
+                }) { Text(pick(isAr, "متابعة", "Continue")) }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null; password = ""; confirmation = ""; pendingBackup = null }) { Text(pick(isAr, "إلغاء", "Cancel")) } }
+        )
+    }
+
+    Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(BayanDimens.spacingMd),
+        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)) {
+        BayanCard {
+            Text(pick(isAr, "النسخ الاحتياطي والاستعادة", "Backup and restore"), style = MaterialTheme.typography.titleLarge)
+            Text(pick(isAr, "يُحفظ ملف مشفر واحد في Downloads/bayankeys. تشمل النسخة كلمات المرور وأيقوناتها ومفاتيح API والنصوص المثبتة والكلمات المتعلمة والإعدادات.",
+                "One encrypted file is saved in Downloads/bayankeys. It includes passwords and their icons, API keys, pinned text, learned words, and settings."),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Text(pick(isAr, "احتفظ بكلمة المرور في مكان آمن؛ لا يمكن استعادة النسخة دونها. النسخ القديمة غير المشفرة تظل قابلة للاستعادة.",
+                "Keep the password safe; the backup cannot be restored without it. Older unencrypted backups can still be restored."),
+                style = MaterialTheme.typography.bodyMedium)
         }
-
-        BayanPrimaryButton(
-            text = pick(isAr, "تصدير نسخة احتياطية", "Export backup"),
-            onClick = { exportLauncher.launch("bayan-keys-backup.json") },
-            icon = Icons.Rounded.CloudUpload,
-            modifier = Modifier.fillMaxWidth()
-        )
-        BayanPrimaryButton(
-            text = pick(isAr, "استعادة نسخة احتياطية", "Restore backup"),
-            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-            icon = Icons.Rounded.CloudDownload,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Surface(
-            shape = BayanShapes.medium,
-            color = MaterialTheme.colorScheme.errorContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(BayanDimens.cardPadding),
-                verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
+        BayanPrimaryButton(text = pick(isAr, "تصدير نسخة مشفرة", "Export encrypted backup"),
+            onClick = {
+                if (Build.VERSION.SDK_INT < 29 &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
                 ) {
-                    Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                    Text(
-                        pick(isAr, "تنبيه أمني", "Security warning"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
+                    storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                } else {
+                    password = ""
+                    confirmation = ""
+                    dialog = "export"
                 }
-                Text(
-                    pick(isAr, "ملف النسخة يحتوي على كلمات المرور. احفظه في مكان آمن ولا تشاركه.", "The backup contains passwords. Keep it secure and do not share it."),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
+            },
+            icon = Icons.Rounded.CloudUpload, enabled = !busy, modifier = Modifier.fillMaxWidth())
+        BayanPrimaryButton(text = pick(isAr, "استعادة نسخة احتياطية", "Restore backup"),
+            onClick = { if (!busy) importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+            icon = Icons.Rounded.CloudDownload, enabled = !busy, modifier = Modifier.fillMaxWidth())
         message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium) }
     }
 }
