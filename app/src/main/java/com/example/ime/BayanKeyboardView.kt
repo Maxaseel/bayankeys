@@ -258,6 +258,7 @@ enum class KeyboardPanel {
     EMOJI,
     TRANSLATE_TARGET,
     TEXT_DECORATION,
+    TEXT_EDIT,
     TOOLBAR_CUSTOMIZE,
     PROOFREAD_DIFF
 }
@@ -841,6 +842,24 @@ fun BayanKeyboardView(
                             onDecorationStyleSelected(styleIndex)
                         },
                         onClose = { onPanelChange(KeyboardPanel.KEYS) }
+                    )
+                }
+                KeyboardPanel.TEXT_EDIT -> {
+                    KeyboardTextEditPanel(
+                        palette = palette,
+                        height = panelHeight,
+                        isArabicUi = isArabicUi,
+                        onClose = { onPanelChange(KeyboardPanel.KEYS) },
+                        onCut = { performCut() },
+                        onCopy = { performCopy() },
+                        onPaste = { performPaste() },
+                        onUndo = { performUndo() },
+                        onRedo = { performRedo() },
+                        onSelectAll = { performSelectAll() },
+                        onCursorUp = { performCursorMove(Direction.Up) },
+                        onCursorDown = { performCursorMove(Direction.Down) },
+                        onCursorLeft = { performCursorMove(Direction.Left) },
+                        onCursorRight = { performCursorMove(Direction.Right) }
                     )
                 }
 
@@ -5314,6 +5333,274 @@ private fun KeyboardReplyPanel(
                 }
             }
         }
+    }
+}
+} // close the when expression in the main toolbar
+
+@Composable
+private fun KeyboardTextEditPanel(
+    palette: ResolvedKeyboardPalette,
+    height: Dp,
+    isArabicUi: Boolean,
+    onClose: () -> Unit,
+    onCut: () -> Unit,
+    onCopy: () -> Unit,
+    onPaste: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onSelectAll: () -> Unit,
+    onCursorUp: () -> Unit,
+    onCursorDown: () -> Unit,
+    onCursorLeft: () -> Unit,
+    onCursorRight: () -> Unit
+) {
+    val isAr = isArabicUi || (state.activeLanguage == KeyboardLanguage.ARABIC)
+    val showCloseBtn = true // always show in edit mode
+
+    // Selected text range state
+    val selectedText by remember { mutableStateOf("") }
+    val cursorPosition by remember { mutableStateOf(0) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        // Top bar: "Edit text" with close button
+        Row(
+            modifier = Modifier.fillMaxWidth().height(38.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (isAr) "تعديل النص" else "Text Edit",
+                color = palette.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = LocalBayanFontFamily.current,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(palette.specialKey)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = if (isAr) "إغلاق" else "Close",
+                    tint = palette.text,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Left column: Cut, Copy, Paste
+        Box(
+            modifier = Modifier
+                .width((widthIn.max - 24.dp) / 2.5)
+                .padding(4.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            MaterialThemeButtons(
+                onClick = onCut,
+                label = if (isAr) "قص" else "Cut",
+                palette = palette,
+                isEnabled = true
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .width((widthIn.max - 24.dp) / 2.5)
+                .padding(4.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            MaterialThemeButtons(
+                onClick = onCopy,
+                label = if (isAr) "نسخ" else "Copy",
+                palette = palette,
+                isEnabled = true
+            )
+        }
+
+        // Right column: Paste
+        Box(
+            modifier = Modifier
+                .width((widthIn.max - 24.dp) / 2.5)
+                .padding(4.dp),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            MaterialThemeButtons(
+                onClick = onPaste,
+                label = if (isAr) "لصق" else "Paste",
+                palette = palette,
+                isEnabled = true
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Central selection/drag area
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(80.dp)
+                .background(palette.key.copy(alpha = 0.3f))
+                .border(1.dp, palette.specialKey)
+                .padding(horizontal = 4.dp)
+        ) {
+            Text(
+                text = if (isAr) "اختيار" else "Selection",
+                color = palette.text.copy(alpha = 0.5f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Normal,
+                fontFamily = LocalBayanFontFamily.current,
+                textAlign = if (isAr) TextAlign.End else TextAlign.Start,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Directional arrows
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Up arrow
+            Box(
+                modifier = Modifier.size(36.dp).clickable(onCursorUp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isAr) Icons.Rounded.ArrowUpRightThin else Icons.Rounded.ArrowUp,
+                    contentDescription = if (isAr) "تحريك للأعلى" else "Move Up",
+                    tint = palette.text
+                )
+            }
+
+            // Left + Right arrows
+            Box(
+                modifier = Modifier
+                    .padding(4.dp)
+                    .size(36.dp)
+                    .clickable(onCursorLeft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowBack,
+                    contentDescription = if (isAr) "تحريك لليسار" else "Move Left",
+                    tint = palette.text
+                )
+            }
+
+            // Right arrow
+            Box(
+                modifier = Modifier
+                    .padding(4.dp)
+                    .size(36.dp)
+                    .clickable(onCursorRight),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isAr) Icons.Rounded.ArrowDownLeftThin else Icons.Rounded.ArrowRight,
+                    contentDescription = if (isAr) "تحريك لليمين" else "Move Right",
+                    tint = palette.text
+                )
+            }
+
+            // Down arrow
+            Box(
+                modifier = Modifier.size(36.dp).clickable(onCursorDown),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isAr) Icons.Rounded.ArrowDownRightThin else Icons.Rounded.ArrowDown,
+                    contentDescription = if (isAr) "تحريك للأعلى" else "Move Down",
+                    tint = palette.text
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Bottom bar: Undo, Enter, Select All
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp).clickable(onUndo),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Undo,
+                    contentDescription = if (isAr) "تراجع" else "Undo",
+                    tint = palette.text
+                )
+            }
+
+            // Enter key (larger)
+            Box(
+                modifier = Modifier.size(48.dp).clickable { /* Enter action */ },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isAr) "Enter" else "Enter",
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = LocalBayanFontFamily.current
+                )
+            }
+
+            Box(
+                modifier = Modifier.size(40.dp).clickable(onSelectAll),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = if (isAr) "تحديد الكل" else "Select All",
+                    tint = palette.text
+                )
+            }
+        }
+    }
+}
+
+// Helper composable for material-styled buttons in the panel
+@Composable
+private fun MaterialThemeButtons(
+    onClick: () -> Unit,
+    label: String,
+    palette: ResolvedKeyboardPalette,
+    isEnabled: Boolean = true
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(2.dp)
+            .background(
+                if (isEnabled) palette.specialKey else palette.specialKey.copy(alpha = 0.5f)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = palette.text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = LocalBayanFontFamily.current,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
