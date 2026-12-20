@@ -164,6 +164,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.LastPage
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.rounded.BackHand
@@ -5463,9 +5465,9 @@ private fun KeyboardTextEditPanel(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextEditArrowButton(Icons.AutoMirrored.Rounded.ArrowBack, palette) { onToolClick(QuickInputTool.CURSOR_LEFT) }
+                    TextEditArrowButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, palette) { onToolClick(QuickInputTool.CURSOR_LEFT) }
                     TextEditArrowButton(Icons.Rounded.KeyboardArrowDown, palette) { onToolClick(QuickInputTool.CURSOR_DOWN) }
-                    TextEditArrowButton(Icons.AutoMirrored.Rounded.ArrowForward, palette) { onToolClick(QuickInputTool.CURSOR_RIGHT) }
+                    TextEditArrowButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, palette) { onToolClick(QuickInputTool.CURSOR_RIGHT) }
                 }
             }
 
