@@ -15,12 +15,17 @@ import javax.crypto.spec.PBEKeySpec
 internal enum class VaultMethod { DEVICE, BIOMETRIC, PASSWORD, PATTERN }
 
 internal data class VaultLock(val enabled: Boolean, val encoded: String? = null) {
+    val primaryEncoded: String? get() = encoded?.substringBefore('|')
+    val recoveryCredential: VaultLock?
+        get() = encoded?.substringAfter('|', "")?.takeIf { it.startsWith("PASSWORD:") }
+            ?.let { VaultLock(true, it) }
+
     val method: VaultMethod
         get() = if (encoded == null) VaultMethod.DEVICE
         else VaultMethod.entries.firstOrNull { it.name == encoded.substringBefore(':') } ?: VaultMethod.PASSWORD
 
     val biometricFallback: String?
-        get() = encoded?.removePrefix("BIOMETRIC:")
+        get() = primaryEncoded?.removePrefix("BIOMETRIC:")
             ?.takeIf { method == VaultMethod.BIOMETRIC && it.startsWith("PASSWORD:") }
 }
 
@@ -42,11 +47,16 @@ internal object LocalVaultCredential {
         "${method.name}:${if (modern) 2 else 1}:${encode(salt)}:${encode(derive(value, salt, modern))}"
     }
 
+    fun newRecoveryCode(): String {
+        val random = SecureRandom()
+        return buildString { repeat(16) { append(random.nextInt(10)) } }
+    }
+
     suspend fun verify(lock: VaultLock, value: String): Boolean = withContext(Dispatchers.Default) {
         gate.withLock {
             if (SystemClock.elapsedRealtime() < retryAfter || !valid(lock.method, value)) return@withLock false
             val match = runCatching {
-                val parts = checkNotNull(lock.encoded).split(':')
+                val parts = checkNotNull(lock.primaryEncoded).split(':')
                 check(parts.size == 4 && parts[1] in listOf("1", "2"))
                 val salt = Base64.decode(parts[2], Base64.NO_WRAP)
                 val digest = Base64.decode(parts[3], Base64.NO_WRAP)

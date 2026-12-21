@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +60,7 @@ internal fun SubtitleTranslationDialog(
     fun l(ar: String, en: String) = if (isAr) ar else en
     val context = LocalContext.current
     val app = context.applicationContext as BayanApplication
+    val customLanguages by app.settingsRepository.customTranslationLanguagesFlow.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var input by remember(generatedSrt) {
         mutableStateOf(generatedSrt?.let { runCatching { SubtitleInput(generatedName, SrtDocument.parse(it), SubtitleEncoding.Utf8) }.getOrNull() })
@@ -66,6 +68,9 @@ internal fun SubtitleTranslationDialog(
     var target by remember { mutableStateOf(TargetTranslateLanguage.ENGLISH) }
     var customLanguage by remember { mutableStateOf(false) }
     var customCode by remember { mutableStateOf("") }
+    var customName by remember { mutableStateOf("") }
+    var customNameAr by remember { mutableStateOf("") }
+    var customCountry by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var choosingLanguage by remember { mutableStateOf(false) }
     var allowFallback by remember { mutableStateOf(true) }
@@ -143,7 +148,18 @@ internal fun SubtitleTranslationDialog(
                 message = l("أدخل رمز لغة صالحاً، مثل ca أو pt-BR.", "Enter a language tag such as ca or pt-BR.")
                 return
             }
-            SubtitleLanguage(code, code, code.uppercase())
+            val name = customName.trim().ifBlank { code }
+            val nameAr = customNameAr.trim().ifBlank { name }
+            if (customCountry.isNotBlank() && TargetTranslateLanguage.countryFlag(customCountry) == null) {
+                message = l("أدخل رمز دولة صحيحاً، مثل FR.", "Enter a valid country code, such as FR.")
+                return
+            }
+            if (TargetTranslateLanguage.entries.none { it.code.equals(code, ignoreCase = true) } &&
+                TargetTranslateLanguage.custom(name, code, nameAr, customCountry) == null) {
+                message = l("أدخل اسم لغة صالحاً.", "Enter a valid language name.")
+                return
+            }
+            SubtitleLanguage(name, code, code.uppercase(java.util.Locale.ROOT))
         } else SubtitleLanguage(target.labelEn, target.code, target.deepLCode)
         val routesAllowed = allowFallback
         stage = 0 to document.document.fragments.size
@@ -153,6 +169,10 @@ internal fun SubtitleTranslationDialog(
         session = request
         task = scope.launch {
             try {
+                if (customLanguage) TargetTranslateLanguage.custom(language.label, language.code,
+                    customNameAr.trim().ifBlank { language.label }, customCountry)?.let {
+                    app.settingsRepository.saveCustomTranslationLanguage(it)
+                }
                 val config = app.settingsRepository.subtitleTranslationConfigs()
                 val translated = translateSrt(
                     document.document, if (routesAllowed) config else config.take(1),
@@ -184,7 +204,7 @@ internal fun SubtitleTranslationDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(search, { search = it }, singleLine = true, label = { Text(l("ابحث عن لغة", "Search languages")) })
                     LazyColumn(Modifier.heightIn(max = 260.dp)) {
-                        items(TargetTranslateLanguage.entries.filter {
+                        items((TargetTranslateLanguage.entries + customLanguages).filter {
                             it.labelAr.contains(search, true) || it.labelEn.contains(search, true) || it.code.contains(search, true)
                         }) { entry ->
                             TextButton(onClick = {
@@ -209,8 +229,16 @@ internal fun SubtitleTranslationDialog(
                 OutlinedButton(enabled = stage == null && !loading, onClick = { search = ""; choosingLanguage = true }) {
                     Text(l("اللغة: ", "Language: ") + if (customLanguage) l("أخرى", "Other") else if (isAr) target.labelAr else target.labelEn)
                 }
-                if (customLanguage) OutlinedTextField(customCode, { customCode = it.take(35) }, singleLine = true, enabled = stage == null,
-                    label = { Text(l("رمز اللغة", "Language tag")) }, placeholder = { Text("pt-BR") })
+                if (customLanguage) {
+                    OutlinedTextField(customName, { customName = it.take(60) }, singleLine = true, enabled = stage == null,
+                        label = { Text(l("الاسم الإنجليزي (اختياري)", "English name (optional)")) })
+                    OutlinedTextField(customNameAr, { customNameAr = it.take(60) }, singleLine = true, enabled = stage == null,
+                        label = { Text(l("الاسم العربي (اختياري)", "Arabic name (optional)")) })
+                    OutlinedTextField(customCode, { customCode = it.take(35) }, singleLine = true, enabled = stage == null,
+                        label = { Text(l("رمز اللغة", "Language tag")) }, placeholder = { Text("pt-BR") })
+                    OutlinedTextField(customCountry, { customCountry = it.take(2) }, singleLine = true, enabled = stage == null,
+                        label = { Text(l("رمز دولة العَلَم (اختياري)", "Flag country code (optional)")) }, placeholder = { Text("FR") })
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = allowFallback, onCheckedChange = { allowFallback = it }, enabled = stage == null)
                     Text(l("استخدم مزوداً آخر من إعداداتك إذا فشل الأول.", "Try another provider from your settings if the first fails."))

@@ -105,10 +105,12 @@ class BayanViewModel internal constructor(
     val importedFonts: StateFlow<List<ImportedFont>> = settings.importedFontsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    suspend fun importFont(uri: Uri): Result<ImportedFont> = withContext(Dispatchers.IO) {
-        try { Result.success(settings.importFont(uri)) }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { Result.failure(error) }
+    suspend fun importFonts(uris: List<Uri>): com.example.data.model.FontImportSummary = withContext(Dispatchers.IO) {
+        settings.importFonts(uris)
+    }
+
+    fun deleteImportedFont(id: String) {
+        viewModelScope.launch(Dispatchers.IO) { settings.deleteImportedFont(id) }
     }
 
     fun selectImportedFont(id: String) {
@@ -138,6 +140,9 @@ class BayanViewModel internal constructor(
 
     val aiConfig: StateFlow<AiProviderConfig> = settings.aiConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderConfig())
+
+    val customTranslationLanguages = settings.customTranslationLanguagesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val chatAiConfig: StateFlow<AiProviderConfig> = settings.chatAiConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiProviderConfig())
@@ -831,6 +836,15 @@ class BayanViewModel internal constructor(
     }
 
     // Clipboard & Dictionary
+    val importedDictionaries = repository.dictionaries
+        ?: kotlinx.coroutines.flow.flowOf(emptyList<com.example.data.dictionary.ImportedDictionary>())
+
+    suspend fun importDictionary(uri: Uri, layout: KeyboardLanguage) = repository.importDictionary(uri, layout)
+
+    fun deleteDictionary(id: String) {
+        viewModelScope.launch { repository.deleteDictionary(id) }
+    }
+
     fun addManualClip(text: String, pinned: Boolean) {
         viewModelScope.launch { repository.addManualClip(text, pinned) }
     }

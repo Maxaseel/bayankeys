@@ -9,45 +9,37 @@ import android.os.CancellationSignal
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 
-internal fun requestVaultAuthentication(
-    context: Context,
-    arabic: Boolean,
-    method: VaultMethod = VaultMethod.DEVICE,
-    onResult: (Boolean) -> Unit
-): CancellationSignal? {
-    if (Build.VERSION.SDK_INT < 28) {
-        onResult(false)
+internal fun canUseVaultDeviceCredential(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= 30 && context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+
+internal fun requestVaultDeviceCredential(context: Context, arabic: Boolean, result: (Boolean) -> Unit): CancellationSignal? {
+    if (Build.VERSION.SDK_INT < 30 || !canUseVaultDeviceCredential(context)) {
+        result(false)
         return null
     }
     return try {
-        authenticateVault(context, arabic, method, onResult)
+        promptForDeviceCredential(context, arabic, result)
     } catch (_: RuntimeException) {
-        onResult(false)
+        result(false)
         null
     }
 }
 
-@RequiresApi(28)
-private fun authenticateVault(context: Context, arabic: Boolean, method: VaultMethod, onResult: (Boolean) -> Unit): CancellationSignal {
+@RequiresApi(30)
+private fun promptForDeviceCredential(context: Context, arabic: Boolean, result: (Boolean) -> Unit): CancellationSignal {
     val signal = CancellationSignal()
-    val executor = ContextCompat.getMainExecutor(context)
-    val builder = BiometricPrompt.Builder(context)
-        .setTitle(if (arabic) "فتح خزنة كلمات المرور" else "Unlock password vault")
-    val deviceCredential = method == VaultMethod.DEVICE && Build.VERSION.SDK_INT >= 30 &&
-        context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
-    if (deviceCredential && Build.VERSION.SDK_INT >= 30) {
-        builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-    } else {
-        builder.setNegativeButton(if (arabic) "إلغاء" else "Cancel", executor) { _, _ -> onResult(false) }
-    }
-    builder.build().authenticate(signal, executor, object : BiometricPrompt.AuthenticationCallback() {
-        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-            if (!signal.isCanceled) onResult(true)
-        }
-        override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-            if (!signal.isCanceled) onResult(false)
-        }
-    })
+    BiometricPrompt.Builder(context)
+        .setTitle(if (arabic) "التحقق من قفل الجهاز" else "Verify device screen lock")
+        .setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+        .build()
+        .authenticate(signal, ContextCompat.getMainExecutor(context), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(auth: BiometricPrompt.AuthenticationResult) {
+                if (!signal.isCanceled) result(auth.authenticationType == BiometricPrompt.AUTHENTICATION_RESULT_TYPE_DEVICE_CREDENTIAL)
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                if (!signal.isCanceled) result(false)
+            }
+        })
     return signal
 }

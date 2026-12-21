@@ -107,7 +107,6 @@ class BayanInputMethodService :
     private var recentClipExpiry: Job? = null
     private val vaultConfig = MutableStateFlow<com.example.util.VaultLock?>(null)
     private val vaultSetup = MutableStateFlow(false)
-    private val vaultEnrollFallback = MutableStateFlow(false)
     private val vaultRequired get() = vaultConfig.value?.enabled
     private val vaultAuthenticating = MutableStateFlow(false)
     private val vaultAuthFailed = MutableStateFlow(false)
@@ -182,7 +181,7 @@ class BayanInputMethodService :
                     return
                 }
                 when (request.lockChange) {
-                    true -> vaultEnrollFallback.value = true
+                    true -> vaultSetup.value = true
                     false -> serviceScope.launch { settings.setVaultLock(false, null) }
                     null -> grantVaultAccess()
                 }
@@ -200,7 +199,6 @@ class BayanInputMethodService :
         serviceScope.launch {
             settings.setVaultLock(true, encoded)
             vaultSetup.value = false
-            vaultEnrollFallback.value = false
         }
     }
 
@@ -211,7 +209,6 @@ class BayanInputMethodService :
         ) return
         val target = vaultTarget() ?: return
         val request = VaultRequest(target, lockChange)
-        val method = if (lockChange == true) com.example.util.VaultMethod.BIOMETRIC else lock.method
         vaultRequest = request
         vaultAuthFailed.value = false
         vaultAuthenticating.value = true
@@ -232,7 +229,7 @@ class BayanInputMethodService :
                 }
             }
         }
-        if (!com.example.util.VaultPromptHandoff.launch(this, method, ::restoreKeyboard)) {
+        if (!com.example.util.VaultPromptHandoff.launch(this, ::restoreKeyboard)) {
             restoreKeyboard(false)
         }
     }
@@ -243,9 +240,9 @@ class BayanInputMethodService :
     }
 
     // The packaged asset is read per service instance; no persisted map or database is involved.
-    private val decorationStyle41Map by lazy {
+    private val decorationStyleMaps by lazy {
         assets.open("arabic_decorations.json").bufferedReader(Charsets.UTF_8).use {
-            ArabicTextDecorator.loadStyle41Map(it.readText())
+            ArabicTextDecorator.loadStyleMaps(it.readText())
         }
     }
 
@@ -318,6 +315,11 @@ class BayanInputMethodService :
             }
         }
         serviceScope.launch {
+            settings.customTranslationLanguagesFlow.collectLatest { languages ->
+                keyboardState.value = keyboardState.value.copy(customTranslationLanguages = languages)
+            }
+        }
+        serviceScope.launch {
             settings.aiConfigFlow.collectLatest { cfg ->
                 aiConfig = cfg
                 keyboardState.value = keyboardState.value.copy(targetTranslateLang = cfg.defaultTargetLanguage)
@@ -385,7 +387,6 @@ class BayanInputMethodService :
                 val lockConfig by vaultConfig.collectAsState()
                 val vaultLock = lockConfig?.enabled
                 val choosingVaultLock by vaultSetup.collectAsState()
-                val enrollingFallback by vaultEnrollFallback.collectAsState()
                 val unlocked by vaultUnlocked.collectAsState()
                 val passwordEntries = if (state.panel == KeyboardPanel.PASSWORDS && (vaultLock == false || unlocked))
                     repository.passwordEntries.collectAsState(initial = emptyList()).value else emptyList()
@@ -427,18 +428,12 @@ class BayanInputMethodService :
                             val target = androidx.compose.runtime.remember { vaultTarget() }
                             val isArabic = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "ar"
                             if (choosingVaultLock) {
-                                if (authFailed) androidx.compose.material3.Text(
-                                    if (isArabic) "تعذّر التحقق بالبصمة" else "Biometric authentication failed"
-                                )
-                                if (!authenticating) com.example.ui.components.common.VaultSetup(
+                                com.example.ui.components.common.VaultSetup(
                                     isAr = isArabic,
-                                    onClose = { vaultSetup.value = false; vaultEnrollFallback.value = false },
-                                    onBiometric = { unlockVault(lockChange = true) },
-                                    initialMethod = com.example.util.VaultMethod.PASSWORD.takeIf { enrollingFallback },
-                                    isBiometricFallback = enrollingFallback,
+                                    onClose = { vaultSetup.value = false },
                                     onSaved = { encoded ->
                                         if (target != null && target == vaultTarget() && editorVisible)
-                                            saveVaultMethod(if (enrollingFallback) "BIOMETRIC:$encoded" else encoded)
+                                            saveVaultMethod(encoded)
                                     }
                                 )
                             } else {
@@ -451,7 +446,10 @@ class BayanInputMethodService :
                                     },
                                     externalBusy = authenticating,
                                     externalFailed = authFailed,
-                                    onSystemPrompt = { disable -> unlockVault(lockChange = false.takeIf { disable }) },
+                                    onSystemPrompt = { disable, recovery -> unlockVault(lockChange = if (recovery) true else false.takeIf { disable }) },
+                                    onRecovered = {
+                                        if (target != null && target == vaultTarget() && editorVisible) vaultSetup.value = true
+                                    },
                                     onDisable = {
                                         if (target != null && target == vaultTarget() && editorVisible)
                                             serviceScope.launch { settings.setVaultLock(false, null) }
@@ -487,6 +485,9 @@ class BayanInputMethodService :
                     },
                     onMoveDecorationStyle = { styleId, position ->
                         serviceScope.launch { settings.moveDecorationStyle(styleId, position) }
+                    },
+                    onAddCustomTranslationLanguage = { language, replacing ->
+                        serviceScope.launch { settings.saveCustomTranslationLanguage(language, replacing) }
                     },
                     onDecorationStyleSelected = { styleIndex ->
                         val selectedStyle = styleIndex.coerceIn(0, decorationStyles.lastIndex)
@@ -563,7 +564,6 @@ class BayanInputMethodService :
                         if (panel != KeyboardPanel.PASSWORDS) {
                             cancelVaultRequest()
                             vaultSetup.value = false
-                            vaultEnrollFallback.value = false
                         }
                         if (panel == KeyboardPanel.TEXT_EDIT) {
                             commitCurrentWordToDictionary()
@@ -611,7 +611,6 @@ class BayanInputMethodService :
         val request = vaultRequest
         if (request == null && !restarting) {
             vaultSetup.value = false
-            vaultEnrollFallback.value = false
             if (keyboardState.value.panel == KeyboardPanel.PASSWORDS)
                 keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.KEYS)
         }
@@ -806,9 +805,7 @@ class BayanInputMethodService :
             styleIndex = state.decorationStyleIndex,
             styleExamples = decorationStyles,
             enabled = state.decorationEnabled,
-            style41Map = if (state.decorationEnabled && state.decorationStyleIndex == 41) {
-                decorationStyle41Map
-            } else emptyMap()
+            styleMaps = if (state.decorationEnabled && state.decorationStyleIndex > 0) decorationStyleMaps else emptyMap()
         )
     }
 

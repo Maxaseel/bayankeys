@@ -111,6 +111,7 @@ fun HomeScreen(
     imeStatus: ImeStatus,
     micPermissionGranted: Boolean,
     aiConfig: AiProviderConfig,
+    customTranslationLanguages: List<TargetTranslateLanguage> = emptyList(),
     customBots: List<CustomBotItem> = emptyList(),
     learnedWordsCount: Int,
     pinnedClipsCount: Int,
@@ -144,6 +145,7 @@ fun HomeScreen(
         TargetLanguagePickerDialog(
             isAr = isAr,
             selected = aiConfig.defaultTargetLanguage,
+            customLanguages = customTranslationLanguages,
             onSelect = { lang ->
                 showTranslatePicker = false
                 onTranslatePlayground(lang)
@@ -853,6 +855,7 @@ private fun HomeQuickAction(
 private fun TargetLanguagePickerDialog(
     isAr: Boolean,
     selected: TargetTranslateLanguage,
+    customLanguages: List<TargetTranslateLanguage>,
     onSelect: (TargetTranslateLanguage) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -871,7 +874,7 @@ private fun TargetLanguagePickerDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.height(340.dp)
             ) {
-                items(listOf(selected) + TargetTranslateLanguage.quickChoices.filterNot { it == selected }) { lang ->
+                items(listOf(selected) + (TargetTranslateLanguage.quickChoices + customLanguages).filterNot { it.code.equals(selected.code, ignoreCase = true) }) { lang ->
                     val isSelected = lang == selected
                     Surface(
                         shape = RoundedCornerShape(14.dp),

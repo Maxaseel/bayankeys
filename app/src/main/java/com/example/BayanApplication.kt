@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.data.local.DeepgramApiKeyStore
 import com.example.data.local.BayanDatabase
 import com.example.data.local.SettingsRepository
+import com.example.data.dictionary.ImportedDictionaryStore
 import com.example.data.remote.AiTranslationService
 import com.example.data.repository.BayanRepository
 import com.example.ui.ChatWorkspace
@@ -19,8 +20,9 @@ class BayanApplication : Application() {
 
     val database: BayanDatabase by lazy { BayanDatabase.getInstance(this) }
     val settingsRepository: SettingsRepository by lazy { SettingsRepository(this) }
+    val importedDictionaryStore: ImportedDictionaryStore by lazy { ImportedDictionaryStore(this) }
     val bayanRepository: BayanRepository by lazy {
-        BayanRepository(database.bayanDao(), settingsRepository, DeepgramApiKeyStore(this))
+        BayanRepository(database.bayanDao(), settingsRepository, DeepgramApiKeyStore(this), importedDictionaryStore)
     }
     val aiTranslationService: AiTranslationService by lazy { AiTranslationService(applicationContext) }
 

@@ -11,6 +11,8 @@ import com.example.data.model.KeyboardFontStyle
 import com.example.data.repository.BayanRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -42,15 +44,15 @@ class ImportedFontsTest {
         database.close()
     }
 
-    private fun sourceFont(name: String): File {
-        val font = File("src/main/res/font/cairo.ttf")
+    private fun sourceFont(name: String, original: String = "cairo.ttf"): File {
+        val font = File("src/main/res/font/$original")
         check(font.isFile)
         return File(context.cacheDir, name).apply { writeBytes(font.readBytes()) }
     }
 
     @Test fun importedFontsSurviveBackupOnAnotherDeviceAndRestoreProfilesAndThemes() = runBlocking {
         val source1 = sourceFont("first.ttf")
-        val source2 = sourceFont("second.otf")
+        val source2 = sourceFont("second.otf", "ibm_plex_sans_arabic.ttf")
         val first = settings.importFont(Uri.fromFile(source1))
         val second = settings.importFont(Uri.fromFile(source2))
         assertTrue(source1.delete())
@@ -75,7 +77,7 @@ class ImportedFontsTest {
         val restoredSecond = restored.single { it.name == "second.otf" }
         assertNotEquals(first.id, restoredFirst.id)
         assertNotEquals(second.id, restoredSecond.id)
-        assertArrayEquals(File("src/main/res/font/cairo.ttf").readBytes(),
+        assertArrayEquals(File("src/main/res/font/ibm_plex_sans_arabic.ttf").readBytes(),
             File(settings.themeConfigFlow.first().customFontPath!!).readBytes())
         assertEquals(restoredSecond.id, settings.themeConfigFlow.first().customFontId)
         val restoredTheme = settings.userKeyboardThemesFlow.first().single { it.name == "Custom font theme" }
@@ -130,5 +132,60 @@ class ImportedFontsTest {
         repository.importBackup(backup, "font-test-password", setOf(BackupSection.CLIPBOARD)).getOrThrow()
         assertEquals(KeyboardFontStyle.SYSTEM_SERIF, settings.themeConfigFlow.first().fontStyle)
         assertTrue(settings.importedFontsFlow.first().any { it.id == font.id })
+    }
+
+    @Test fun batchImportSkipsIdenticalFilesEvenWithDifferentNames() = runBlocking {
+        val first = sourceFont("one.ttf")
+        val duplicate = sourceFont("renamed.otf")
+        val second = sourceFont("two.ttf", "ibm_plex_sans_arabic.ttf")
+        val invalid = File(context.cacheDir, "broken.ttf").apply { writeText("invalid") }
+        val result = settings.importFonts(listOf(first, duplicate, second, invalid).map(Uri::fromFile))
+        assertEquals(2, result.added)
+        assertEquals(1, result.duplicates)
+        assertEquals(1, result.failed)
+        val fonts = settings.importedFontsFlow.first()
+        assertEquals(2, fonts.size)
+        val chosen = settings.themeConfigFlow.first()
+        assertEquals(fonts.last().id, chosen.customFontId)
+        val repeated = settings.importFonts(listOf(Uri.fromFile(duplicate)))
+        assertEquals(1, repeated.duplicates)
+        assertEquals(chosen.customFontId, settings.themeConfigFlow.first().customFontId)
+        assertTrue(first.exists() && duplicate.exists() && second.exists())
+    }
+
+    @Test fun simultaneousImportsOfSameFontDoNotCreateDuplicates() = runBlocking {
+        val a = sourceFont("parallel-one.ttf")
+        val b = sourceFont("parallel-two.ttf")
+        val first = async(Dispatchers.IO) { settings.importFont(Uri.fromFile(a)) }
+        val second = async(Dispatchers.IO) { settings.importFont(Uri.fromFile(b)) }
+        assertEquals(first.await().id, second.await().id)
+        assertEquals(1, settings.importedFontsFlow.first().size)
+    }
+
+    @Test fun deletingFontsCleansSelectionThemesProfilesAndBackups() = runBlocking {
+        val first = settings.importFont(Uri.fromFile(sourceFont("remove.ttf")))
+        val removedFile = File(settings.themeConfigFlow.first().customFontPath!!)
+        settings.saveKeyboardProfile("Uses removed font")
+        settings.saveUserKeyboardTheme("Uses removed font", settings.themeConfigFlow.first())
+        val second = settings.importFont(Uri.fromFile(sourceFont("keep.ttf", "ibm_plex_sans_arabic.ttf")))
+        settings.deleteImportedFont(first.id)
+        assertFalse(removedFile.exists())
+        assertEquals(listOf(second.id), settings.importedFontsFlow.first().map { it.id })
+        assertEquals(second.id, settings.themeConfigFlow.first().customFontId)
+        val savedTheme = settings.userKeyboardThemesFlow.first().single { it.name == "Uses removed font" }
+        assertNull(savedTheme.config.customFontId)
+        assertEquals(KeyboardFontStyle.CAIRO, savedTheme.config.fontStyle)
+        settings.applyKeyboardProfile("Uses removed font")
+        assertEquals(KeyboardFontStyle.CAIRO, settings.themeConfigFlow.first().fontStyle)
+        assertNull(settings.themeConfigFlow.first().customFontId)
+        settings.selectImportedFont(second.id)
+        val backup = repository.exportBackup("font-test-password")
+        repository.importBackup(backup, "font-test-password", setOf(BackupSection.THEMES)).getOrThrow()
+        val restored = settings.importedFontsFlow.first().single()
+        assertEquals("keep.ttf", restored.name)
+        settings.deleteImportedFont(restored.id)
+        assertTrue(settings.importedFontsFlow.first().isEmpty())
+        assertEquals(KeyboardFontStyle.CAIRO, settings.themeConfigFlow.first().fontStyle)
+        assertNull(settings.themeConfigFlow.first().customFontId)
     }
 }

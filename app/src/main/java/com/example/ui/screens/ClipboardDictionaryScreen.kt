@@ -1,10 +1,15 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import com.example.ui.components.common.BayanSectionHeader
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,14 +22,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items as staggeredItems
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -46,6 +55,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -55,13 +65,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,12 +82,34 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.zIndex
 import com.example.data.local.ClipboardEntity
 import com.example.data.local.LearnedWordEntity
+import com.example.data.dictionary.ImportedDictionary
 import com.example.data.model.KeyboardLanguage
 import com.example.ui.AppStrings.pick
-import kotlin.math.max
-import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+internal data class ClipboardGridCenter(val id: Long, val x: Float, val y: Float)
+
+internal fun clipboardDropIndex(
+    sourceId: Long,
+    deltaX: Float,
+    deltaY: Float,
+    visible: List<ClipboardGridCenter>,
+    pinnedIds: List<Long>
+): Int? {
+    val source = visible.firstOrNull { it.id == sourceId } ?: return null
+    val x = source.x + deltaX
+    val y = source.y + deltaY
+    val nearest = visible.minByOrNull { item ->
+        val dx = x - item.x
+        val dy = y - item.y
+        dx * dx + dy * dy
+    } ?: return null
+    return pinnedIds.indexOf(nearest.id).takeIf { it >= 0 }
+}
 
 @Composable
 fun ClipboardDictionaryScreen(
@@ -96,9 +131,14 @@ fun ClipboardDictionaryScreen(
     onOpenBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
-    initialDialog: String? = null
+    initialDialog: String? = null,
+    importedDictionaries: List<ImportedDictionary> = emptyList(),
+    onImportDictionary: suspend (Uri, KeyboardLanguage) -> ImportedDictionary = { _, _ -> error("Dictionary import unavailable") },
+    onDeleteDictionary: (String) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
     var dialog by remember(initialDialog) { mutableStateOf(initialDialog.orEmpty()) }
     var searchQuery by remember { mutableStateOf("") }
     var newClipText by remember { mutableStateOf("") }
@@ -106,6 +146,32 @@ fun ClipboardDictionaryScreen(
     var newWordLang by remember { mutableStateOf(KeyboardLanguage.ARABIC) }
     var editingShortcut by remember { mutableStateOf<ClipboardEntity?>(null) }
     var shortcutText by remember { mutableStateOf("") }
+    var dictionaryLayout by remember { mutableStateOf(KeyboardLanguage.ARABIC) }
+    var importingDictionary by remember { mutableStateOf(false) }
+    var dictionaryMessage by remember { mutableStateOf<String?>(null) }
+    var dictionaryToDelete by remember { mutableStateOf<ImportedDictionary?>(null) }
+    val dictionaryPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !importingDictionary) scope.launch {
+            importingDictionary = true
+            dictionaryMessage = null
+            try {
+                val imported = onImportDictionary(uri, dictionaryLayout)
+                dictionaryMessage = pick(isAr, "تم استيراد ${imported.wordCount} كلمة.", "Imported ${imported.wordCount} words.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                dictionaryMessage = pick(isAr, "تعذر استيراد القاموس. اختر ملف .dict صالحاً.", "Could not import the dictionary. Choose a valid .dict file.")
+            } finally { importingDictionary = false }
+        }
+    }
+
+    dictionaryToDelete?.let { entry ->
+        AlertDialog(onDismissRequest = { dictionaryToDelete = null },
+            title = { Text(pick(isAr, "حذف القاموس؟", "Delete dictionary?")) },
+            text = { Text(entry.name) },
+            confirmButton = { TextButton(onClick = { onDeleteDictionary(entry.id); dictionaryToDelete = null }) { Text(pick(isAr, "حذف", "Delete")) } },
+            dismissButton = { TextButton(onClick = { dictionaryToDelete = null }) { Text(pick(isAr, "إلغاء", "Cancel")) } })
+    }
 
     editingShortcut?.let { clip ->
         val trimmed = shortcutText.trim()
@@ -198,7 +264,39 @@ fun ClipboardDictionaryScreen(
             onDismissRequest = { dialog = "" },
             title = { Text(pick(isAr, "القاموس", "Dictionary")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(pick(isAr, "القواميس المستوردة", "Imported dictionaries"), style = MaterialTheme.typography.titleSmall)
+                    importedDictionaries.forEach { entry ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${entry.locale} · ${if (isAr) entry.layout.labelAr else entry.layout.labelEn} · ${entry.wordCount}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            IconButton(onClick = { dictionaryToDelete = entry }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = pick(isAr, "حذف القاموس", "Delete dictionary"))
+                            }
+                        }
+                    }
+                    Text(pick(isAr, "اختر لوحة المفاتيح التي سيستخدمها القاموس:", "Choose the keyboard layout for this dictionary:"), style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        KeyboardLanguage.entries.forEach { language ->
+                            FilterChip(selected = dictionaryLayout == language, onClick = { dictionaryLayout = language },
+                                enabled = !importingDictionary, label = { Text(if (isAr) language.labelAr else language.labelEn) })
+                        }
+                    }
+                    Button(enabled = !importingDictionary, onClick = { dictionaryPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Text(pick(isAr, "إضافة قاموس من ملف", "Add dictionary from file"))
+                    }
+                    TextButton(onClick = {
+                        runCatching { uriHandler.openUri("https://codeberg.org/Helium314/aosp-dictionaries") }
+                            .onFailure { dictionaryMessage = pick(isAr, "تعذر فتح الموقع.", "Could not open the website.") }
+                    }) { Text(pick(isAr, "تنزيل قواميس .dict", "Download .dict dictionaries")) }
+                    if (importingDictionary) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(pick(isAr, "جارٍ استيراد القاموس…", "Importing dictionary…"), style = MaterialTheme.typography.bodySmall)
+                    }
+                    dictionaryMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     OutlinedTextField(
                         value = newWordText,
                         onValueChange = { newWordText = it },
@@ -256,118 +354,131 @@ fun ClipboardDictionaryScreen(
     val pinned = clips.filter { it.isPinned }
     val allPinned = clipboardItems.filter { it.isPinned }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        item {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Row(
+    val gridState = rememberLazyStaggeredGridState()
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Fixed(2),
+            state = gridState,
+            modifier = Modifier.widthIn(max = 716.dp).fillMaxSize().testTag("app_clipboard_grid"),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+            verticalItemSpacing = 16.dp,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        if (isAr) {
+                            ClipboardHeaderActions(
+                                isAr = isAr,
+                                showClear = clipboardItems.any { !it.isPinned },
+                                onDictionary = { dialog = "dictionary" },
+                                onSearch = { dialog = "search" },
+                                onBackup = onOpenBackup,
+                                onClear = onClearUnpinned
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(pick(isAr, "الحافظة", "Clipboard"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                IconButton(onClick = onBack) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = pick(isAr, "رجوع", "Back"))
+                                }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = onBack) {
+                                    Icon(Icons.Rounded.ArrowBack, contentDescription = pick(isAr, "رجوع", "Back"))
+                                }
+                                Text(pick(isAr, "الحافظة", "Clipboard"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            }
+                            ClipboardHeaderActions(
+                                isAr = isAr,
+                                showClear = clipboardItems.any { !it.isPinned },
+                                onDictionary = { dialog = "dictionary" },
+                                onSearch = { dialog = "search" },
+                                onBackup = onOpenBackup,
+                                onClear = onClearUnpinned
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(span = StaggeredGridItemSpan.FullLine) {
+                BayanSectionHeader(
                     modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    title = pick(isAr, "الحالي (${current.size})", "Current (${current.size})"),
+                    trailingContent = {
+                        TextButton(onClick = { current.forEach(onTogglePinClip) }, enabled = current.isNotEmpty()) {
+                            Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(pick(isAr, "تثبيت الكل", "Pin all"))
+                        }
+                    }
+                )
+            }
+            item(span = StaggeredGridItemSpan.FullLine) {
+                TextButton(onClick = { dialog = "privacy" }) { Text(pick(isAr, "حماية الحافظة", "Clipboard privacy")) }
+            }
+            item(span = StaggeredGridItemSpan.FullLine) {
+                if (current.isEmpty()) EmptyStateCard(pick(isAr, "لا توجد عناصر حالية.", "No current items."))
+                else LazyRow(
+                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
-                    if (isAr) {
-                        ClipboardHeaderActions(
+                    items(current, key = { "current_${it.id}" }) { clip ->
+                        ClipCard(
+                            clip = clip,
                             isAr = isAr,
-                            showClear = clipboardItems.any { !it.isPinned },
-                            onDictionary = { dialog = "dictionary" },
-                            onSearch = { dialog = "search" },
-                            onBackup = onOpenBackup,
-                            onClear = onClearUnpinned
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(pick(isAr, "الحافظة", "Clipboard"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = pick(isAr, "رجوع", "Back"))
-                            }
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.Rounded.ArrowBack, contentDescription = pick(isAr, "رجوع", "Back"))
-                            }
-                            Text(pick(isAr, "الحافظة", "Clipboard"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        }
-                        ClipboardHeaderActions(
-                            isAr = isAr,
-                            showClear = clipboardItems.any { !it.isPinned },
-                            onDictionary = { dialog = "dictionary" },
-                            onSearch = { dialog = "search" },
-                            onBackup = onOpenBackup,
-                            onClear = onClearUnpinned
+                            pinned = false,
+                            onPin = { onTogglePinClip(clip) },
+                            onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
+                            onDelete = { onDeleteClip(clip.id) },
+                            modifier = Modifier.width(210.dp).height(108.dp)
                         )
                     }
                 }
             }
-        }
 
-        item {
-            BayanSectionHeader(
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                title = pick(isAr, "الحالي (${current.size})", "Current (${current.size})"),
-                trailingContent = {
-                    TextButton(onClick = { current.forEach(onTogglePinClip) }, enabled = current.isNotEmpty()) {
-                        Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(pick(isAr, "تثبيت الكل", "Pin all"))
+            item(span = StaggeredGridItemSpan.FullLine) {
+                BayanSectionHeader(
+                    modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                    title = pick(isAr, "المثبتة (${pinned.size})", "Pinned (${pinned.size})"),
+                    trailingContent = {
+                        IconButton(onClick = { dialog = "addClip" }) {
+                            Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "إضافة نص ثابت", "Add snippet"))
+                        }
                     }
-                }
-            )
-        }
-        item {
-            TextButton(onClick = { dialog = "privacy" }) { Text(pick(isAr, "حماية الحافظة", "Clipboard privacy")) }
-        }
-        item {
-            if (current.isEmpty()) EmptyStateCard(pick(isAr, "لا توجد عناصر حالية.", "No current items."))
-            else LazyRow(
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(vertical = 2.dp)
-            ) {
-                items(current, key = { "current_${it.id}" }) { clip ->
-                    ClipCard(
-                        clip = clip,
-                        isAr = isAr,
-                        pinned = false,
-                        onPin = { onTogglePinClip(clip) },
-                        onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
-                        onDelete = { onDeleteClip(clip.id) },
-                        modifier = Modifier.width(210.dp).height(108.dp)
-                    )
-                }
+                )
             }
-        }
-
-        item {
-            BayanSectionHeader(
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                title = pick(isAr, "المثبتة (${pinned.size})", "Pinned (${pinned.size})"),
-                trailingContent = {
-                    IconButton(onClick = { dialog = "addClip" }) {
-                        Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "إضافة نص ثابت", "Add snippet"))
-                    }
-                }
-            )
-        }
-        if (pinned.isEmpty()) item { EmptyStateCard(pick(isAr, "لا توجد نصوص مثبتة.", "No pinned items.")) }
-        else items(pinned, key = { "pinned_${it.id}" }) { clip ->
-            val index = allPinned.indexOfFirst { it.id == clip.id }
-            ClipCard(
-                clip = clip,
-                isAr = isAr,
-                pinned = true,
-                onPin = { onTogglePinClip(clip) },
-                onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
-                onDelete = { onDeleteClip(clip.id) },
-                onShortcut = { editingShortcut = clip; shortcutText = clip.shortcut },
-                onMove = { direction -> onMovePinnedClip(clip, direction) },
-                onMoveTo = { target -> onMovePinnedClipTo(clip, target) },
-                startIndex = index,
-                itemCount = allPinned.size,
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()
-            )
+            if (pinned.isEmpty()) item(span = StaggeredGridItemSpan.FullLine) { EmptyStateCard(pick(isAr, "لا توجد نصوص مثبتة.", "No pinned items.")) }
+            else staggeredItems(pinned, key = { "pinned_${it.id}" }) { clip ->
+                val index = allPinned.indexOfFirst { it.id == clip.id }
+                ClipCard(
+                    clip = clip,
+                    isAr = isAr,
+                    pinned = true,
+                    onPin = { onTogglePinClip(clip) },
+                    onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
+                    onDelete = { onDeleteClip(clip.id) },
+                    onShortcut = { editingShortcut = clip; shortcutText = clip.shortcut },
+                    onMove = { direction -> onMovePinnedClip(clip, direction) },
+                    onMoveTo = { target -> onMovePinnedClipTo(clip, target) },
+                    findDropIndex = { deltaX, deltaY ->
+                        val visible = gridState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                            val id = item.key.toString().takeIf { it.startsWith("pinned_") }
+                                ?.removePrefix("pinned_")?.toLongOrNull() ?: return@mapNotNull null
+                            ClipboardGridCenter(id, item.offset.x + item.size.width / 2f, item.offset.y + item.size.height / 2f)
+                        }
+                        clipboardDropIndex(clip.id, deltaX, deltaY, visible, allPinned.map { it.id })
+                    },
+                    startIndex = index,
+                    itemCount = allPinned.size,
+                    modifier = Modifier.fillMaxWidth().testTag("app_clipboard_pinned_${clip.id}")
+                )
+            }
         }
     }
 }
@@ -399,6 +510,7 @@ private fun ClipboardHeaderActions(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClipCard(
     clip: ClipboardEntity,
@@ -410,28 +522,30 @@ private fun ClipCard(
     onShortcut: () -> Unit = {},
     onMove: (Int) -> Unit = {},
     onMoveTo: (Int) -> Unit = {},
+    findDropIndex: (Float, Float) -> Int? = { _, _ -> null },
     startIndex: Int = -1,
     itemCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    val density = LocalDensity.current.density
     var isDragging by remember(clip.id) { mutableStateOf(false) }
     var dragX by remember(clip.id) { mutableStateOf(0f) }
     var dragY by remember(clip.id) { mutableStateOf(0f) }
     var expanded by remember(clip.id) { mutableStateOf(false) }
-    var measuredCardHeightPx by remember(clip.id) { mutableStateOf(0) }
+    var textTruncated by remember(clip.id, clip.text) { mutableStateOf(false) }
+    val currentFindDropIndex by rememberUpdatedState(findDropIndex)
+    val currentOnMoveTo by rememberUpdatedState(onMoveTo)
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = if (pinned) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         border = BorderStroke(if (pinned) 1.5.dp else 1.dp, if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
         modifier = modifier
+            .zIndex(if (isDragging) 1f else 0f)
             .graphicsLayer {
                 translationX = if (isDragging) dragX else 0f
                 translationY = if (isDragging) dragY else 0f
                 rotationZ = if (isDragging) (kotlin.math.sin((dragX + dragY) / 24f) * 3f).toFloat() else 0f
                 shadowElevation = if (isDragging) 18.dp.toPx() else 0f
             }
-            .onSizeChanged { measuredCardHeightPx = it.height }
             .pointerInput(pinned, clip.id, startIndex, itemCount, expanded) {
             if (pinned) {
                 detectDragGesturesAfterLongPress(
@@ -446,15 +560,11 @@ private fun ClipCard(
                         dragY += amount.y
                     },
                     onDragEnd = {
-                        val fallbackHeightPx = (if (expanded) 240f else 86f) * density
-                        val cardStep = (measuredCardHeightPx.takeIf { it > 0 }?.toFloat() ?: fallbackHeightPx) + 14f * density
-                        val verticalShift = (dragY / cardStep).roundToInt()
-                        val target = (startIndex + verticalShift)
-                            .coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+                        val target = currentFindDropIndex(dragX, dragY)
                         isDragging = false
                         dragX = 0f
                         dragY = 0f
-                        if (itemCount > 0 && target != startIndex) onMoveTo(target)
+                        if (target != null && itemCount > 0 && target != startIndex) currentOnMoveTo(target)
                     },
                     onDragCancel = {
                         isDragging = false
@@ -475,12 +585,13 @@ private fun ClipCard(
                 textAlign = TextAlign.Start,
                 maxLines = if (pinned && expanded) Int.MAX_VALUE else 3,
                 overflow = if (pinned && !expanded) TextOverflow.Ellipsis else TextOverflow.Clip,
+                onTextLayout = { if (!expanded) textTruncated = it.hasVisualOverflow },
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (pinned && expanded) Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()) else Modifier)
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                if (pinned && clip.text.length > 120) {
+            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (pinned && (textTruncated || expanded)) {
                     IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(34.dp)) {
                         Icon(
                             if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,

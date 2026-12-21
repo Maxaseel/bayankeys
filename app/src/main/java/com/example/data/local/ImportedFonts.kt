@@ -64,8 +64,17 @@ internal class ImportedFonts(private val context: Context) {
         }
     }
 
-    fun import(uri: Uri, existing: List<ImportedFont>): ImportedFont {
-        require(existing.size < MAX_FONTS) { "Too many fonts" }
+    data class ImportResult(val font: ImportedFont, val added: Boolean)
+
+    fun findDuplicate(candidate: File, existing: List<ImportedFont>): ImportedFont? {
+        val bytes = candidate.readBytes()
+        return existing.firstOrNull { font ->
+            val other = file(font.id)
+            other != null && other.length() == bytes.size.toLong() && other.readBytes().contentEquals(bytes)
+        }
+    }
+
+    fun import(uri: Uri, existing: List<ImportedFont>): ImportResult {
         val name = runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
@@ -74,10 +83,15 @@ internal class ImportedFonts(private val context: Context) {
         val safeName = name.substringAfterLast('/').substringAfterLast('\\').trim().take(120)
             .ifBlank { "Imported font" }
         val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBackupBytes(MAX_FONT_BYTES) }
+        existing.firstOrNull { font ->
+            val other = file(font.id)
+            other != null && other.length() == bytes.size.toLong() && other.readBytes().contentEquals(bytes)
+        }?.let { return ImportResult(it, false) }
+        require(existing.size < MAX_FONTS) { "Too many fonts" }
         val currentSize = existing.sumOf { font -> (file(font.id) ?: error("Missing imported font")).length() }
         require(currentSize + bytes.size <= MAX_LIBRARY_BYTES) { "Font library exceeds size limit" }
         val created = write(bytes)
-        return ImportedFont(created.name.removeSuffix(".font"), safeName)
+        return ImportResult(ImportedFont(created.name.removeSuffix(".font"), safeName), true)
     }
 
     fun export(fonts: List<ImportedFont>): JSONArray {

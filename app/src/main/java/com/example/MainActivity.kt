@@ -311,6 +311,7 @@ private fun BayanAppShell(
 
     val imeStatus by viewModel.imeStatus.collectAsStateWithLifecycle()
     val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
+    val customTranslationLanguages by viewModel.customTranslationLanguages.collectAsStateWithLifecycle()
     val chatAiConfig by viewModel.chatAiConfig.collectAsStateWithLifecycle()
     val chatWebSearchEnabled by viewModel.chatWebSearchEnabled.collectAsStateWithLifecycle()
     val chatDeepThinkingEnabled by viewModel.chatDeepThinkingEnabled.collectAsStateWithLifecycle()
@@ -614,6 +615,7 @@ private fun BayanAppShell(
                             imeStatus = imeStatus,
                             micPermissionGranted = micPermissionGranted,
                             aiConfig = aiConfig,
+                            customTranslationLanguages = customTranslationLanguages,
                             customBots = customBots,
                             learnedWordsCount = learnedWordsCount,
                             pinnedClipsCount = clipboardItems.count { it.isPinned },
@@ -727,6 +729,7 @@ private fun BayanAppShell(
                         AiSettingsScreen(
                             isAr = isAr,
                             aiConfig = aiConfig,
+                            customTranslationLanguages = customTranslationLanguages,
                             initialSearchGroup = aiSearchGroup,
                             customProviders = customProviders,
                             aiTestState = aiTestState,
@@ -793,8 +796,9 @@ private fun BayanAppShell(
                             onSetKeyShape = viewModel::setKeyShape,
                             onSetFontStyle = viewModel::setKeyboardFontStyle,
                             importedFonts = importedFonts,
-                            onImportFont = viewModel::importFont,
+                            onImportFonts = viewModel::importFonts,
                             onSelectFont = viewModel::selectImportedFont,
+                            onDeleteFont = viewModel::deleteImportedFont,
                             onUpdateGradualPasteConfig = viewModel::updateGradualPasteConfig,
                             onToggleLanguage = viewModel::toggleLanguageEnabled,
                             onPreviewSwitchLanguage = viewModel::onPreviewSwitchLanguage,
@@ -806,7 +810,7 @@ private fun BayanAppShell(
                     composable(Routes.BACKUP) {
                         val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)
                         val duration by viewModel.vaultUnlockDuration.collectAsStateWithLifecycle(initialValue = 60)
-                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }) {
+                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }, onReset = { viewModel.setVaultLock(true, it) }) {
                             BackupScreen(
                                 isAr = isAr,
                                 onExportBackup = viewModel::exportBackup,
@@ -837,6 +841,9 @@ private fun BayanAppShell(
                             onAddCustomWord = viewModel::addCustomWord,
                             onDeleteLearnedWord = viewModel::deleteLearnedWord,
                             onResetDictionary = viewModel::resetLearnedDictionary,
+                            importedDictionaries = viewModel.importedDictionaries.collectAsStateWithLifecycle(initialValue = emptyList()).value,
+                            onImportDictionary = viewModel::importDictionary,
+                            onDeleteDictionary = viewModel::deleteDictionary,
                             onOpenBackup = { navigateToChild(Routes.BACKUP) },
                             onBack = { navController.popBackStack() }
                         )
@@ -844,7 +851,7 @@ private fun BayanAppShell(
                     composable(Routes.PASSWORDS) {
                         val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)
                         val duration by viewModel.vaultUnlockDuration.collectAsStateWithLifecycle(initialValue = 60)
-                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }) {
+                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }, onReset = { viewModel.setVaultLock(true, it) }) {
                             val passwordEntries by viewModel.passwordEntries.collectAsStateWithLifecycle()
                             PasswordManagerScreen(
                                 lockSettings = {

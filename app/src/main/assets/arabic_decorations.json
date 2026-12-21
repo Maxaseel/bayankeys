@@ -1,9 +1,296 @@
 [
   {
+    "decoration_id": "0",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ض-ص-ث-ق-ف-غ-ع-ه-خ-ح-ج-ش-س-ي-ب-ل-ا-ت-ن-م-ك-ط-ئ-ؤ-ظ-ذ-د-ز-ر-و-ة"
+  },
+  {
+    "decoration_id": "1",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضّ-صٌ-ثّ-قِ-فِّ-غٌ-عٌ-هِ-خَ-حٌ-جِ-شٍ-َّس-يِّ-بِ-لَ-آ-تّ-نِ-مَ-ګ-طّ-ئ-ؤ-ظّ-ذّ-دِ-زِّ-ر-وِ-ةّ"
+  },
+  {
+    "decoration_id": "2",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ,ـ-صـ,ـ-ثـ,ـ-قـ,ـ-فـ,ـ-غـ,ـ-عـ,ـ-هـ,ـ-خـ,ـ-حـ,ـ-جـ,ـ-شـ,ـ-سـ,ـ-يـ,ـ-بـ,ـ-لـ,ـ-آ-تـ,ـ-نـ,ـ-مـ,ـ-كـ,ـ-طـ,ـ-ئ-ؤ-ظـ,ـ-ڏ-ډ-ڒٍ-ر-ۅ-ة"
+  },
+  {
+    "decoration_id": "3",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضٍ-صٍ-ثْ-قَ-فَ-غَ-ع-ہ-خـ-حٍـ-جٍ-شُ-س-يَ-بْ-لُ-آ-تٌ-نْ-م-گ-ط-ًئ-ؤ-ظّ-ڏ-دِ-ڒٍ-ر-ۆ-ةّ"
+  },
+  {
+    "decoration_id": "4",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ض-صً-ٽ-قٌ-فُ-غٍ-عٌ-هِ-ځ-ﭸ-ڄ-شُ-ڛ-يَ-ٻ-لُ-آ-ٺ-نْ-مْ-ڪ-طُ-ئ-ؤ-ظً-ڏ-ڊ-ﺰ-ر-وُ-ةّ"
+  },
+  {
+    "decoration_id": "5",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضًـ-صّـ-ثًـ-قُ-فُـ-غُ-عٌ-هّـ-خِـ-حً-جّـ-شُـ-سِـ-يِّ-بً-لَ-آ-تٌـ-نِ-مً-کْ-طِ-ئ-ؤ-ظُ-ذِ-دٍ-ﺰ-ر-وٌ-ة"
+  },
+  {
+    "decoration_id": "6",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضًـ-صِـ-ثًـ-قَ-فُ-غّ ـ-عَ ـ-هِ-خٌ ـ-حً ـ-جَ ـ-شّـ-سًسًـ-ﮯ-بّـ-لَ-آ-تُ-نِ-مِ-ك-طٌ-ئ-ؤ-ظٌـ-ذِ-دُ-زَ-ر-وِ-ةّ"
+  },
+  {
+    "decoration_id": "7",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ♥ـ-صـ♥ـ-ثـ♥ـ-قـ♥ـ-فـ♥ـ-غـ♥ـ-عـ♥ـ-هّ-خـ♥ـ-حـ♥ـ-جـ♥ـ-شـ♥ـ-سـ♥ـ-يـ♥ـ-بـ♥ـ-لَ-آ-تـ♥ـ-نـ♥ـ-مـ♥ـ-كـ♥ـ-طـ♥ـ-ئ-ؤ-ظـ♥ـ-ذِ-دٍ-زِّ-ر-وٌ-ة"
+  },
+  {
+    "decoration_id": "8",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضےـ-صِےـ-ثًےـ-قَےـ-فُےـ-غّےـ-عَےـ-هےـِ-خٌےـ-حًےـ-جَےـ-شّےـ-سًےـ-يّےـ-بّےـ ـ-لَ-ٱ-تُےـ-نٌےـ-مِےـ-كےـ-طٌےـ-ئ-ؤ-ظٌےـ-ذٌ-دِ-زِّ-ر-وٌ-ة"
+  },
+  {
+    "decoration_id": "9",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ‘ـُ-صُـ‘ـُ-ثُـ‘ـُ-قُـ‘ـُ-فُـ‘ـُ-غُـ‘ـُ-عُـ‘ـُ-هـُ‘ـُ-خُـ‘ـُ-حُـ‘ـُ-جُـ‘ـُ-شُـ‘ـُ-سُـ‘ـُ-يُـ‘ـُ-بُـ‘ـُ-لُـ‘ـُ-ٱ-تُـ‘ـُ-نُـ‘ـُ-مُـ‘ـُ-كُـ‘ـُ-طُـ‘ـُ-ئ-ؤ-ظُـ‘ـُ-ذّ-ډ-زٍ-ر-وٌ-ة"
+  },
+  {
+    "decoration_id": "10",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضٍ-ڝ-ٿ-ڦ-ڣ-ڠ-عُ-هْ-څ-ـح-ﭳ-ڜ-ڛ-ﻲ-ٻ-ڷ-ٱ-ټ-ڹ-مُ-ڲ-طُـ-ئ-ؤ-ظ-ڏ-ڍ-ڒ-ږ-وٌ-ةّ"
+  },
+  {
+    "decoration_id": "11",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "9'-9-th-8-f-3'-3-h-5-7-j-sh-s-y-b-l-a-t-n-m-k-6-y-w-6'-4-d-z-r-w-h"
+  },
+  {
+    "decoration_id": "12",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضہ-صہ-ٿ-قہ-فہ-غہ-عہ-هہ-خہ-حہ-جہ-شہ-سہ-يہ-بہ-ل-آ-تہ-نہ-مہ-كہ-طہ-ئ-ؤ-ظہ-ذ-د-ز-ر-وٌ-ة"
+  },
+  {
+    "decoration_id": "13",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ض-ص-ث-ڦ-ف-ڠ-ع-ۿ-خ-ح-ﭵ-ڜ-س-ي-ب-ل-ﭑ-ټ-ڹ-م-گ-ط-ئ-ؤ-ڟ-ڎ-ڊ-ڗ-ر-و-ة"
+  },
+  {
+    "decoration_id": "14",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ-صِـ-ثً-قَ-فُ-غّ-عَ-هِہ‏‏-خٌ-ح-جَ-شّـ-سًـ-يـﮯ-بّ-لَ-آ-تُ-ن-مِـ-گ-طٌـ-ئ-ؤ-ظٌـ-ذٌ-دُ-ز-ر-وُ-ةّ"
+  },
+  {
+    "decoration_id": "15",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضۣۗہ-صۣۗہ-ثۣۗہ-قۣۗہ-فۣۗہ-غۣۗہ-عۣۗہ-هۣۗہ-خۣۗہ-حۣۗہ-جۣۗہ-شۣۗہ-سۣۗہ-يۣۗہ-بۣۗہ-لَ-آ-تۣۗہ-نۣۗہ-مۣۗہ-كۣۗہ-طۣۗہ-ئ-ؤ-ظۣۗہ-ذۣ-دُ-زۣ-ر-وۣ-ة"
+  },
+  {
+    "decoration_id": "16",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضۣۗـۙ-صۣۗـۙ-ثۣۗـۙ-قۣۗـۙ-فۣۗـۙ-غۣۗـۙ-عۣۗـۙ-هۣۗہ-خۣۗـۙ-حۣۗـۙ-جۣۗـۙ-شۣۗـۙ-سۣۗـۙ-يۣۗہ-بۣۗـۙ-لَ-آ-تۣۗـۙ-نۣۗـۙ-مۣۗـۙ-كۣۗـۙ-طۣۗـۙ-ئ-ؤ-ظۣۗـۙ-ذۣ-دُ-زۣ-ر-وۣ-ة"
+  },
+  {
+    "decoration_id": "17",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ❣ـہ-صـ❣ـہ-ثـ❣ـہ-قـ❣ـہ-فـ❣ـہ-غـ❣ـہ-عـ❣ـہ-هـ❣ـہ-خـ❣ـہ-حـ❣ـہ-جـ❣ـہ-شـ❣ـہ-سـ❣ـہ-ي-بـ❣ـہ-لَ-آ-تـ❣ـہ-نـ❣ـہ-مـ❣ـہ-كـ❣ـہ-طـ❣ـہ-ئ-ؤ-ظـ❣ـہ-ذ-د-ز-ر-و-ة"
+  },
+  {
+    "decoration_id": "18",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ڞ-ڝ-ﭤ-ﭰ-ڣ-ۼ-؏-هہ-ڂ-حـ-ﭾ-ڜ-ڛ-ي-بـ-ل-آ-ٺ-ڼ-۾-ڴ-ط-ئ-ؤ-ظ-ذ-ڊ-ز-ڕ-وٍ-ة"
+  },
+  {
+    "decoration_id": "19",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضُ-صّ-ثُ-قً-فَ-غً-ْع-هہ-ٌخ-حُ-جْ-شِ-سِ-يـﮯ-بّ-لُ-ا-تْ-نَ-مٌ-ڴ-طِ-ئ-ؤ-ظٌ-ذَ-دِ-زُ-رَ-وَ-ة"
+  },
+  {
+    "decoration_id": "20",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ض-صِ-ثَ-ق-فُ-غٌ-ع-هً-خ-حً-جُ-ش-س-يِ-ب-لّ-اَْ-تٍ-نَ-مٌ-گٍ-ط-ئ-ؤ-ظَ-ذٍ-د-زُ-ر-و-ةّ"
+  },
+  {
+    "decoration_id": "21",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـಿـ-صـಿـ-ث-قـಿـ-فـಿـ-غ-ع-هہ-خـಿـ-ح-ج-شـಿـ-سـಿـ-ي-بـಿـ-ل-آ-ت-ن-مـಿـ-گ-طـಿـ-ئ-ؤ-ظـಿـ-ذ-د-ز-ر-و-ة"
+  },
+  {
+    "decoration_id": "22",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ-صـ-ث-ق-ف-غ-ع-هہ-خ-ح-ج-شـ-سـ-ي-ب-ل-آ-ت-ن-مـ-گ-طـ-ئ-ؤ-ظـ-ذ-د-ز-ر-و-ة"
+  },
+  {
+    "decoration_id": "23",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ༈ۖ҉ـ-صـ༈ۖ҉ـ-ثـ༈ۖ҉ـ-قـ༈ۖ҉ـ-فـ༈ۖ҉ـ-غـ༈ۖ҉ـ-عـ༈ۖ҉ـ-هـ༈ۖ҉ـ-خـ༈ۖ҉ـ-حـ༈ۖ҉ـ-جـ༈ۖ҉ـ-شـ༈ۖ҉ـ-سـ༈ۖ҉ـ-يـ༈ۖ҉ـ-بـ༈ۖ҉ـ-لَ-آ-تـ༈ۖ҉ـ-نـ༈ۖ҉ـ-مـ༈ۖ҉ـ-كـ༈ۖ҉ـ-ط-ئ-ؤُ-ظـ༈ۖ҉ـ-ذ-د-ز-ر-ؤُ-ة"
+  },
+  {
+    "decoration_id": "24",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ض-ص̷-ث̷-ق̷-ف̷َ-غ̷-ع̷ٍ-ہ̷-خ̷-ح̷-ج̷-ش̷ُ-س̷-ي̷-ب̷-ل̷-ٵ̷-ت̷-ن̷-م̷-گ̷-ط̷ُ-ﮯ̷-ؤ-ظ̷ً-ذ̷-د̷ِ-ز̷-ر̷-ۆ̷-ة"
+  },
+  {
+    "decoration_id": "25",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـًٌٍّ̨̥̬̩ـ-صـًٌٍّ̨̥̬̩ـ-ثـًٌٍّ̨̥̬̩ـ-قـًٌٍّ̨̥̬̩ـ-فـًٌٍّ̨̥̬̩ـ-غـًٌٍّ̨̥̬̩ـ-عـًٌٍّ̨̥̬̩ـ-هّ-خـًٌٍّ̨̥̬̩ـ-حـًٌٍّ̨̥̬̩ـ-جـًٌٍّ̨̥̬̩ـ-شـًٌٍّ̨̥̬̩ـ-سـًٌٍّ̨̥̬̩ـ-يـًٌٍّ̨̥̬̩ـ-بـًٌٍّ̨̥̬̩ـ-لَ-آ-تـًٌٍّ̨̥̬̩ـ-نـًٌٍّ̨̥̬̩ـ-مـًٌٍّ̨̥̬̩ـ-كـًٌٍّ̨̥̬̩ـ-طـًٌٍّ̨̥̬̩ـ-ﮯ-ؤ-ظـًٌٍّ̨̥̬̩ـ-ذِ-دٍ-زٍ-رٍ-وٌ-ة"
+  },
+  {
+    "decoration_id": "26",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ͓̽ـ-صـ͓̽ـ-ثـ͓̽ـ-قـ͓̽ـ-فـ͓̽ـ-غـ͓̽ـ-عـ͓̽ـ-هّ-خـ͓̽ـ-حـ͓̽ـ-جـ͓̽ـ-شـ͓̽ـ-سـ͓̽ـ-يـ͓̽ـ-بـ͓̽ـ-لَ-آ-تـ͓̽ـ-نـ͓̽ـ-مـ͓̽ـ-كـ͓̽ـ-طـ͓̽ـ-ﮯ-ؤ-ظـ͓̽ـ-ذِ-دٍ-زٍ-رٍ-وٌ-ةّّ"
+  },
+  {
+    "decoration_id": "27",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ࡇ࠭ߺ-ࡎߺ-ࡅࠦߺ-ܦ߳ߺ-ܦ࠭ߺ-𐭦۬ߺ-𐭦ߺ-ܤߺ-ב࠭ߺ-ܒߺ-ܒ߲ߺ-ࡅࠦࡅࡅࡅߺ-ܚࡅߺ-ࡅ࡙ߺ-ࡅٜߺ-ࡋߺ-ו-ࡅ𐫥ߺߺ-ࡅ࠭ߺ-ܩߺ-ܭ-𐢋ߺ-ئ-ؤ-𐢋࠭ߺ-ݏ࠭ࡉ-ݏࡉ-𐬠𐩐-𐬠-𐬛-ܘ߳"
+  },
+  {
+    "decoration_id": "28",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضَ-صِ-ث-ق-ف-غ-ع-هۛ-خِ-ح-ج-شِ-سّ-ي-بُ-ل-آ-ت-ن-مِ-کِ-ط-ئ-ؤ-ظِ-ذ-د-ࢪ࣪-ࢪ-و໑َ-ة"
+  },
+  {
+    "decoration_id": "29",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ڞ-صِ-ثۛ-قٕ-ڣ-ڠ-ـﻊۧـ-ۿِ-خۧ-ـﺢۧـ-چ-ڜ-سٓ-يّ-بُ-ࢦ-ٱ-ټۤ-نِ-مۭ-گ-ط۪-ئ-ؤ-ڟ-ذٍ-دٍ-ࢪ࣪-ݛِۧ-وٰ٘୭-ةُِ"
+  },
+  {
+    "decoration_id": "30",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضِٰـِۢ-صِٰـِۢ-ثِٰـِۢ-قِٰـِۢ-فِٰـِۢ-غِٰـِۢ-عِٰـِۢ-هِٰـِۢ-خِٰـِۢ-حِٰـِۢ-جِٰـِۢ-شِٰـِۢ-سِٰـِۢ-يِٰـِۢ-بِٰـِۢ-ࢦِٰـِۢ-ﭑِٰ-تِٰـِۢ-نِٰـِۢ-مِٰـِۢ-گِٰ-طِٰـِۢ-ئ-ؤ-ظِٰـِۢ-ذِٰ-ډِٰ-زِٰ-ࢪِٰ-ﯛ-ة"
+  },
+  {
+    "decoration_id": "31",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ﺿ۪ۦ-ﺻۦ-ﺛْۦ-ﻗِۦ-ﻓ۪ۦ-ﻐِۦ-ﻌۧۦ-هُهُہَ‌‍-ﺨِۦ-ﺣۦ-ﺟّۦ-ﺸِۦ-ﺴٌۦ-ﯿُۦ-ﺒۦ-ࢦِٰـِ-ﺂِ-ﺘَِۦ-ﻨَِۦ-ﻤّۦ-ﻜۦ-ﻄَِۦ-ئ-ؤ-ﻈ۪ۦ-ذِ-ﺪَ-ﺰَ-ࢪ-ﯛ-ة"
+  },
+  {
+    "decoration_id": "32",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضٰ-صٰ-ثٰ-قٰ-فٰ-غٰ-عٰ-هـٰ-خٰ-حٰ-جٰ-شٰ-سٰ-يٰ-بٰ-لٰ-آٰ-تٰ-نٰ-مٰ-كٰ-طٰ-ئٰ-ؤٰ-ظٰ-ڌٰ-ډٰ-ڒٰ-رٰ-ۅٰ-ةٰ"
+  },
+  {
+    "decoration_id": "33",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضٍ-صٍ-ثٍ-قٍ-فٍ-غٍ-عٍ-هـٍ-خٍ-حٍ-جٍ-شٍ-سٍ-يٍ-بٍ-لٍ-آٍ-تٍ-نٍ-مٍ-كٍ-طٍ-ئٍ-ؤٍ-ظٍ-ڌٍ-ډٍ-ڒٍ-رٍ-ۅٍ-ةٍ"
+  },
+  {
+    "decoration_id": "34",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضَ-صِ-ثُ-قَ-فِ-غُ-عَ-هْ-خِ-حُ-جَ-شِ-سُ-يَ-بِ-لُ-آَ-تِ-نُ-مَ-كِ-طُ-ئَ-ؤِ-ظُ-ڌَ-ډِ-ڒُ-رَ-ۅِ-ةُ"
+  },
+  {
+    "decoration_id": "35",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضًّ-صٍّ-ثٌّ-قُّ-فِّ-غََ-عْْ-هٰٰ-خٍّ-حُّ-جِّ-شََ-سْْ-يٌّ-بُّ-لِّ-آًّ-تْْ-نٍّ-مُّ-كِّ-طََ-ئْْ-ؤٌّ-ظًّ-ڌُّ-ډِّ-ڒََ-رْْ-ۅٍّ-ةُّ"
+  },
+  {
+    "decoration_id": "36",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ⊰ـ-صـ⊰ـ-ثـ⊰ـ-قـ⊰ـ-فـ⊰ـ-غـ⊰ـ-عـ⊰ـ-هّ-خـ⊰ـ-حـ⊰ـ-جـ⊰ـ-شـ⊰ـ-سـ⊰ـ-يـ⊰ـ-بـ⊰ـ-لَ-آ-تـ⊰ـ-نـ⊰ـ-مـ⊰ـ-كـ⊰ـ-طـ⊰ـ-ئ-ؤ-ظـ⊰ـ-ذِ-دٍ-زِّ-ر-وٌ-ة"
+  },
+  {
+    "decoration_id": "37",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ⌯ـ-صـ⌯ـ-ثـ⌯ـ-قـ⌯ـ-فـ⌯ـ-غـ⌯ـ-عـ⌯ـ-هّ-خـ⌯ـ-حـ⌯ـ-جـ⌯ـ-شـ⌯ـ-سـ⌯ـ-يـ⌯ـ-بـ⌯ـ-لَ-آ-تـ⌯ـ-نـ⌯ـ-مـ⌯ـ-كـ⌯ـ-طـ⌯ـ-ئ-ؤ-ظـ⌯ـ-ذِ-دٍ-زِّ-ر-وٌ-ة"
+  },
+  {
+    "decoration_id": "38",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ⸙-صـ-ثـ-قـ⸙-فـ-غـ⸙-عـ-هـ-خـ⸙-حـ⸙-جـ-شـ-سـ-يـ-بـ⸙-لـ-آ-تـ-نـ-مـ-كـ-طـ⸙-ئ-ؤ-ظـ-ذ-د-ز-ر-و-ة"
+  },
+  {
+    "decoration_id": "39",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ⁂\tـ-صـ⁂\tـ-ثـ⁂\tـ-قـ⁂\tـ-فـ⁂\tـ-غـ⁂\tـ-عـ⁂\tـ-هّ-خـ⁂\tـ-حـ⁂\tـ-جـ⁂\tـ-شـ⁂\tـ-سـ⁂\tـ-يٰ-بـ⁂\tـ-لَ-آ-تـ⁂\tـ-نـ⁂\tـ-مـ⁂\tـ-كـ⁂\tـ-طـ⁂\tـ-ئ-ؤ-ظـ⁂\tـ-ذِ-دٍ-زِّ-ر-وٌ-ة"
+  },
+  {
+    "decoration_id": "40",
+    "decoration_author": "system",
+    "decoration_example": "",
+    "decoration_language": "ar",
+    "decoration_characters": "ضـ❈ـ-صـ❈ـ-ثـ❈ـ-قـ❈ـ-فـ❈ـ-غـ❈ـ-عـ❈ـ-هّ-خـ❈ـ-حـ❈ـ-جـ❈ـ-شـ❈ـ-سـ❈ـ-يٰ-بـ❈ـ-لَ-آ-تـ❈ـ-نـ❈ـ-مـ❈ـ-كـ❈ـ-طـ❈ـ-ئ-ؤ-ظـ❈ـ-ذِ-دٍ-زِّ-ر-وٌ-ة"
+  },
+  {
     "decoration_id": "41",
     "decoration_author": "system",
     "decoration_example": "ڒحرڤة الكٮاٮة ٮدوں ںقط",
     "decoration_language": "ar",
-    "decoration_characters": "ص-ص-ٮ-ڡ-ڤ-ع-ع-ه-ح-ح-ح-س-س-ٮ-ٮ-ل-ا-ٺ-ں-م-ك-ط-ى-و-ط-دۛ-د-ڒ-ر-و-ة"
+    "decoration_characters": "ص-ص-ٮ-فْ-ڤ̇-ع-ع-ه-ح̇-ح-ح-س̇-س-ٮ-ٮ-ل-ا-ٺ̇-ں̇-م-ك-ط-ى-و-ط̇-د̇-د-ڒ̇-ر-و-ة"
   }
 ]

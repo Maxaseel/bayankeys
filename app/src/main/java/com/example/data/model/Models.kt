@@ -151,85 +151,107 @@ enum class KeyboardLanguage(
     }
 }
 
-enum class TargetTranslateLanguage(
+data class TargetTranslateLanguage(
     val code: String,
     val deepLCode: String,
     val flagEmoji: String,
     val labelEn: String,
-    val labelAr: String
+    val labelAr: String,
+    val isCustom: Boolean = false,
+    val countryCode: String = ""
 ) {
-    ARABIC("ar", "AR", "🇾🇪", "Arabic", "العربية"),
-    ENGLISH("en", "EN", "🇺🇸", "English", "الإنجليزية"),
-    FRENCH("fr", "FR", "🇫🇷", "French", "الفرنسية"),
-    SPANISH("es", "ES", "🇪🇸", "Spanish", "الإسبانية"),
-    GERMAN("de", "DE", "🇩🇪", "German", "الألمانية"),
-    TURKISH("tr", "TR", "🇹🇷", "Turkish", "التركية"),
-    ITALIAN("it", "IT", "🇮🇹", "Italian", "الإيطالية"),
-    PORTUGUESE("pt", "PT", "🇵🇹", "Portuguese", "البرتغالية"),
-    RUSSIAN("ru", "RU", "🇷🇺", "Russian", "الروسية"),
-    CHINESE("zh", "ZH", "🇨🇳", "Chinese", "الصينية"),
-    JAPANESE("ja", "JA", "🇯🇵", "Japanese", "اليابانية"),
-    KOREAN("ko", "KO", "🇰🇷", "Korean", "الكورية"),
-    URDU("ur", "UR", "🇵🇰", "Urdu", "الأردية"),
-    HINDI("hi", "HI", "🇮🇳", "Hindi", "الهندية"),
-    DUTCH("nl", "NL", "🇳🇱", "Dutch", "الهولندية"),
-    GREEK("el", "EL", "🇬🇷", "Greek", "اليونانية"),
-    SWEDISH("sv", "SV", "🇸🇪", "Swedish", "السويدية"),
-    NORWEGIAN("no", "NB", "🇳🇴", "Norwegian", "النرويجية"),
-    DANISH("da", "DA", "🇩🇰", "Danish", "الدنماركية"),
-    FINNISH("fi", "FI", "🇫🇮", "Finnish", "الفنلندية"),
-    POLISH("pl", "PL", "🇵🇱", "Polish", "البولندية"),
-    CZECH("cs", "CS", "🇨🇿", "Czech", "التشيكية"),
-    SLOVAK("sk", "SK", "🇸🇰", "Slovak", "السلوفاكية"),
-    UKRAINIAN("uk", "UK", "🇺🇦", "Ukrainian", "الأوكرانية"),
-    BULGARIAN("bg", "BG", "🇧🇬", "Bulgarian", "البلغارية"),
-    ROMANIAN("ro", "RO", "🇷🇴", "Romanian", "الرومانية"),
-    HUNGARIAN("hu", "HU", "🇭🇺", "Hungarian", "الهنغارية"),
-    CROATIAN("hr", "HR", "🇭🇷", "Croatian", "الكرواتية"),
-    SERBIAN("sr", "SR", "🇷🇸", "Serbian", "الصربية"),
-    SLOVENIAN("sl", "SL", "🇸🇮", "Slovenian", "السلوفينية"),
-    HEBREW("he", "HE", "🇮🇱", "Hebrew", "العبرية"),
-    THAI("th", "TH", "🇹🇭", "Thai", "التايلندية"),
-    VIETNAMESE("vi", "VI", "🇻🇳", "Vietnamese", "الفيتنامية"),
-    INDONESIAN("id", "ID", "🇮🇩", "Indonesian", "الإندونيسية"),
-    MALAY("ms", "MS", "🇲🇾", "Malay", "الملايوية"),
-    FILIPINO("tl", "TL", "🇵🇭", "Filipino", "الفلبينية"),
-    BENGALI("bn", "BN", "🇧🇩", "Bengali", "البنغالية"),
-    PERSIAN("fa", "FA", "🇮🇷", "Persian", "الفارسية"),
-    SWAHILI("sw", "SW", "🇰🇪", "Swahili", "السواحيلية"),
-    AFRIKAANS("af", "AF", "🇿🇦", "Afrikaans", "الأفريقانية"),
-    AZERBAIJANI("az", "AZ", "🇦🇿", "Azerbaijani", "الأذربيجانية"),
-    CATALAN("ca", "CA", "🇪🇸", "Catalan", "الكتالونية"),
-    ICELANDIC("is", "IS", "🇮🇸", "Icelandic", "الآيسلندية"),
-    MACEDONIAN("mk", "MK", "🇲🇰", "Macedonian", "المقدونية"),
-    NEPALI("ne", "NE", "🇳🇵", "Nepali", "النيبالية"),
-    TAMIL("ta", "TA", "🇮🇳", "Tamil", "التاميلية"),
-    TELUGU("te", "TE", "🇮🇳", "Telugu", "التيلوغوية"),
-    MARATHI("mr", "MR", "🇮🇳", "Marathi", "الماراثية"),
-    KANNADA("kn", "KN", "🇮🇳", "Kannada", "الكانادا"),
-    PUNJABI("pa", "PA", "🇮🇳", "Punjabi", "البنجابية"),
-    BURMESE("my", "MY", "🇲🇲", "Burmese", "البورمية"),
-    KHMER("km", "KM", "🇰🇭", "Khmer", "الخميرية"),
-    GEORGIAN("ka", "KA", "🇬🇪", "Georgian", "الجورجية"),
-    ARMENIAN("hy", "HY", "🇦🇲", "Armenian", "الأرمنية"),
-    UZBEK("uz", "UZ", "🇺🇿", "Uzbek", "الأوزبكية"),
-    KAZAKH("kk", "KK", "🇰🇿", "Kazakh", "الكازاخية"),
-    ALBANIAN("sq", "SQ", "🇦🇱", "Albanian", "الألبانية"),
-    BOSNIAN("bs", "BS", "🇧🇦", "Bosnian", "البوسنية"),
-    IRISH("ga", "GA", "🇮🇪", "Irish", "الأيرلندية"),
-    SOMALI("so", "SO", "🇸🇴", "Somali", "الصومالية"),
-    PASHTO("ps", "PS", "🇦🇫", "Pashto", "البشتوية"),
-    WELSH("cy", "CY", "🏴", "Welsh", "الويلزية"),
-    AMHARIC("am", "AM", "🇪🇹", "Amharic", "الأمهرية");
-
     companion object {
+        val ARABIC = TargetTranslateLanguage("ar", "AR", "🇾🇪", "Arabic", "العربية")
+        val ENGLISH = TargetTranslateLanguage("en", "EN", "🇺🇸", "English", "الإنجليزية")
+        val FRENCH = TargetTranslateLanguage("fr", "FR", "🇫🇷", "French", "الفرنسية")
+        val SPANISH = TargetTranslateLanguage("es", "ES", "🇪🇸", "Spanish", "الإسبانية")
+        val GERMAN = TargetTranslateLanguage("de", "DE", "🇩🇪", "German", "الألمانية")
+        val TURKISH = TargetTranslateLanguage("tr", "TR", "🇹🇷", "Turkish", "التركية")
+        val ITALIAN = TargetTranslateLanguage("it", "IT", "🇮🇹", "Italian", "الإيطالية")
+        val PORTUGUESE = TargetTranslateLanguage("pt", "PT", "🇵🇹", "Portuguese", "البرتغالية")
+        val RUSSIAN = TargetTranslateLanguage("ru", "RU", "🇷🇺", "Russian", "الروسية")
+        val CHINESE = TargetTranslateLanguage("zh", "ZH", "🇨🇳", "Chinese", "الصينية")
+        val JAPANESE = TargetTranslateLanguage("ja", "JA", "🇯🇵", "Japanese", "اليابانية")
+        val KOREAN = TargetTranslateLanguage("ko", "KO", "🇰🇷", "Korean", "الكورية")
+        val URDU = TargetTranslateLanguage("ur", "UR", "🇵🇰", "Urdu", "الأردية")
+        val HINDI = TargetTranslateLanguage("hi", "HI", "🇮🇳", "Hindi", "الهندية")
+        val DUTCH = TargetTranslateLanguage("nl", "NL", "🇳🇱", "Dutch", "الهولندية")
+        val GREEK = TargetTranslateLanguage("el", "EL", "🇬🇷", "Greek", "اليونانية")
+        val SWEDISH = TargetTranslateLanguage("sv", "SV", "🇸🇪", "Swedish", "السويدية")
+        val NORWEGIAN = TargetTranslateLanguage("no", "NB", "🇳🇴", "Norwegian", "النرويجية")
+        val DANISH = TargetTranslateLanguage("da", "DA", "🇩🇰", "Danish", "الدنماركية")
+        val FINNISH = TargetTranslateLanguage("fi", "FI", "🇫🇮", "Finnish", "الفنلندية")
+        val POLISH = TargetTranslateLanguage("pl", "PL", "🇵🇱", "Polish", "البولندية")
+        val CZECH = TargetTranslateLanguage("cs", "CS", "🇨🇿", "Czech", "التشيكية")
+        val SLOVAK = TargetTranslateLanguage("sk", "SK", "🇸🇰", "Slovak", "السلوفاكية")
+        val UKRAINIAN = TargetTranslateLanguage("uk", "UK", "🇺🇦", "Ukrainian", "الأوكرانية")
+        val BULGARIAN = TargetTranslateLanguage("bg", "BG", "🇧🇬", "Bulgarian", "البلغارية")
+        val ROMANIAN = TargetTranslateLanguage("ro", "RO", "🇷🇴", "Romanian", "الرومانية")
+        val HUNGARIAN = TargetTranslateLanguage("hu", "HU", "🇭🇺", "Hungarian", "الهنغارية")
+        val CROATIAN = TargetTranslateLanguage("hr", "HR", "🇭🇷", "Croatian", "الكرواتية")
+        val SERBIAN = TargetTranslateLanguage("sr", "SR", "🇷🇸", "Serbian", "الصربية")
+        val SLOVENIAN = TargetTranslateLanguage("sl", "SL", "🇸🇮", "Slovenian", "السلوفينية")
+        val HEBREW = TargetTranslateLanguage("he", "HE", "🇮🇱", "Hebrew", "العبرية")
+        val THAI = TargetTranslateLanguage("th", "TH", "🇹🇭", "Thai", "التايلندية")
+        val VIETNAMESE = TargetTranslateLanguage("vi", "VI", "🇻🇳", "Vietnamese", "الفيتنامية")
+        val INDONESIAN = TargetTranslateLanguage("id", "ID", "🇮🇩", "Indonesian", "الإندونيسية")
+        val MALAY = TargetTranslateLanguage("ms", "MS", "🇲🇾", "Malay", "الملايوية")
+        val FILIPINO = TargetTranslateLanguage("tl", "TL", "🇵🇭", "Filipino", "الفلبينية")
+        val BENGALI = TargetTranslateLanguage("bn", "BN", "🇧🇩", "Bengali", "البنغالية")
+        val PERSIAN = TargetTranslateLanguage("fa", "FA", "🇮🇷", "Persian", "الفارسية")
+        val SWAHILI = TargetTranslateLanguage("sw", "SW", "🇰🇪", "Swahili", "السواحيلية")
+        val AFRIKAANS = TargetTranslateLanguage("af", "AF", "🇿🇦", "Afrikaans", "الأفريقانية")
+        val AZERBAIJANI = TargetTranslateLanguage("az", "AZ", "🇦🇿", "Azerbaijani", "الأذربيجانية")
+        val CATALAN = TargetTranslateLanguage("ca", "CA", "🇪🇸", "Catalan", "الكتالونية")
+        val ICELANDIC = TargetTranslateLanguage("is", "IS", "🇮🇸", "Icelandic", "الآيسلندية")
+        val MACEDONIAN = TargetTranslateLanguage("mk", "MK", "🇲🇰", "Macedonian", "المقدونية")
+        val NEPALI = TargetTranslateLanguage("ne", "NE", "🇳🇵", "Nepali", "النيبالية")
+        val TAMIL = TargetTranslateLanguage("ta", "TA", "🇮🇳", "Tamil", "التاميلية")
+        val TELUGU = TargetTranslateLanguage("te", "TE", "🇮🇳", "Telugu", "التيلوغوية")
+        val MARATHI = TargetTranslateLanguage("mr", "MR", "🇮🇳", "Marathi", "الماراثية")
+        val KANNADA = TargetTranslateLanguage("kn", "KN", "🇮🇳", "Kannada", "الكانادا")
+        val PUNJABI = TargetTranslateLanguage("pa", "PA", "🇮🇳", "Punjabi", "البنجابية")
+        val BURMESE = TargetTranslateLanguage("my", "MY", "🇲🇲", "Burmese", "البورمية")
+        val KHMER = TargetTranslateLanguage("km", "KM", "🇰🇭", "Khmer", "الخميرية")
+        val GEORGIAN = TargetTranslateLanguage("ka", "KA", "🇬🇪", "Georgian", "الجورجية")
+        val ARMENIAN = TargetTranslateLanguage("hy", "HY", "🇦🇲", "Armenian", "الأرمنية")
+        val UZBEK = TargetTranslateLanguage("uz", "UZ", "🇺🇿", "Uzbek", "الأوزبكية")
+        val KAZAKH = TargetTranslateLanguage("kk", "KK", "🇰🇿", "Kazakh", "الكازاخية")
+        val ALBANIAN = TargetTranslateLanguage("sq", "SQ", "🇦🇱", "Albanian", "الألبانية")
+        val BOSNIAN = TargetTranslateLanguage("bs", "BS", "🇧🇦", "Bosnian", "البوسنية")
+        val IRISH = TargetTranslateLanguage("ga", "GA", "🇮🇪", "Irish", "الأيرلندية")
+        val SOMALI = TargetTranslateLanguage("so", "SO", "🇸🇴", "Somali", "الصومالية")
+        val PASHTO = TargetTranslateLanguage("ps", "PS", "🇦🇫", "Pashto", "البشتوية")
+        val WELSH = TargetTranslateLanguage("cy", "CY", "🏴", "Welsh", "الويلزية")
+        val AMHARIC = TargetTranslateLanguage("am", "AM", "🇪🇹", "Amharic", "الأمهرية")
+        val entries: List<TargetTranslateLanguage> = listOf(ARABIC, ENGLISH, FRENCH, SPANISH, GERMAN, TURKISH, ITALIAN, PORTUGUESE, RUSSIAN, CHINESE, JAPANESE, KOREAN, URDU, HINDI, DUTCH, GREEK, SWEDISH, NORWEGIAN, DANISH, FINNISH, POLISH, CZECH, SLOVAK, UKRAINIAN, BULGARIAN, ROMANIAN, HUNGARIAN, CROATIAN, SERBIAN, SLOVENIAN, HEBREW, THAI, VIETNAMESE, INDONESIAN, MALAY, FILIPINO, BENGALI, PERSIAN, SWAHILI, AFRIKAANS, AZERBAIJANI, CATALAN, ICELANDIC, MACEDONIAN, NEPALI, TAMIL, TELUGU, MARATHI, KANNADA, PUNJABI, BURMESE, KHMER, GEORGIAN, ARMENIAN, UZBEK, KAZAKH, ALBANIAN, BOSNIAN, IRISH, SOMALI, PASHTO, WELSH, AMHARIC)
         val quickChoices: List<TargetTranslateLanguage> = listOf(
             ARABIC, ENGLISH, FRENCH, SPANISH, GERMAN, TURKISH, ITALIAN,
             PORTUGUESE, RUSSIAN, CHINESE, JAPANESE, KOREAN, URDU, HINDI
         )
+        private val codePattern = Regex("[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8}){0,3}")
+        private val namePattern = Regex("[\\p{L}\\p{M}\\p{N}\\p{Zs}.'’()_-]{1,60}")
 
-        fun fromCode(code: String?): TargetTranslateLanguage =
-            entries.firstOrNull { it.code == code } ?: ENGLISH
+        fun countryFlag(code: String): String? {
+            val country = code.trim().uppercase(java.util.Locale.ROOT)
+            if (country !in java.util.Locale.getISOCountries()) return null
+            return country.map { 0x1F1E6 + (it - 'A') }.joinToString("") { String(Character.toChars(it)) }
+        }
+
+        fun custom(name: String, code: String, nameAr: String = name, countryCode: String = ""): TargetTranslateLanguage? {
+            val cleanName = name.trim()
+            val cleanNameAr = nameAr.trim()
+            val cleanCode = code.trim()
+            val country = countryCode.trim().uppercase(java.util.Locale.ROOT)
+            if (!namePattern.matches(cleanName) || !namePattern.matches(cleanNameAr) || !codePattern.matches(cleanCode) ||
+                (country.isNotEmpty() && countryFlag(country) == null) ||
+                entries.any { it.code.equals(cleanCode, ignoreCase = true) }) return null
+            val flag = if (country.isEmpty()) "🌐" else countryFlag(country)!!
+            return TargetTranslateLanguage(cleanCode, cleanCode.uppercase(java.util.Locale.ROOT), flag, cleanName, cleanNameAr, true, country)
+        }
+
+        fun fromCode(code: String?, custom: List<TargetTranslateLanguage> = emptyList()): TargetTranslateLanguage =
+            (entries + custom).firstOrNull { it.code.equals(code, ignoreCase = true) } ?: ENGLISH
     }
 }
 
@@ -559,6 +581,7 @@ enum class AppBackgroundStyle(val id: String, val labelAr: String, val labelEn: 
 }
 
 data class ImportedFont(val id: String, val name: String)
+data class FontImportSummary(val added: Int, val duplicates: Int, val failed: Int)
 
 data class KeyboardThemeConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,

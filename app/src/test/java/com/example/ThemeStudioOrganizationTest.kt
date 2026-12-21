@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -40,6 +41,7 @@ class ThemeStudioOrganizationTest {
 
     @Test fun fontSettingsListImportedFontsAndSelectChosenFont() {
         var selected = ""
+        var removed = ""
         compose.setContent {
             MaterialTheme {
                 ThemeStudioScreen(
@@ -47,6 +49,7 @@ class ThemeStudioOrganizationTest {
                     themeConfig = KeyboardThemeConfig(), userKeyboardThemes = emptyList(),
                     importedFonts = listOf(ImportedFont("one", "My first font"), ImportedFont("two", "My second font")),
                     onSelectFont = { selected = it },
+                    onDeleteFont = { removed = it },
                     sizeConfig = KeyboardSizeConfig(), toolbarConfig = ToolbarVisibilityConfig(),
                     builtinBotOrder = BuiltinBotAction.entries, builtinBotHidden = emptySet(),
                     gradualPasteConfig = GradualPasteConfig(), enabledLanguages = listOf(KeyboardLanguage.ARABIC),
@@ -60,9 +63,12 @@ class ThemeStudioOrganizationTest {
                 )
             }
         }
-        compose.onNodeWithText("Import a font").assertExists()
+        compose.onNodeWithText("Import fonts").assertExists()
         compose.onNodeWithText("My second font").performClick()
         compose.runOnIdle { assertEquals("two", selected) }
+        compose.onNodeWithContentDescription("Remove My second font").performClick()
+        compose.onNodeWithText("Remove").performClick()
+        compose.runOnIdle { assertEquals("two", removed) }
     }
 
     @Test fun searchRevealsTheRequestedPresetWithoutApplyingIt() {

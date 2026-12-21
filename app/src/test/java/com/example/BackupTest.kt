@@ -91,6 +91,34 @@ class BackupTest {
         assertEquals("hello", db.bayanDao().getAllLearnedWords().single().word)
     }
 
+    @Test fun encryptedBackupRestoresCustomLanguageAndSelectedTarget() = runBlocking {
+        val original = settings.exportSettingsJson(JSONObject())
+        try {
+            val legacyLanguages = org.json.JSONArray().put(JSONObject().put("name", "custom_translation_languages")
+                .put("type", "string").put("value", """[{"name":"Klingon","code":"tlh"}]"""))
+            settings.importSettingsJson(legacyLanguages)
+            assertFalse(settings.addCustomTranslationLanguage("Duplicate", "TLH"))
+            assertFalse(settings.addCustomTranslationLanguage("Invalid", "bad code"))
+            assertFalse(settings.addCustomTranslationLanguage("English", "en"))
+            val old = settings.customTranslationLanguagesFlow.first().single { it.code == "tlh" }
+            assertEquals("🌐", old.flagEmoji)
+            assertEquals("Klingon", old.labelAr)
+            val target = requireNotNull(com.example.data.model.TargetTranslateLanguage.custom("Klingon", "tlh", "الكلينغونية", "US"))
+            assertTrue(settings.saveCustomTranslationLanguage(target, replaceExisting = true))
+            assertEquals("🇺🇸", settings.customTranslationLanguagesFlow.first().single { it.code == "tlh" }.flagEmoji)
+            settings.setTargetTranslateLanguage(target)
+            val backup = repository.exportBackup("synthetic-backup-password")
+            assertFalse(backup.contains("Klingon"))
+            settings.importSettingsJson(org.json.JSONArray(), replace = true)
+            assertTrue(settings.customTranslationLanguagesFlow.first().isEmpty())
+            repository.importBackup(backup, "synthetic-backup-password").getOrThrow()
+            val reopened = SettingsRepository(ApplicationProvider.getApplicationContext())
+            assertEquals(target, reopened.customTranslationLanguagesFlow.first().single { it.code == "tlh" })
+            assertEquals(target, reopened.aiConfigFlow.first().defaultTargetLanguage)
+            assertEquals("TLH", target.deepLCode)
+        } finally { settings.importSettingsJson(original, replace = true) }
+    }
+
     @Test fun restoresPinnedOrderAndThemeImageWithoutOriginalFile() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val image = File(context.cacheDir, "source-background")

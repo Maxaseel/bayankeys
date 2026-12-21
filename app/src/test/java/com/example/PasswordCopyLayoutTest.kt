@@ -45,6 +45,9 @@ class PasswordCopyLayoutTest {
         val inserted = mutableListOf<String>()
         val entry = PasswordEntryItem(id = 1, siteName = "Example site", username = "sample-user", password = "sample-password")
         val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        org.robolectric.Shadows.shadowOf(
+            ApplicationProvider.getApplicationContext<Context>().getSystemService(android.app.KeyguardManager::class.java)
+        ).setIsDeviceSecure(true)
         compose.setContent {
             val config = Configuration(LocalConfiguration.current).apply { setLocale(Locale.forLanguageTag(language)) }
             CompositionLocalProvider(LocalConfiguration provides config) {
@@ -64,7 +67,7 @@ class PasswordCopyLayoutTest {
                                 SideEffect { vaultForeground = colors.onBackground; vaultBackground = colors.background }
                                 com.example.ui.components.common.VaultChallenge(
                                     com.example.util.VaultLock(true), language == "ar", {},
-                                    onSystemPrompt = { disable -> if (disable) toggleRequests++ else locked = false },
+                                    onSystemPrompt = { disable, _ -> if (disable) toggleRequests++ else locked = false },
                                     onDisable = {},
                                     onApproved = { locked = false }
                                 )
@@ -83,11 +86,11 @@ class PasswordCopyLayoutTest {
         }
         compose.onNodeWithText("Example site").assertDoesNotExist()
         compose.onNodeWithText("إلغاء القفل").performClick()
-        compose.onNodeWithText("فتح الخزنة").performClick()
+        compose.onNodeWithText("فتح بقفل الجهاز").performClick()
         compose.runOnIdle { assertEquals(1, toggleRequests) }
         compose.onNodeWithText("طلب إلغاء القفل ✓").performClick()
         compose.onNodeWithText("Example site").assertDoesNotExist()
-        compose.onNodeWithText("فتح الخزنة").performClick()
+        compose.onNodeWithText("فتح بقفل الجهاز").performClick()
         compose.onNodeWithText("مدة فتح الخزنة").performClick()
         compose.onNodeWithText("2 د").performClick()
         compose.runOnIdle { assertEquals(120, duration) }

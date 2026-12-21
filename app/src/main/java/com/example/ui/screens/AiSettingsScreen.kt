@@ -87,6 +87,7 @@ import com.example.ui.components.common.BayanSectionHeader
 fun AiSettingsScreen(
     isAr: Boolean,
     aiConfig: AiProviderConfig,
+    customTranslationLanguages: List<TargetTranslateLanguage> = emptyList(),
     initialSearchGroup: String? = null,
     customProviders: List<CustomProviderEntity>,
     aiTestState: ConnectionTestState,
@@ -845,7 +846,7 @@ fun AiSettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            (listOf(transTargetLang) + TargetTranslateLanguage.quickChoices.filterNot { it == transTargetLang }).forEach { lang ->
+                            (listOf(transTargetLang) + (TargetTranslateLanguage.quickChoices + customTranslationLanguages).filterNot { it.code.equals(transTargetLang.code, ignoreCase = true) }).forEach { lang ->
                                 FilterChip(
                                     selected = transTargetLang == lang,
                                     onClick = {

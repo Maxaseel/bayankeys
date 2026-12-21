@@ -7,12 +7,11 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -312,6 +311,7 @@ data class KeyboardUiState(
     val isErrorStatus: Boolean = false,
     val canUndoAi: Boolean = false,
     val targetTranslateLang: TargetTranslateLanguage = TargetTranslateLanguage.ENGLISH,
+    val customTranslationLanguages: List<TargetTranslateLanguage> = emptyList(),
     val proofreadReview: ProofreadDiffReview? = null,
     val replyDraft: String = "",
     val replyQuickStyle: String = "none",
@@ -394,6 +394,7 @@ fun BayanKeyboardView(
     onOpenPasswordVault: () -> Unit = {},
     onTranslateClick: () -> Unit,
     onSelectTranslateTarget: (TargetTranslateLanguage) -> Unit,
+    onAddCustomTranslationLanguage: (TargetTranslateLanguage, Boolean) -> Unit = { _, _ -> },
     onUndoAiClick: () -> Unit,
     onPanelChange: (KeyboardPanel) -> Unit,
     onClipboardPaste: (String) -> Unit,
@@ -422,7 +423,13 @@ fun BayanKeyboardView(
     val isArabicUi = appLanguage.equals("ar", ignoreCase = true)
     val context = LocalContext.current
     val decorationStyles = remember(context) {
-        context.resources.getStringArray(com.example.R.array.arabic_decoration_list).toList()
+        val labels = context.resources.getStringArray(com.example.R.array.arabic_decoration_list).toList()
+        val maps = context.assets.open("arabic_decorations.json").bufferedReader(Charsets.UTF_8).use {
+            ArabicTextDecorator.loadStyleMaps(it.readText())
+        }
+        labels.mapIndexed { index, label ->
+            if (index == 0) label else "$index- " + ArabicTextDecorator.transform("زخرفة الكتابة", index, labels, styleMaps = maps)
+        }
     }
     KeyboardLayouts.initializeFromAssets(context)
     val haptic = LocalHapticFeedback.current
@@ -850,7 +857,13 @@ fun BayanKeyboardView(
                         LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr
                     ) {
                         if (vaultPanelOverride != null) {
-                            Box(Modifier.fillMaxWidth().heightIn(max = panelHeight)) { vaultPanelOverride() }
+                            val vaultHeight = maxOf(panelHeight, (LocalConfiguration.current.screenHeightDp * .55f).dp.coerceAtMost(390.dp))
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = vaultHeight),
+                                color = MaterialTheme.colorScheme.surface
+                            ) {
+                                vaultPanelOverride()
+                            }
                         } else if (vaultLock == false) {
                             KeyboardPasswordsPanel(
                                 entries = passwordEntries,
@@ -898,6 +911,8 @@ fun BayanKeyboardView(
                 KeyboardPanel.TRANSLATE_TARGET -> {
                     KeyboardTranslateTargetPanel(
                         selected = state.targetTranslateLang,
+                        customLanguages = state.customTranslationLanguages,
+                        onAddCustom = onAddCustomTranslationLanguage,
                         palette = palette,
                         height = panelHeight,
                         isArabicUi = isArabicUi,
@@ -2423,6 +2438,12 @@ private fun SuggestionStrip(
     }
 }
 
+private fun keyboardPopupColor(palette: ResolvedKeyboardPalette): Color =
+    if (palette.isDark) Color(0xFF182235) else Color(0xFFF8FAFC)
+
+private fun keyboardPopupSelectionColor(palette: ResolvedKeyboardPalette, selected: Boolean): Color =
+    if (selected) palette.accent.copy(alpha = 0.22f) else Color.Transparent
+
 @Composable
 private fun QuickActionsPopupBar(
     palette: ResolvedKeyboardPalette,
@@ -2436,16 +2457,16 @@ private fun QuickActionsPopupBar(
     onSettings: () -> Unit
 ) {
     val density = LocalDensity.current
+    val popupColor = keyboardPopupColor(palette)
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
             modifier = Modifier
-                .width(236.dp)
-                .height(50.dp)
+                .width(190.dp)
+                .height(44.dp)
                 .clickable(interactionSource = null, indication = null) { },
-            shape = RoundedCornerShape(12.dp),
-            color = palette.toolbarBackground,
-            contentColor = palette.text,
-            border = BorderStroke(1.dp, palette.text.copy(alpha = if (palette.isDark) 0.18f else 0.14f)),
+            shape = RoundedCornerShape(10.dp),
+            color = popupColor,
+            contentColor = readableColor(palette.text, popupColor),
             shadowElevation = 6.dp
         ) {
             Row(
@@ -2474,16 +2495,16 @@ private fun QuickActionsPopupBar(
                             onDragCancel = { onDragSelectionChanged(-1) }
                         )
                     }
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Children are deliberately declared in RTL reading order: rightmost to leftmost.
-                QuickActionIconButton(com.example.R.drawable.ic_archive_language, "تبديل اللغة", selectedIndex == 0, onSwitchLanguage, preserveOriginalColors = true)
-                QuickActionIconButton(com.example.R.drawable.ic_archive_clipboard, "الحافظة", selectedIndex == 1, onClipboard)
-                QuickActionIconButton(com.example.R.drawable.ic_archive_emoji, "الإيموجي", selectedIndex == 2, onEmoji)
-                QuickActionIconButton(com.example.R.drawable.ic_archive_one_handed, "وضع اليد الواحدة", selectedIndex == 3, onOneHanded)
-                QuickActionIconButton(com.example.R.drawable.ic_archive_settings, "الإعدادات", selectedIndex == 4, onSettings)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_language, "تبديل اللغة", selectedIndex == 0, palette, popupColor, Modifier.weight(1f), onSwitchLanguage)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_clipboard, "الحافظة", selectedIndex == 1, palette, popupColor, Modifier.weight(1f), onClipboard)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_emoji, "الإيموجي", selectedIndex == 2, palette, popupColor, Modifier.weight(1f), onEmoji)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_one_handed, "وضع اليد الواحدة", selectedIndex == 3, palette, popupColor, Modifier.weight(1f), onOneHanded)
+                QuickActionIconButton(com.example.R.drawable.ic_archive_settings, "الإعدادات", selectedIndex == 4, palette, popupColor, Modifier.weight(1f), onSettings)
             }
         }
     }
@@ -2493,24 +2514,30 @@ private fun QuickActionsPopupBar(
 private fun QuickActionIconButton(
     iconRes: Int,
     description: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    preserveOriginalColors: Boolean = false
+    isSelected: Boolean,
+    palette: ResolvedKeyboardPalette,
+    popupColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
+    val highlight by animateColorAsState(
+        targetValue = keyboardPopupSelectionColor(palette, isSelected),
+        animationSpec = tween(80), label = "comma-action-highlight"
+    )
     Box(
-        modifier = Modifier
-            .size(34.dp)
+        modifier = modifier
+            .height(36.dp)
             .testTag("comma_action_$description")
-            .clip(CircleShape)
-            .background(KeyboardToolbarButtonColor)
-            .then(if (selected) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
-            .clickable(onClick = onClick),
+            .clip(RoundedCornerShape(7.dp))
+            .background(highlight)
+            .clickable(onClick = onClick)
+            .semantics { selected = isSelected },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = description,
-            tint = if (preserveOriginalColors) Color.Unspecified else Color.White,
+            tint = readableColor(palette.text, highlight, popupColor),
             modifier = Modifier.size(21.dp)
         )
     }
@@ -2523,13 +2550,14 @@ private fun quickActionIndexAt(
     heightPx: Float,
     density: androidx.compose.ui.unit.Density
 ): Int {
-    val horizontalPadding = with(density) { 6.dp.toPx() }
-    val itemStride = with(density) { 41.dp.toPx() }
-    if (y < 0 || y >= heightPx || x < 0 || x >= widthPx) return -1
-
-    // In RTL, index zero is the rightmost item (language), then clipboard, emoji, hand, settings.
-    val distanceFromRight = (widthPx - horizontalPadding - x).coerceAtLeast(0f)
-    return (distanceFromRight / itemStride).toInt().coerceIn(0, 4)
+    val padding = with(density) { 4.dp.toPx() }
+    val gap = with(density) { 2.dp.toPx() }
+    if (y < padding || y >= heightPx - padding || x < padding || x >= widthPx - padding) return -1
+    val cellWidth = (widthPx - 2 * padding - 4 * gap) / 5f
+    if (cellWidth <= 0f) return -1
+    // The popup reads right to left; split the small gaps between their neighbours.
+    val distanceFromRight = widthPx - padding - x
+    return ((distanceFromRight + gap / 2f) / (cellWidth + gap)).toInt().coerceIn(0, 4)
 }
 
 private fun clampedQuickActionsLeft(
@@ -2658,7 +2686,7 @@ private fun KeyboardKeyButton(
         if (quickActionsOpen) {
             renderQuickActionsPopup = true
         } else if (renderQuickActionsPopup) {
-            delay(150)
+            delay(90)
             renderQuickActionsPopup = false
         }
     }
@@ -2941,7 +2969,7 @@ private fun KeyboardKeyButton(
 
         // Show all long-press variants in a scrollable popup, outside the clipped key bounds.
         if (showLongPressOptions && spec.longPressChars.isNotEmpty()) {
-            val popupColor = if (palette.isDark) Color(0xFF182235) else Color(0xFFF8FAFC)
+            val popupColor = keyboardPopupColor(palette)
             Popup(
                 alignment = Alignment.TopCenter,
                 offset = IntOffset(0, -popupHeightPx.toInt()),
@@ -2968,7 +2996,7 @@ private fun KeyboardKeyButton(
                                         .fillMaxWidth()
                                         .height(34.dp)
                                         .clip(RoundedCornerShape(7.dp))
-                                        .background(if (index == selectedLongPressIndex) palette.accent.copy(alpha = 0.22f) else Color.Transparent)
+                                        .background(keyboardPopupSelectionColor(palette, index == selectedLongPressIndex))
                                         .clickable {
                                             selectedLongPressIndex = index
                                             showLongPressOptions = false
@@ -2979,8 +3007,7 @@ private fun KeyboardKeyButton(
                                     Text(
                                         text = displayLongPressVariant(variant),
                                         color = readableColor(palette.text,
-                                            if (index == selectedLongPressIndex) palette.accent.copy(alpha = 0.22f) else Color.Transparent,
-                                            popupColor),
+                                            keyboardPopupSelectionColor(palette, index == selectedLongPressIndex), popupColor),
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -3005,10 +3032,8 @@ private fun KeyboardKeyButton(
             ) {
                 AnimatedVisibility(
                     visible = quickActionsOpen,
-                    enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.92f, animationSpec = tween(140)) +
-                        slideInVertically(animationSpec = tween(140)) { it / 8 },
-                    exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.96f, animationSpec = tween(120)) +
-                        slideOutVertically(animationSpec = tween(120)) { it / 8 }
+                    enter = fadeIn(tween(80)),
+                    exit = fadeOut(tween(80))
                 ) {
                     QuickActionsPopupBar(
                         palette = palette,
@@ -3830,13 +3855,15 @@ private fun InlineSearchKeyboard(
     isArabicInitial: Boolean,
     palette: ResolvedKeyboardPalette,
     onQueryChange: (String) -> Unit,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    codeEntry: Boolean = false,
+    customEntry: Boolean = false
 ) {
-    var isArabicLayout by remember(isArabicInitial) { mutableStateOf(isArabicInitial) }
+    var isArabicLayout by remember(isArabicInitial, codeEntry) { mutableStateOf(isArabicInitial && !codeEntry) }
     val rows = if (isArabicLayout) {
         listOf(
-            listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج"),
-            listOf("ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط"),
+            listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج") + if (customEntry) listOf("ذ") else emptyList(),
+            listOf("ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط") + if (customEntry) listOf("أ", "إ", "آ") else emptyList(),
             listOf("ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ", "د")
         )
     } else {
@@ -3848,6 +3875,18 @@ private fun InlineSearchKeyboard(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (codeEntry) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                "1234567890-".forEach { char ->
+                    val key = char.toString()
+                    Box(Modifier.weight(1f).height(25.dp).clip(RoundedCornerShape(6.dp)).background(palette.key)
+                        .clickable { onQueryChange(query + key) }.testTag("custom_language_key_$key"),
+                        contentAlignment = Alignment.Center) {
+                        Text(key, color = palette.text, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         rows.forEach { rowKeys ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3860,7 +3899,8 @@ private fun InlineSearchKeyboard(
                             .height(28.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(palette.key)
-                            .clickable { onQueryChange(query + key) },
+                            .clickable { onQueryChange(query + key) }
+                            .then(if (customEntry) Modifier.testTag("custom_language_key_$key") else Modifier),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(text = key, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -3878,7 +3918,7 @@ private fun InlineSearchKeyboard(
             SearchKeyboardActionKey(if (isArabicLayout) "مسافة" else "Space", palette, Modifier.weight(2.5f)) {
                 onQueryChange(if (query.endsWith(' ')) query else "$query ")
             }
-            SearchKeyboardActionKey(if (isArabicLayout) "EN" else "ع", palette, Modifier.weight(1f)) {
+            if (!codeEntry) SearchKeyboardActionKey(if (isArabicLayout) "EN" else "ع", palette, Modifier.weight(1f)) {
                 isArabicLayout = !isArabicLayout
             }
             SearchKeyboardActionKey(if (isArabicLayout) "تم" else "Done", palette, Modifier.weight(1.4f), onClick = onDone)
@@ -4197,8 +4237,95 @@ private fun KeyboardEmojiPanel(
 }
 
 @Composable
+private fun KeyboardCustomLanguageEditor(
+    palette: ResolvedKeyboardPalette,
+    height: Dp,
+    isArabicUi: Boolean,
+    customLanguages: List<TargetTranslateLanguage>,
+    editing: TargetTranslateLanguage?,
+    onSave: (TargetTranslateLanguage, Boolean) -> Unit,
+    onCancel: () -> Unit
+) {
+    var nameAr by remember(editing) { mutableStateOf(editing?.labelAr.orEmpty()) }
+    var nameEn by remember(editing) { mutableStateOf(editing?.labelEn.orEmpty()) }
+    var code by remember(editing) { mutableStateOf(editing?.code.orEmpty()) }
+    var country by remember(editing) { mutableStateOf(editing?.countryCode.orEmpty()) }
+    var field by remember { mutableIntStateOf(if (isArabicUi) 0 else 1) }
+    var choosingCountry by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val candidate = remember(nameEn, nameAr, code, country) { TargetTranslateLanguage.custom(nameEn, code, nameAr, country) }
+    val duplicate = customLanguages.any { it.code.equals(code.trim(), ignoreCase = true) && it.code != editing?.code }
+    val countries = remember(isArabicUi) {
+        val locale = if (isArabicUi) java.util.Locale.forLanguageTag("ar") else java.util.Locale.ENGLISH
+        java.util.Locale.getISOCountries().sortedBy { java.util.Locale.Builder().setRegion(it).build().getDisplayCountry(locale) }
+    }
+    Column(Modifier.fillMaxWidth().height(height).padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (choosingCountry) (if (isArabicUi) "اختر الدولة" else "Choose country") else (if (isArabicUi) "بيانات اللغة" else "Language details"),
+                color = palette.text, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            if (!choosingCountry) TextButton(onClick = {
+                if (candidate == null || duplicate || country.isEmpty()) error = true
+                else onSave(candidate, editing != null)
+            }, modifier = Modifier.testTag("custom_language_save"), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                Text(if (isArabicUi) "حفظ" else "Save", color = readableColor(palette.accent, palette.background))
+            }
+            IconButton(onClick = { if (choosingCountry) choosingCountry = false else onCancel() }, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.Close, if (isArabicUi) "إلغاء" else "Cancel", tint = palette.text)
+            }
+        }
+        if (choosingCountry) {
+            LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.fillMaxSize().testTag("custom_country_grid"),
+                verticalArrangement = Arrangement.spacedBy(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                items(countries, key = { it }) { region ->
+                    val locale = if (isArabicUi) java.util.Locale.forLanguageTag("ar") else java.util.Locale.ENGLISH
+                    val label = java.util.Locale.Builder().setRegion(region).build().getDisplayCountry(locale)
+                    Text("${TargetTranslateLanguage.countryFlag(region)} $label", color = palette.text, fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(palette.key)
+                            .clickable { country = region; choosingCountry = false; error = false }
+                            .testTag("custom_country_$region").padding(7.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(0, 1, 2).forEach { index ->
+                        val value = when (index) { 0 -> nameAr; 1 -> nameEn; else -> code }
+                        val label = when (index) { 0 -> if (isArabicUi) "الاسم العربي" else "Arabic name"; 1 -> if (isArabicUi) "الاسم الإنجليزي" else "English name"; else -> if (isArabicUi) "الرمز" else "Code" }
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(palette.key)
+                            .border(1.dp, if (field == index) palette.accent else palette.text.copy(alpha = .2f), RoundedCornerShape(8.dp))
+                            .clickable(enabled = index != 2 || editing == null) { field = index; error = false }
+                            .testTag(when (index) { 0 -> "custom_language_name_ar"; 1 -> "custom_language_name"; else -> "custom_language_code" })
+                            .padding(horizontal = 5.dp, vertical = 4.dp)) {
+                            Text(label, color = palette.text.copy(alpha = .75f), fontSize = 9.sp, maxLines = 1)
+                            Text(value.ifBlank { if (index == 2) "pt-BR" else "…" }, color = palette.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                TextButton(onClick = { choosingCountry = true }, modifier = Modifier.testTag("custom_language_country"), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                    Text(if (country.isEmpty()) (if (isArabicUi) "اختر عَلَم الدولة" else "Choose a country flag") else
+                        "${TargetTranslateLanguage.countryFlag(country)} ${java.util.Locale.Builder().setRegion(country).build().getDisplayCountry(if (isArabicUi) java.util.Locale.forLanguageTag("ar") else java.util.Locale.ENGLISH)}",
+                        color = palette.text, fontSize = 11.sp)
+                }
+                if (error) Text(if (isArabicUi) "أدخل الاسمين والرمز واختر الدولة." else "Enter both names and an unused code, and choose a country.",
+                    color = readableColor(Color(0xFFEB5757), palette.background), fontSize = 10.sp)
+                val value = when (field) { 0 -> nameAr; 1 -> nameEn; else -> code }
+                InlineSearchKeyboard(query = value, isArabicInitial = field == 0, palette = palette,
+                    codeEntry = field == 2, customEntry = true,
+                    onQueryChange = { text ->
+                        when (field) { 0 -> nameAr = text.take(60); 1 -> nameEn = text.take(60); else -> code = text.take(35) }
+                        error = false
+                    }, onDone = { field = if (field == 0) 1 else if (editing == null) 2 else 1 })
+            }
+        }
+    }
+}
+
+@Composable
 private fun KeyboardTranslateTargetPanel(
     selected: TargetTranslateLanguage,
+    customLanguages: List<TargetTranslateLanguage>,
+    onAddCustom: (TargetTranslateLanguage, Boolean) -> Unit,
     palette: ResolvedKeyboardPalette,
     height: Dp,
     isArabicUi: Boolean,
@@ -4208,12 +4335,20 @@ private fun KeyboardTranslateTargetPanel(
     var showAllLanguages by remember(selected) { mutableStateOf(false) }
     var searchQuery by remember(selected) { mutableStateOf("") }
     var searchKeyboardVisible by remember(selected) { mutableStateOf(false) }
+    var addingCustom by remember { mutableStateOf(false) }
+    var editingCustom by remember { mutableStateOf<TargetTranslateLanguage?>(null) }
+    if (addingCustom) {
+        KeyboardCustomLanguageEditor(palette, height, isArabicUi, customLanguages, editingCustom,
+            onSave = { language, replacing -> onAddCustom(language, replacing); addingCustom = false },
+            onCancel = { addingCustom = false })
+        return
+    }
     val normalizedQuery = searchQuery.trim()
-    val visibleLanguages = remember(selected, showAllLanguages, normalizedQuery) {
-        val candidates = if (showAllLanguages || normalizedQuery.isNotEmpty()) TargetTranslateLanguage.entries
-        else TargetTranslateLanguage.quickChoices
+    val visibleLanguages = remember(selected, showAllLanguages, normalizedQuery, customLanguages) {
+        val candidates = (if (showAllLanguages || normalizedQuery.isNotEmpty()) TargetTranslateLanguage.entries
+        else TargetTranslateLanguage.quickChoices) + customLanguages
         if (normalizedQuery.isEmpty()) {
-            listOf(selected) + candidates.filterNot { it == selected }
+            listOf(selected) + candidates.filterNot { it.code.equals(selected.code, ignoreCase = true) }
         } else {
             candidates.filter { language ->
                 language.labelAr.contains(normalizedQuery, ignoreCase = true) ||
@@ -4240,6 +4375,15 @@ private fun KeyboardTranslateTargetPanel(
                 fontFamily = LocalBayanFontFamily.current,
                 modifier = Modifier.weight(1f)
             )
+            Surface(
+                onClick = { editingCustom = null; addingCustom = true },
+                modifier = Modifier.testTag("translation_add_custom"),
+                shape = RoundedCornerShape(8.dp), color = palette.specialKey
+            ) {
+                Text(if (isArabicUi) "لغة مخصصة" else "Custom", color = palette.text, fontSize = 10.sp,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp))
+            }
+            Spacer(Modifier.width(4.dp))
             Surface(
                 onClick = { showAllLanguages = !showAllLanguages },
                 shape = RoundedCornerShape(8.dp),
@@ -4406,48 +4550,57 @@ private fun KeyboardTranslateTargetPanel(
                 )
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(visibleLanguages) { lang ->
-                    val isSelected = lang == selected
-                    Row(
-                        modifier = Modifier
-                            .testTag("translation_target_${lang.code}")
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) palette.accent else palette.key)
-                            .border(
-                                width = 0.7.dp,
-                                color = if (isSelected) palette.accent else palette.text.copy(alpha = 0.12f),
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onSelect(lang) }
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(text = lang.flagEmoji, fontSize = 18.sp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = lang.labelAr,
-                                color = readableColor(if (isSelected) Color.White else palette.text, if (isSelected) palette.accent else palette.key, palette.background),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = LocalBayanFontFamily.current,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = lang.labelEn,
-                                color = readableColor(if (isSelected) Color.White else palette.text, if (isSelected) palette.accent else palette.key, palette.background),
-                                fontSize = 10.sp,
-                                fontFamily = LocalBayanFontFamily.current,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+            val cardDirection = LocalLayoutDirection.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxSize().testTag("translation_targets_grid")
+                ) {
+                    items(visibleLanguages, key = { it.code.lowercase(java.util.Locale.ROOT) }) { lang ->
+                        val isSelected = lang.code.equals(selected.code, ignoreCase = true)
+                        CompositionLocalProvider(LocalLayoutDirection provides cardDirection) {
+                            Row(
+                                modifier = Modifier
+                                    .testTag("translation_target_${lang.code}")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) palette.accent else palette.key)
+                                    .border(
+                                        width = 0.7.dp,
+                                        color = if (isSelected) palette.accent else palette.text.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { onSelect(lang) }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(text = lang.flagEmoji, fontSize = 18.sp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = lang.labelAr,
+                                        color = readableColor(if (isSelected) Color.White else palette.text, if (isSelected) palette.accent else palette.key, palette.background),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = LocalBayanFontFamily.current,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = lang.labelEn,
+                                        color = readableColor(if (isSelected) Color.White else palette.text, if (isSelected) palette.accent else palette.key, palette.background),
+                                        fontSize = 10.sp,
+                                        fontFamily = LocalBayanFontFamily.current,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (lang.isCustom) IconButton(onClick = { editingCustom = lang; addingCustom = true },
+                                    modifier = Modifier.size(28.dp).testTag("edit_translation_target_${lang.code}")) {
+                                    Icon(Icons.Rounded.Edit, if (isArabicUi) "تعديل اللغة" else "Edit language", tint = if (isSelected) readableColor(Color.White, palette.accent, palette.background) else palette.text, modifier = Modifier.size(15.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -5250,6 +5403,10 @@ private fun KeyboardToolbarCustomizePanel(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+internal fun translationTargetIsRtl(language: TargetTranslateLanguage?, text: String): Boolean =
+    language == TargetTranslateLanguage.ARABIC || language == TargetTranslateLanguage.URDU ||
+        (language?.isCustom == true && !java.text.Bidi(text, java.text.Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight())
+
 @Composable
 private fun KeyboardProofreadDiffPanel(
     review: ProofreadDiffReview,
@@ -5308,8 +5465,7 @@ private fun KeyboardProofreadDiffPanel(
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         val isTranslation = review.targetLanguage != null
-        val targetIsRtl = review.targetLanguage == TargetTranslateLanguage.ARABIC ||
-            review.targetLanguage == TargetTranslateLanguage.URDU
+        val targetIsRtl = translationTargetIsRtl(review.targetLanguage, review.correctedText)
         // Keep the close action outside the scrolling viewport so it remains visible.
         // RTL keeps the initial viewport anchored at the right edge like the reference UI.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

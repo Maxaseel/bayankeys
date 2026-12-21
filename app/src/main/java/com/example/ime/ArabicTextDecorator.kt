@@ -8,21 +8,37 @@ object ArabicTextDecorator {
     private const val SOURCE_SAMPLE = "زخرفة الكتابة"
     private const val ARABIZI_STYLE_INDEX = 11
 
-    // Canonical 31-letter Arabic order for full decoration maps (1-to-1 with decoration_id "0" order).
+    // The first map defines the source-letter order for every supplied style.
     private val DECORATION_BASE_ORDER = listOf(
-        "ص", "ض", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط", "ئ", "و", "ظ", "ذ", "د", "ز", "ر", "ؤ", "ة"
+        "ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط", "ئ", "ؤ", "ظ", "ذ", "د", "ز", "ر", "و", "ة"
     )
 
-    internal fun loadStyle41Map(assetJson: String): Map<String, String> {
+    internal fun loadStyleMaps(assetJson: String): Map<Int, Map<String, String>> {
         val styles = JSONArray(assetJson)
+        val result = mutableMapOf<Int, Map<String, String>>()
         for (index in 0 until styles.length()) {
             val style = styles.getJSONObject(index)
-            if (style.optString("decoration_id") != "41") continue
+            val id = style.getString("decoration_id").toInt()
             val replacements = style.getString("decoration_characters").split('-')
-            require(replacements.size == DECORATION_BASE_ORDER.size && replacements.none { it.isBlank() })
-            return DECORATION_BASE_ORDER.zip(replacements).associate { (src, dst) -> normalizedKey(src) to dst }
+            require(id in 0..41 && id !in result && replacements.size == DECORATION_BASE_ORDER.size && replacements.none { it.isBlank() })
+            if (id == 0) require(replacements == DECORATION_BASE_ORDER)
+            result[id] = DECORATION_BASE_ORDER.zip(replacements).associate { (src, dst) -> normalizedKey(src) to attachLeadingMarks(dst) }
         }
-        error("Missing Arabic decoration style 41")
+        require(result.keys == (0..41).toSet()) { "Incomplete Arabic decoration maps" }
+        return result
+    }
+
+    internal fun loadStyle41Map(assetJson: String): Map<String, String> {
+        return loadStyleMaps(assetJson).getValue(41)
+    }
+
+    private fun attachLeadingMarks(value: String): String {
+        var prefixEnd = 0
+        while (prefixEnd < value.length && isCombiningMark(value.codePointAt(prefixEnd)))
+            prefixEnd += Character.charCount(value.codePointAt(prefixEnd))
+        if (prefixEnd == 0 || prefixEnd == value.length) return value
+        val baseEnd = prefixEnd + Character.charCount(value.codePointAt(prefixEnd))
+        return value.substring(prefixEnd, baseEnd) + value.substring(0, prefixEnd) + value.substring(baseEnd)
     }
 
     private data class LetterToken(
@@ -48,11 +64,16 @@ object ArabicTextDecorator {
         styleIndex: Int,
         styleExamples: List<String>,
         enabled: Boolean = true,
-        style41Map: Map<String, String> = emptyMap()
+        style41Map: Map<String, String> = emptyMap(),
+        styleMaps: Map<Int, Map<String, String>> = emptyMap()
     ): String {
         if (!enabled || text.isEmpty() || styleIndex <= 0) return text
+        styleMaps[styleIndex]?.let {
+            return applyFullMap(text, it, stripArabicMarks = styleIndex == 41 || styleIndex == ARABIZI_STYLE_INDEX,
+                arabiziFallback = styleIndex == ARABIZI_STYLE_INDEX)
+        }
         if (styleIndex == ARABIZI_STYLE_INDEX) return arabizi(text)
-        if (styleIndex == 41) return if (style41Map.isNotEmpty()) applyFullMap(text, style41Map) else text
+        if (styleIndex == 41) return if (style41Map.isNotEmpty()) applyFullMap(text, style41Map, stripArabicMarks = true) else text
         if (styleIndex >= styleExamples.size) return text
 
         val sample = styleExamples[styleIndex]
@@ -138,22 +159,36 @@ object ArabicTextDecorator {
         return result.toString()
     }
 
-    private fun applyFullMap(text: String, map: Map<String, String>): String {
+    private fun applyFullMap(text: String, map: Map<String, String>, stripArabicMarks: Boolean, arabiziFallback: Boolean = false): String {
         val result = StringBuilder(text.length + 8)
+        fun mapped(character: String): String = map[normalizedKey(character)] ?: if (arabiziFallback) arabizi(character) else character
         var index = 0
+        var previousArabicLetter = false
         while (index < text.length) {
             val codePoint = text.codePointAt(index)
             val width = Character.charCount(codePoint)
             when {
                 isArabicLetter(codePoint) -> {
                     val raw = String(Character.toChars(codePoint))
-                    val key = normalizedKey(raw)
-                    result.append(map[key] ?: raw)
+                    val normalized = Normalizer.normalize(raw, Normalizer.Form.NFKC)
+                    if (normalized.codePointCount(0, normalized.length) > 1) {
+                        var offset = 0
+                        while (offset < normalized.length) {
+                            val part = normalized.codePointAt(offset)
+                            val character = String(Character.toChars(part))
+                            if (isArabicLetter(part)) result.append(mapped(character))
+                            else if (!stripArabicMarks || !isCombiningMark(part)) result.append(character)
+                            offset += Character.charCount(part)
+                        }
+                    } else {
+                        result.append(mapped(raw))
+                    }
+                    previousArabicLetter = true
                 }
-                isCombiningMark(codePoint) -> {
-                    // Drop tashkeel/marks for this dotless style to keep output clean.
+                isCombiningMark(codePoint) -> if (!stripArabicMarks || !previousArabicLetter) {
+                    result.appendCodePoint(codePoint)
                 }
-                else -> result.appendCodePoint(codePoint)
+                else -> { result.appendCodePoint(codePoint); previousArabicLetter = false }
             }
             index += width
         }

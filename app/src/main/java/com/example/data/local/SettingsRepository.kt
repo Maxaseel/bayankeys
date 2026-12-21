@@ -59,12 +59,22 @@ class SettingsRepository(private val context: Context) {
     private fun fontFile(id: String?) = importedFontFiles.file(id)
     val importedFontsFlow = context.bayanDataStore.data.map { prefs -> importedFontFiles.decode(prefs[Keys.IMPORTED_FONTS]) }
 
-    suspend fun importFont(uri: Uri): ImportedFont {
+    suspend fun importFont(uri: Uri): ImportedFont = importFontResult(uri).font
+
+    private suspend fun importFontResult(uri: Uri): ImportedFonts.ImportResult {
         val existing = importedFontsFlow.first().filter { fontFile(it.id) != null }
-        val added = importedFontFiles.import(uri, existing)
+        val initial = importedFontFiles.import(uri, existing)
+        if (!initial.added) return initial
+        val added = initial.font
+        var result = initial
         try {
             context.bayanDataStore.edit { prefs ->
                 val current = importedFontFiles.decode(prefs[Keys.IMPORTED_FONTS]).filter { fontFile(it.id) != null }
+                val duplicate = importedFontFiles.findDuplicate(checkNotNull(fontFile(added.id)), current)
+                if (duplicate != null) {
+                    result = ImportedFonts.ImportResult(duplicate, false)
+                    return@edit
+                }
                 require(current.size < ImportedFonts.MAX_FONTS)
                 val total = (current + added).sumOf { font ->
                     (fontFile(font.id) ?: error("Missing font")).length()
@@ -74,11 +84,63 @@ class SettingsRepository(private val context: Context) {
                 prefs[Keys.CUSTOM_FONT_ID] = added.id
                 prefs[Keys.FONT_STYLE] = KeyboardFontStyle.CUSTOM.id
             }
-            return added
+            if (!result.added) fontFile(added.id)?.delete()
+            return result
         } catch (error: Exception) {
             fontFile(added.id)?.delete()
             throw error
         }
+    }
+
+    suspend fun importFonts(uris: List<Uri>): com.example.data.model.FontImportSummary {
+        var added = 0
+        var duplicates = 0
+        var failed = 0
+        for (uri in uris) {
+            try {
+                if (importFontResult(uri).added) added++ else duplicates++
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { failed++ }
+        }
+        return com.example.data.model.FontImportSummary(added, duplicates, failed)
+    }
+
+    suspend fun deleteImportedFont(id: String) {
+        var removed = false
+        context.bayanDataStore.edit { prefs ->
+            val current = importedFontFiles.decode(prefs[Keys.IMPORTED_FONTS])
+            if (current.none { it.id == id }) return@edit
+            prefs[Keys.IMPORTED_FONTS] = importedFontFiles.encode(current.filterNot { it.id == id })
+            if (prefs[Keys.CUSTOM_FONT_ID] == id) {
+                prefs.remove(Keys.CUSTOM_FONT_ID)
+                if (prefs[Keys.FONT_STYLE] == KeyboardFontStyle.CUSTOM.id) prefs[Keys.FONT_STYLE] = KeyboardFontStyle.CAIRO.id
+            }
+            val themes = decodeUserKeyboardThemes(prefs[Keys.USER_KEYBOARD_THEMES].orEmpty()).map { theme ->
+                if (theme.config.customFontId != id) theme else theme.copy(config = theme.config.copy(
+                    fontStyle = if (theme.config.fontStyle == KeyboardFontStyle.CUSTOM) KeyboardFontStyle.CAIRO else theme.config.fontStyle,
+                    customFontId = null, customFontPath = null))
+            }
+            prefs[Keys.USER_KEYBOARD_THEMES] = encodeUserKeyboardThemes(themes)
+            val profiles = readProfiles(prefs[Keys.KEYBOARD_PROFILES])
+            profiles.forEach { profile ->
+                val values = profile.optJSONArray("values") ?: return@forEach
+                val referencesFont = (0 until values.length()).any { index ->
+                    values.optJSONObject(index)?.let { it.optString("name") == Keys.CUSTOM_FONT_ID.name && it.optString("value") == id } == true
+                }
+                if (referencesFont) {
+                    for (index in values.length() - 1 downTo 0) {
+                        val entry = values.optJSONObject(index) ?: continue
+                        if (entry.optString("name") == Keys.CUSTOM_FONT_ID.name) values.remove(index)
+                        else if (entry.optString("name") == Keys.FONT_STYLE.name && entry.optString("value") == KeyboardFontStyle.CUSTOM.id)
+                            entry.put("value", KeyboardFontStyle.CAIRO.id)
+                    }
+                }
+            }
+            prefs[Keys.KEYBOARD_PROFILES] = JSONArray(profiles).toString()
+            removed = true
+        }
+        if (removed) fontFile(id)?.delete()
     }
 
     suspend fun selectImportedFont(id: String) {
@@ -184,6 +246,7 @@ class SettingsRepository(private val context: Context) {
         fun translationKeyFor(id: String) = stringPreferencesKey("translation_saved_key_$id")
         fun translationEndpointFor(id: String) = stringPreferencesKey("translation_saved_endpoint_$id")
         val TARGET_TRANSLATE_LANG = stringPreferencesKey("target_translate_lang")
+        val CUSTOM_TRANSLATION_LANGUAGES = stringPreferencesKey("custom_translation_languages")
 
         // Toolbar Icon Visibility & Order
         val TB_ORDER = stringPreferencesKey("tb_order")
@@ -351,6 +414,42 @@ class SettingsRepository(private val context: Context) {
         KeyboardLanguage.fromCode(prefs[Keys.ACTIVE_LANGUAGE])
     }
 
+    private fun readCustomTranslationLanguages(raw: String?): List<TargetTranslateLanguage> = runCatching {
+        val array = JSONArray(raw ?: "[]")
+        (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.let {
+                val name = it.optString("name")
+                TargetTranslateLanguage.custom(name, it.optString("code"), it.optString("nameAr", name), it.optString("country"))
+            }
+        }.distinctBy { it.code.lowercase(java.util.Locale.ROOT) }
+    }.getOrDefault(emptyList())
+
+    val customTranslationLanguagesFlow: Flow<List<TargetTranslateLanguage>> = context.bayanDataStore.data.map {
+        readCustomTranslationLanguages(it[Keys.CUSTOM_TRANSLATION_LANGUAGES])
+    }
+
+    suspend fun addCustomTranslationLanguage(name: String, code: String): Boolean {
+        val language = TargetTranslateLanguage.custom(name, code) ?: return false
+        return saveCustomTranslationLanguage(language, replaceExisting = false)
+    }
+
+    suspend fun saveCustomTranslationLanguage(language: TargetTranslateLanguage, replaceExisting: Boolean = false): Boolean {
+        val validated = TargetTranslateLanguage.custom(language.labelEn, language.code, language.labelAr, language.countryCode) ?: return false
+        var added = false
+        context.bayanDataStore.edit { prefs ->
+            val current = readCustomTranslationLanguages(prefs[Keys.CUSTOM_TRANSLATION_LANGUAGES])
+            val exists = current.any { it.code.equals(validated.code, ignoreCase = true) }
+            if (!exists || replaceExisting) {
+                val updated = if (exists) current.map { if (it.code.equals(validated.code, ignoreCase = true)) validated else it } else current + validated
+                prefs[Keys.CUSTOM_TRANSLATION_LANGUAGES] = JSONArray(updated.map {
+                    JSONObject().put("name", it.labelEn).put("nameAr", it.labelAr).put("code", it.code).put("country", it.countryCode)
+                }).toString()
+                added = true
+            }
+        }
+        return added
+    }
+
     val aiConfigFlow: Flow<AiProviderConfig> = context.bayanDataStore.data.map { prefs ->
         val provider = prefs[Keys.AI_PROVIDER]?.let { AiProviderType.fromId(it) } ?: AiProviderType.EXAM1
         val customId = prefs[Keys.ACTIVE_CUSTOM_ID]?.takeIf { it > 0L }
@@ -374,7 +473,9 @@ class SettingsRepository(private val context: Context) {
             translationEndpoint = prefs[Keys.TRANSLATION_ENDPOINT] ?: tProvider.defaultEndpoint.ifBlank {
                 TranslationProviderType.GOOGLE_TRANSLATE.defaultEndpoint
             },
-            defaultTargetLanguage = TargetTranslateLanguage.fromCode(prefs[Keys.TARGET_TRANSLATE_LANG]),
+            defaultTargetLanguage = TargetTranslateLanguage.fromCode(
+                prefs[Keys.TARGET_TRANSLATE_LANG], readCustomTranslationLanguages(prefs[Keys.CUSTOM_TRANSLATION_LANGUAGES])
+            ),
             youSearchApiKey = prefs[Keys.YOU_SEARCH_API_KEY].orEmpty()
         )
     }

@@ -1,12 +1,13 @@
 package com.example.ui.components.common
 
 import android.os.CancellationSignal
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import android.os.SystemClock
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,8 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -32,8 +35,9 @@ import kotlinx.coroutines.delay
 import kotlin.math.floor
 
 @Composable
-internal fun VaultAccess(lock: VaultLock?, isAr: Boolean, duration: Int, onClose: () -> Unit, content: @Composable () -> Unit) {
+internal fun VaultAccess(lock: VaultLock?, isAr: Boolean, duration: Int, onClose: () -> Unit, onReset: ((String) -> Unit)? = null, content: @Composable () -> Unit) {
     var openedAt by remember(lock) { mutableStateOf<Long?>(null) }
+    var recovering by remember(lock) { mutableStateOf(false) }
     val remaining = openedAt?.let {
         com.example.ime.vaultRemainingMillis(it, SystemClock.elapsedRealtime(), duration)
     }
@@ -46,7 +50,15 @@ internal fun VaultAccess(lock: VaultLock?, isAr: Boolean, duration: Int, onClose
     if (lock?.enabled == false || (remaining ?: 0) > 0) {
         content()
     } else {
-        VaultChallenge(lock, isAr, onClose, onApproved = { openedAt = SystemClock.elapsedRealtime() })
+        if (recovering) {
+            VaultSetup(isAr, { recovering = false }, onSaved = { encoded ->
+                onReset?.invoke(encoded)
+                recovering = false
+            })
+        } else {
+            VaultChallenge(lock, isAr, onClose, onRecovered = onReset?.let { { recovering = true } },
+                onApproved = { openedAt = SystemClock.elapsedRealtime() })
+        }
     }
 }
 
@@ -54,20 +66,38 @@ internal fun VaultAccess(lock: VaultLock?, isAr: Boolean, duration: Int, onClose
 internal fun VaultChallenge(
     lock: VaultLock?, isAr: Boolean, onClose: () -> Unit,
     externalBusy: Boolean = false, externalFailed: Boolean = false,
-    onSystemPrompt: ((disable: Boolean) -> Unit)? = null,
+    onSystemPrompt: ((disable: Boolean, recovery: Boolean) -> Unit)? = null,
+    onRecovered: (() -> Unit)? = null,
     onDisable: (() -> Unit)? = null,
     scrollContent: Boolean = true,
     onApproved: () -> Unit
 ) {
     var disabling by remember(lock) { mutableStateOf(false) }
     var busy by remember(lock) { mutableStateOf(false) }
+    var enteringRecoveryCode by remember(lock) { mutableStateOf(false) }
     var failed by remember(lock) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var signal by remember { mutableStateOf<CancellationSignal?>(null) }
+    val deviceSecure = canUseVaultDeviceCredential(context)
+    var signal by remember(lock) { mutableStateOf<CancellationSignal?>(null) }
     DisposableEffect(lock) { onDispose { signal?.cancel() } }
     fun approved() {
         if (disabling && onDisable != null) onDisable() else onApproved()
+    }
+    fun prompt(recovery: Boolean) {
+        failed = false
+        if (onSystemPrompt != null) {
+            onSystemPrompt(disabling && !recovery, recovery)
+        } else {
+            busy = true
+            signal = requestVaultDeviceCredential(context, isAr) { ok ->
+                busy = false
+                failed = !ok
+                if (ok) {
+                    if (recovery) onRecovered?.invoke() else approved()
+                }
+            }
+        }
     }
     VaultForm(scrollContent) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -78,42 +108,59 @@ internal fun VaultChallenge(
         }
         if (failed || externalFailed) Text(pick(isAr, "تعذر التحقق. تحقق من اختيارك أو انتظر قليلاً ثم حاول مجدداً.", "Could not verify. Check your entry or wait briefly and try again."))
         @Composable
-        fun passwordEntry(credential: VaultLock) {
-            InlineVaultEntry(credential.method, isAr, busy || externalBusy) { value ->
+        fun ColumnScope.passwordEntry(credential: VaultLock, recovery: Boolean = false) {
+            InlineVaultEntry(credential.method, isAr, busy || externalBusy, digitsOnly = recovery) { value ->
                 busy = true
                 failed = false
                 scope.launch {
                     val matched = LocalVaultCredential.verify(credential, value)
                     busy = false
                     failed = !matched
-                    if (matched) approved()
+                    if (matched) {
+                        if (recovery) onRecovered?.invoke() else approved()
+                    }
                 }
             }
         }
-        when (lock?.method) {
+        val recoveryCredential = lock?.recoveryCredential
+        if (enteringRecoveryCode && recoveryCredential != null) {
+            Text(pick(isAr, "أدخل رمز الاسترداد المكوّن من ١٦ رقماً", "Enter your 16-digit recovery code"))
+            key("recovery-code") { passwordEntry(recoveryCredential, recovery = true) }
+        } else when (lock?.method) {
             VaultMethod.PASSWORD, VaultMethod.PATTERN -> passwordEntry(lock)
             VaultMethod.BIOMETRIC, VaultMethod.DEVICE -> {
-                Button(enabled = !busy && !externalBusy, onClick = {
-                failed = false
-                if (onSystemPrompt != null) onSystemPrompt(disabling)
-                else {
-                    busy = true
-                    signal = requestVaultAuthentication(context, isAr, lock.method) { ok ->
-                        busy = false
-                        failed = !ok
-                        if (ok) approved()
-                    }
-                }
-                }) { Text(if (lock.method == VaultMethod.BIOMETRIC) pick(isAr, "التحقق بالبصمة", "Use biometrics") else pick(isAr, "فتح الخزنة", "Unlock vault")) }
-                lock.biometricFallback?.let { fallback ->
+                val fallback = lock.biometricFallback
+                if (fallback != null) {
                     Text(pick(isAr, "أو أدخل كلمة المرور البديلة", "Or enter the backup password"))
                     passwordEntry(VaultLock(true, fallback))
+                } else {
+                    Button(enabled = deviceSecure && !busy && !externalBusy, onClick = { prompt(false) }) {
+                        Text(pick(isAr, "فتح بقفل الجهاز", "Unlock with device screen lock"))
+                    }
+                    if (!deviceSecure) Text(pick(isAr, "يلزم قفل شاشة على أندرويد 11 أو أحدث.", "A screen lock on Android 11 or later is required."))
                 }
             }
             null -> Unit
         }
+        if (lock?.enabled == true && onRecovered != null) {
+            TextButton(enabled = !busy && !externalBusy && (recoveryCredential != null || deviceSecure), onClick = {
+                failed = false
+                if (recoveryCredential != null) enteringRecoveryCode = !enteringRecoveryCode else prompt(true)
+            }) {
+                Text(if (enteringRecoveryCode) pick(isAr, "العودة إلى فتح الخزنة", "Back to unlock")
+                    else pick(isAr, "نسيت النقش أو كلمة المرور؟", "Forgot your pattern or password?"))
+            }
+            if (enteringRecoveryCode && deviceSecure) {
+                TextButton(enabled = !busy && !externalBusy, onClick = { prompt(true) }) {
+                    Text(pick(isAr, "الاسترداد بقفل الجهاز", "Recover with device screen lock"))
+                }
+            }
+            if (!deviceSecure && recoveryCredential == null) Text(pick(isAr,
+                "لا يوجد رمز استرداد محفوظ. يلزم قفل شاشة على أندرويد 11 أو أحدث للاسترداد.",
+                "No recovery code is saved. Recovery requires a screen lock on Android 11 or later."))
+        }
         Row {
-            if (onDisable != null && lock?.enabled == true) {
+            if (!enteringRecoveryCode && onDisable != null && lock?.enabled == true) {
                 TextButton(enabled = !busy && !externalBusy, onClick = { disabling = !disabling }) {
                     Text(if (disabling) pick(isAr, "طلب إلغاء القفل ✓", "Disable requested ✓")
                         else pick(isAr, "إلغاء القفل", "Disable lock"))
@@ -130,37 +177,25 @@ internal fun VaultLockSetting(
 ) {
     var action by remember(lock) { mutableIntStateOf(0) }
     var changing by remember(lock) { mutableStateOf(false) }
-    var addingFallback by remember(lock) { mutableStateOf(false) }
     var durations by remember { mutableStateOf(false) }
     // The host owns vertical scrolling so the forms receive bounded constraints.
     when {
-        addingFallback -> VaultSetup(
-            isAr, { addingFallback = false; action = 0 }, initialMethod = VaultMethod.PASSWORD,
-            isBiometricFallback = true, scrollContent = false, onSaved = { onChange(true, "BIOMETRIC:$it") }
-        )
         changing -> VaultSetup(isAr, { changing = false; action = 0 }, scrollContent = false, onSaved = { onChange(true, it) })
         action != 0 -> VaultChallenge(lock, isAr, { action = 0 }, scrollContent = false, onApproved = {
             when (action) {
                 1 -> changing = true
-                3 -> addingFallback = true
                 else -> onChange(false, null)
             }
         })
         else -> Column(modifier = Modifier.fillMaxWidth()) {
             if (lock.enabled) {
                 Text(when (lock.method) {
-                    VaultMethod.BIOMETRIC -> pick(isAr, "البصمة", "Biometrics")
+                    VaultMethod.BIOMETRIC -> pick(isAr, "قفل سابق — اختر قفلاً جديداً", "Legacy lock — choose a new lock")
                     VaultMethod.PASSWORD -> pick(isAr, "كلمة مرور", "Password")
                     VaultMethod.PATTERN -> pick(isAr, "نقش", "Pattern")
                     VaultMethod.DEVICE -> pick(isAr, "قفل الجهاز", "Device lock")
                 })
                 TextButton(onClick = { action = 1 }) { Text(pick(isAr, "تغيير نوع القفل", "Change lock method")) }
-                if (lock.method == VaultMethod.BIOMETRIC) {
-                    TextButton(onClick = { action = 3 }) {
-                        Text(if (lock.biometricFallback == null) pick(isAr, "إضافة كلمة مرور بديلة", "Add backup password")
-                            else pick(isAr, "تغيير كلمة المرور البديلة", "Change backup password"))
-                    }
-                }
                 TextButton(onClick = { action = 2 }) { Text(pick(isAr, "إلغاء قفل الخزنة", "Disable vault lock")) }
                 TextButton(onClick = { durations = !durations }) {
                     Text(pick(isAr, "مدة فتح الخزنة: $duration ثانية", "Unlock duration: $duration seconds"))
@@ -179,46 +214,37 @@ internal fun VaultLockSetting(
 @Composable
 internal fun VaultSetup(
     isAr: Boolean, onClose: () -> Unit,
-    onBiometric: (() -> Unit)? = null,
-    initialMethod: VaultMethod? = null,
-    isBiometricFallback: Boolean = false,
     scrollContent: Boolean = true,
     onSaved: (String) -> Unit
 ) {
-    var method by remember { mutableStateOf(initialMethod) }
-    var biometricFallback by remember { mutableStateOf(isBiometricFallback) }
+    var method by remember { mutableStateOf<VaultMethod?>(null) }
     var first by remember(method) { mutableStateOf<String?>(null) }
     var failed by remember(method) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var signal by remember { mutableStateOf<CancellationSignal?>(null) }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    DisposableEffect(Unit) { onDispose { signal?.cancel() } }
+    var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
     VaultForm(scrollContent) {
+        val recovery = pending
+        if (recovery != null) {
+            Text(pick(isAr, "رمز استرداد الخزنة", "Vault recovery code"), style = MaterialTheme.typography.titleMedium)
+            Text(pick(isAr, "احتفظ بهذا الرمز خارج التطبيق. سيُعرض الآن فقط.", "Save this code outside the app. It is shown only now."))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(recovery.first.chunked(4).joinToString(" "), style = MaterialTheme.typography.titleLarge)
+            }
+            Button(onClick = { onSaved(recovery.second); pending = null }) {
+                Text(pick(isAr, "حفظت الرمز — تفعيل القفل", "I saved the code — enable lock"))
+            }
+            TextButton(onClick = { pending = null; onClose() }) { Text(pick(isAr, "إلغاء", "Cancel")) }
+            return@VaultForm
+        }
         Text(pick(isAr, "اختر قفل خزنة كلمات المرور", "Choose a vault lock"))
         if (failed) Text(pick(isAr, "تعذر التحقق أو الإدخال غير مطابق.", "Verification failed or entries don't match."))
         when (val selected = method) {
             null -> {
                 TextButton(enabled = !busy, onClick = { method = VaultMethod.PASSWORD }) { Text(pick(isAr, "كلمة مرور", "Password")) }
                 TextButton(enabled = !busy, onClick = { method = VaultMethod.PATTERN }) { Text(pick(isAr, "نقش", "Pattern")) }
-                TextButton(enabled = !busy, onClick = {
-                    if (onBiometric != null) onBiometric()
-                    else {
-                        busy = true
-                        failed = false
-                        signal = requestVaultAuthentication(context, isAr, VaultMethod.BIOMETRIC) {
-                            busy = false
-                            failed = !it
-                            if (it) {
-                                biometricFallback = true
-                                method = VaultMethod.PASSWORD
-                            }
-                        }
-                    }
-                }) { Text(pick(isAr, "بصمة", "Biometrics")) }
             }
             else -> {
-                if (biometricFallback) Text(pick(isAr, "أنشئ كلمة مرور بديلة للبصمة", "Create a backup password for biometrics"))
                 Text(if (first != null) pick(isAr, "أعد الإدخال للتأكيد", "Enter again to confirm")
                     else if (selected == VaultMethod.PASSWORD) pick(isAr, "أدخل ٨ أحرف أو أكثر", "Enter at least 8 characters")
                     else pick(isAr, "صِل ست نقاط مختلفة على الأقل", "Connect at least six distinct dots"))
@@ -233,22 +259,23 @@ internal fun VaultSetup(
                         busy = true
                         scope.launch {
                             val encoded = try {
-                                LocalVaultCredential.create(selected, value)
+                                val code = LocalVaultCredential.newRecoveryCode()
+                                val primary = LocalVaultCredential.create(selected, value)
+                                val backup = LocalVaultCredential.create(VaultMethod.PASSWORD, code)
+                                code to "$primary|$backup"
                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
                                 null
                             }
                             busy = false
-                            if (encoded == null) failed = true else onSaved(
-                                if (biometricFallback && !isBiometricFallback) "BIOMETRIC:$encoded" else encoded
-                            )
+                            if (encoded == null) failed = true else pending = encoded
                         }
                     }
                 }
             }
         }
-        TextButton(onClick = { if (method != null && !busy && initialMethod == null && !biometricFallback) method = null else onClose() }) {
+        TextButton(onClick = { if (method != null && !busy) method = null else onClose() }) {
             Text(pick(isAr, "رجوع", "Back"))
         }
     }
@@ -257,21 +284,23 @@ internal fun VaultSetup(
 @Composable
 private fun VaultForm(scrollContent: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val scrollModifier = if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier
-    Column(Modifier.padding(8.dp).then(scrollModifier), content = content)
+    Column(Modifier.fillMaxWidth().padding(8.dp).then(scrollModifier), content = content)
 }
 
 @Composable
-private fun InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, submit: (String) -> Unit) {
+private fun ColumnScope.InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, digitsOnly: Boolean = false, submit: (String) -> Unit) {
     var value by remember(method) { mutableStateOf("") }
     fun add(key: String) {
-        if (!busy && value.length + key.length <= 64) value += key
+        if (!busy && value.length + key.length <= (if (digitsOnly) 16 else 64)) value += key
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         if (method == VaultMethod.PATTERN) {
             val appendDot = { dot: String -> if (dot !in value) add(dot) }
-            val lineColor = MaterialTheme.colorScheme.primary.copy(alpha = .5f)
+            val lineColor = MaterialTheme.colorScheme.onSurfaceVariant
+            val patternBackground = MaterialTheme.colorScheme.surfaceVariant
             Column(
-                Modifier.width(144.dp).height(132.dp).drawBehind {
+                Modifier.align(Alignment.CenterHorizontally).widthIn(max = 280.dp).fillMaxWidth(.88f)
+                    .height(210.dp).clip(MaterialTheme.shapes.large).background(patternBackground).drawBehind {
                     fun center(dot: Char): Offset {
                         val index = dot.digitToInt() - 1
                         return Offset((index % 3 + .5f) * size.width / 3, (index / 3 + .5f) * size.height / 3)
@@ -295,14 +324,25 @@ private fun InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, 
                         for (step in 0..steps) track(from + delta * (step.toFloat() / steps))
                     }
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val start = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                        if (start != null) {
-                            value = ""
-                            trackLine(down.position, start.position)
-                            drag(start.id) { change ->
-                                trackLine(change.previousPosition, change.position)
-                                change.consume()
+                        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                        down.consume()
+                        var last = down.position
+                        var dragging = false
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                .firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            if (!change.pressed) {
+                                if (!dragging) track(down.position)
+                                break
+                            }
+                            if (!dragging && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                dragging = true
+                                value = ""
+                            }
+                            if (dragging) {
+                                trackLine(last, change.position)
+                                last = change.position
                             }
                         }
                     }
@@ -312,10 +352,13 @@ private fun InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, 
                     Row(Modifier.weight(1f)) {
                         (1..3).forEach { col ->
                             val dot = (row * 3 + col).toString()
-                            Box(Modifier.weight(1f).fillMaxHeight().clickable(enabled = !busy) { appendDot(dot) }
-                                .semantics { contentDescription = pick(isAr, "النقطة $dot", "Dot $dot") },
+                            Box(Modifier.weight(1f).fillMaxHeight().semantics {
+                                contentDescription = pick(isAr, "النقطة $dot", "Dot $dot")
+                                if (!busy) onClick { appendDot(dot); true }
+                            },
                                 contentAlignment = Alignment.Center) {
-                                Text(if (dot in value) "●" else "○", color = MaterialTheme.colorScheme.primary)
+                                Box(Modifier.size(18.dp).border(2.dp, lineColor, CircleShape)
+                                    .background(if (dot in value) lineColor else patternBackground, CircleShape))
                             }
                         }
                     }
@@ -324,7 +367,7 @@ private fun InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, 
         } else {
             var layout by remember { mutableIntStateOf(if (isAr) 2 else 0) }
             Text("•".repeat(value.length), maxLines = 1)
-            val rows = when (layout) {
+            val rows = if (digitsOnly) listOf("1234567890") else when (layout) {
                 1 -> listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")
                 2 -> listOf("ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرأىةوزظد", "ذإآ")
                 3 -> listOf("1234567890", "!@#\$%^&*()", "-_=+[]{}:;", ".,?/'\"\\")
@@ -341,7 +384,7 @@ private fun InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, 
                     }
                 }
             }
-            Row {
+            if (!digitsOnly) Row {
                 listOf("abc", "ABC", "ع", "123", "␣", "⌫").forEachIndexed { index, key ->
                     TextButton(
                         modifier = Modifier.weight(1f),
@@ -358,11 +401,11 @@ private fun InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, 
                 }
             }
         }
-        Row {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             TextButton(enabled = !busy && value.isNotEmpty(), onClick = { value = "" }) {
                 Text(pick(isAr, "مسح", "Clear"))
             }
-            Button(enabled = !busy && LocalVaultCredential.valid(method, value), onClick = {
+            Button(enabled = !busy && if (digitsOnly) value.length == 16 else LocalVaultCredential.valid(method, value), onClick = {
                 val entered = value
                 value = ""
                 submit(entered)

@@ -12,6 +12,8 @@ import com.example.data.local.LearnedWordEntity
 import com.example.data.local.PasswordEntryEntity
 import com.example.data.local.SettingsRepository
 import com.example.data.local.WordBigramEntity
+import com.example.data.dictionary.ImportedDictionaryStore
+import android.net.Uri
 import com.example.data.model.BackupSection
 import com.example.data.model.BotIconOption
 import com.example.data.model.BotKnowledgeSource
@@ -46,7 +48,8 @@ data class SuggestionCandidate(
 class BayanRepository(
     private val dao: BayanDao,
     private val settings: SettingsRepository,
-    private val deepgramKeys: BackupApiKeyStore? = null
+    private val deepgramKeys: BackupApiKeyStore? = null,
+    private val importedDictionaries: ImportedDictionaryStore? = null
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val clipboardItems: Flow<List<ClipboardEntity>> = combine(dao.observeClipboardItems(), settings.clipboardPrivacyFlow) { rows, privacy ->
@@ -71,6 +74,12 @@ class BayanRepository(
     }
     val learnedWords: Flow<List<LearnedWordEntity>> = dao.observeLearnedWords()
     val learnedWordsCount: Flow<Int> = dao.observeLearnedWordsCount()
+    val dictionaries get() = importedDictionaries?.dictionaries
+
+    suspend fun importDictionary(uri: Uri, layout: KeyboardLanguage) =
+        requireNotNull(importedDictionaries).import(uri, layout, ::normalizeForMatch)
+
+    suspend fun deleteDictionary(id: String) { importedDictionaries?.delete(id) }
     val customProviders: Flow<List<CustomProviderEntity>> = dao.observeCustomProviders()
     val customBots: Flow<List<CustomBotItem>> = dao.observeCustomBots().map { rows ->
         rows.map { entity ->
@@ -254,6 +263,7 @@ class BayanRepository(
             put("createdAt", System.currentTimeMillis())
             put("learnedWords", wordsJson)
             put("wordBigrams", bigramsJson)
+            importedDictionaries?.let { put("importedDictionaries", it.exportBackup()) }
             put("pinnedClipboard", pinnedClipboardJson)
             put("passwords", passwordsJson)
             put("passwordIcons", settings.exportPasswordIcons(entries.mapNotNull { it.localIconPath }))
@@ -279,6 +289,9 @@ class BayanRepository(
             val encrypted = envelope.has("format")
             val root = if (encrypted) JSONObject(BackupCrypto.decrypt(rawJson, password)) else envelope
             require(root.has("backupVersion") && root.optJSONArray("learnedWords") != null) { "Invalid backup" }
+            if (encrypted && restoreDictionary && root.has("importedDictionaries") && importedDictionaries != null) {
+                importedDictionaries.restoreBackup(root.getJSONArray("importedDictionaries"), ::normalizeForMatch)
+            }
             val wordsJson = root.optJSONArray("learnedWords") ?: JSONArray()
             val restored = buildList {
                 for (index in 0 until wordsJson.length()) {
@@ -680,7 +693,13 @@ class BayanRepository(
             }
         }
 
-        if (autoSwitchEnabled && query.length >= 3 && learnedWords.isEmpty()) {
+        val imported = importedDictionaries?.search(normalizedQuery, activeLanguage).orEmpty()
+        val newImported = imported.filter { word ->
+            results.none { normalizeForMatch(it.text, activeLanguage) == normalizeForMatch(word, activeLanguage) }
+        }.distinctBy { normalizeForMatch(it, activeLanguage) }.map { SuggestionCandidate(text = it) }
+        results.addAll(minOf(results.size, 3), newImported)
+
+        if (autoSwitchEnabled && query.length >= 3 && learnedWords.isEmpty() && imported.isEmpty()) {
             if (activeLanguage == KeyboardLanguage.ARABIC && enabledLanguages.contains(KeyboardLanguage.ENGLISH)) {
                 val mapped = mapArabicKeysToEnglish(query).lowercase()
                 dao.searchWordsByPrefix(mapped, KeyboardLanguage.ENGLISH.code, 2).firstOrNull()?.let { match ->

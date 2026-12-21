@@ -2,12 +2,16 @@ package com.example.ui.components.common
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.ui.screens.PasswordManagerScreen
@@ -49,6 +53,63 @@ class VaultFallbackUiTest {
         compose.onNodeWithText("Or enter the backup password").assertDoesNotExist()
     }
 
+    @Test fun recoveryCodeRequiresVerificationWithoutDeviceLock() {
+        val code = "1234567812345678"
+        val lock = runBlocking {
+            val pattern = LocalVaultCredential.create(VaultMethod.PATTERN, "123654")
+            val recovery = LocalVaultCredential.create(VaultMethod.PASSWORD, code)
+            VaultLock(true, "$pattern|$recovery").also {
+                org.junit.Assert.assertTrue(LocalVaultCredential.verify(it, "123654"))
+            }
+        }
+        var recovered by androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme {
+                VaultChallenge(lock, false, {}, onRecovered = { recovered = true },
+                    onApproved = { error("Recovery should require setting a new lock") })
+                if (recovered) Text("Ready to reset")
+            }
+        }
+        val left = compose.onNodeWithContentDescription("Dot 1").fetchSemanticsNode().boundsInRoot
+        val right = compose.onNodeWithContentDescription("Dot 3").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(right.center.x - left.center.x > left.width)
+        compose.onNodeWithText("Forgot your pattern or password?").performClick()
+        "1111111111111111".forEach { compose.onNodeWithText(it.toString()).performClick() }
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitUntil(timeoutMillis = 20_000) {
+            compose.onAllNodesWithText("Could not verify. Check your entry or wait briefly and try again.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Ready to reset").assertDoesNotExist()
+        code.forEach { compose.onNodeWithText(it.toString()).performClick() }
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitUntil(timeoutMillis = 20_000) {
+            compose.onAllNodesWithText("Ready to reset").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun drawingAcrossRowsUnlocksTheVault() {
+        val pattern = runBlocking { LocalVaultCredential.create(VaultMethod.PATTERN, "123654") }
+        compose.setContent {
+            MaterialTheme {
+                VaultAccess(VaultLock(true, pattern), false, 60, {}) { Text("Unlocked accounts") }
+            }
+        }
+        val origin = compose.onRoot().fetchSemanticsNode().boundsInRoot.topLeft
+        val points = listOf(1, 3, 6, 4).map {
+            compose.onNodeWithContentDescription("Dot $it").fetchSemanticsNode().boundsInRoot.center - origin
+        }
+        compose.onRoot().performTouchInput {
+            down(points[0])
+            points.drop(1).forEach { moveTo(it) }
+            up()
+        }
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitUntil(timeoutMillis = 20_000) {
+            compose.onAllNodesWithText("Unlocked accounts").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun passwordManagerCanShowLockSetupInsideItsScrollingList() {
         showPasswordManager(VaultLock(false))
         compose.onNodeWithTag("vault_settings_button").performClick()
@@ -62,7 +123,7 @@ class VaultFallbackUiTest {
         val verifier = runBlocking { LocalVaultCredential.create(VaultMethod.PASSWORD, "12345678") }
         showPasswordManager(VaultLock(true, "BIOMETRIC:$verifier"))
         compose.onNodeWithTag("vault_settings_button").performClick()
-        compose.onNodeWithText("Change backup password").performClick()
+        compose.onNodeWithText("Change lock method").performClick()
         compose.onNodeWithText("Or enter the backup password").assertIsDisplayed()
         compose.onNodeWithText("Confirm").performScrollTo().assertIsDisplayed()
     }
@@ -81,15 +142,17 @@ class VaultFallbackUiTest {
         }
     }
 
-    @Test fun fallbackSetupRequiresConfirmation() {
+    @Test fun setupOmitsBiometricsAndRequiresConfirmation() {
         var saved = ""
         compose.setContent {
             MaterialTheme {
-                VaultSetup(false, {}, initialMethod = VaultMethod.PASSWORD, isBiometricFallback = true) {
+                VaultSetup(false, {}) {
                     saved = it
                 }
             }
         }
+        compose.onNodeWithText("Biometrics").assertDoesNotExist()
+        compose.onNodeWithText("Password").performClick()
         compose.onNodeWithText("123").performClick()
         "12345678".forEach { compose.onNodeWithText(it.toString()).performClick() }
         compose.onNodeWithText("Confirm").performClick()
@@ -97,7 +160,13 @@ class VaultFallbackUiTest {
         compose.onNodeWithText("Enter again to confirm").assertIsDisplayed()
         "12345678".forEach { compose.onNodeWithText(it.toString()).performClick() }
         compose.onNodeWithText("Confirm").performClick()
+        compose.waitUntil(timeoutMillis = 20_000) {
+            compose.onAllNodesWithText("Vault recovery code").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("", saved)
+        compose.onNodeWithText("I saved the code — enable lock").performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 20_000) { saved.isNotEmpty() }
+        org.junit.Assert.assertNotNull(VaultLock(true, saved).recoveryCredential)
         assertEquals(VaultMethod.PASSWORD, VaultLock(true, saved).method)
     }
 }

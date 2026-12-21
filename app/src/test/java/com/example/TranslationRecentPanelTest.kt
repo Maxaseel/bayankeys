@@ -66,6 +66,10 @@ class TranslationRecentPanelTest {
         assertEquals(searchBounds.center.y, recentBounds.center.y, 1f)
         assertTrue("Recent shortcut should sit to the right of search in Arabic", recentBounds.left >= searchBounds.right)
         compose.onNode(hasText("French") and hasAnyAncestor(hasTestTag("translation_recent_target")), useUnmergedTree = true).assertExists()
+        val frenchCard = compose.onNodeWithTag("translation_target_fr").fetchSemanticsNode().boundsInRoot
+        val arabicCard = compose.onNodeWithTag("translation_target_ar").fetchSemanticsNode().boundsInRoot
+        assertEquals(arabicCard.center.y, frenchCard.center.y, 1f)
+        assertTrue("The most recent language should appear in the right-hand card", frenchCard.left >= arabicCard.right)
         compose.onNodeWithTag("translation_recent_target").performClick()
         compose.runOnIdle {
             assertEquals(TargetTranslateLanguage.FRENCH, selected)
@@ -78,6 +82,10 @@ class TranslationRecentPanelTest {
             state = state.copy(panel = KeyboardPanel.TRANSLATE_TARGET)
         }
         compose.onNode(hasText("Arabic") and hasAnyAncestor(hasTestTag("translation_recent_target")), useUnmergedTree = true).assertExists()
+        val newRecentCard = compose.onNodeWithTag("translation_target_ar").fetchSemanticsNode().boundsInRoot
+        val nextCard = compose.onNodeWithTag("translation_target_en").fetchSemanticsNode().boundsInRoot
+        assertEquals(nextCard.center.y, newRecentCard.center.y, 1f)
+        assertTrue("The new recent language should move to the right-hand card", newRecentCard.left >= nextCard.right)
         compose.onNodeWithContentDescription("Show language search keys").performClick()
         compose.onNodeWithTag("translation_recent_row").assertDoesNotExist()
         compose.onNodeWithContentDescription("Hide search keys").performClick()

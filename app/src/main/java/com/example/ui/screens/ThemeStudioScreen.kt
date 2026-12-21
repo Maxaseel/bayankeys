@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -381,8 +382,9 @@ fun ThemeStudioScreen(
     onSetKeyShape: (KeyButtonShape) -> Unit,
     onSetFontStyle: (KeyboardFontStyle) -> Unit,
     importedFonts: List<ImportedFont> = emptyList(),
-    onImportFont: suspend (Uri) -> Result<ImportedFont> = { Result.failure(IllegalStateException()) },
+    onImportFonts: suspend (List<Uri>) -> com.example.data.model.FontImportSummary = { com.example.data.model.FontImportSummary(0, 0, it.size) },
     onSelectFont: (String) -> Unit = {},
+    onDeleteFont: (String) -> Unit = {},
     onUpdateGradualPasteConfig: ((GradualPasteConfig) -> GradualPasteConfig) -> Unit,
     onToggleLanguage: (KeyboardLanguage) -> Unit,
     onPreviewSwitchLanguage: () -> Unit,
@@ -407,18 +409,34 @@ fun ThemeStudioScreen(
     LaunchedEffect(selectedSection) { settingsListState.scrollToItem(0) }
     val context = LocalContext.current
     val fontScope = androidx.compose.runtime.rememberCoroutineScope()
-    var fontError by remember { mutableStateOf(false) }
+    var fontMessage by remember { mutableStateOf<String?>(null) }
+    var fontToDelete by remember { mutableStateOf<ImportedFont?>(null) }
     var fontLoading by remember { mutableStateOf(false) }
-    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null && !fontLoading) {
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty() && !fontLoading) {
             fontLoading = true
-            fontError = false
+            fontMessage = null
             fontScope.launch {
                 try {
-                    fontError = onImportFont(uri).isFailure
+                    val result = onImportFonts(uris)
+                    fontMessage = if (isAr) "أضيف ${result.added}، وتُجاهل ${result.duplicates} مكرر، وتعذر ${result.failed}."
+                        else "Added ${result.added}, skipped ${result.duplicates} duplicates, failed ${result.failed}."
                 } finally { fontLoading = false }
             }
         }
+    }
+    fontToDelete?.let { font ->
+        AlertDialog(onDismissRequest = { fontToDelete = null },
+            title = { Text(pick(isAr, "إزالة الخط؟", "Remove font?")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(font.name)
+                    Text(pick(isAr, "سيُستخدم خط كايرو في المظهر والثيمات والملفات التي تستخدم هذا الخط.",
+                        "Themes and profiles using this font will use Cairo."), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { onDeleteFont(font.id); fontToDelete = null }) { Text(pick(isAr, "إزالة", "Remove")) } },
+            dismissButton = { TextButton(onClick = { fontToDelete = null }) { Text(pick(isAr, "إلغاء", "Cancel")) } })
     }
     val backgroundImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -902,22 +920,27 @@ fun ThemeStudioScreen(
                                         Text(pick(isAr, "الخطوط المستوردة", "Imported fonts"), style = MaterialTheme.typography.titleSmall)
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             importedFonts.forEach { font ->
-                                                FilterChip(
-                                                    selected = themeConfig.fontStyle == KeyboardFontStyle.CUSTOM && themeConfig.customFontId == font.id,
-                                                    onClick = { onSelectFont(font.id) },
-                                                    label = { Text(font.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                                                )
+                                                Row(Modifier.widthIn(max = 260.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    FilterChip(
+                                                        selected = themeConfig.fontStyle == KeyboardFontStyle.CUSTOM && themeConfig.customFontId == font.id,
+                                                        onClick = { onSelectFont(font.id) },
+                                                        label = { Text(font.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    IconButton(onClick = { fontToDelete = font }, modifier = Modifier.size(40.dp)) {
+                                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = if (isAr) "إزالة ${font.name}" else "Remove ${font.name}")
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                     OutlinedButton(enabled = !fontLoading, onClick = { fontPicker.launch(arrayOf("*/*")) }) {
                                         Text(if (fontLoading) pick(isAr, "جارٍ الاستيراد…", "Importing…")
-                                            else pick(isAr, "استيراد خط من الملفات", "Import a font"))
+                                            else pick(isAr, "استيراد خطوط من الملفات", "Import fonts"))
                                     }
                                     Text(pick(isAr, "يدعم TTF وOTF وTTC، حتى 16 ميغابايت إجمالاً.", "TTF, OTF and TTC, up to 16 MB in total."),
                                         style = MaterialTheme.typography.bodySmall)
-                                    if (fontError) Text(pick(isAr, "تعذر استيراد الخط. تحقق من الملف والمساحة المتاحة.", "Could not import the font. Check the file and available space."),
-                                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                    fontMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                     Text("العربية • Bayan Keyboard", fontFamily = fontFamilyFor(themeConfig.fontStyle, themeConfig.customFontPath), style = MaterialTheme.typography.titleLarge)
                                 }
                             }
