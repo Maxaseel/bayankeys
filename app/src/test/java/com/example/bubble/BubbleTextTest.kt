@@ -103,6 +103,28 @@ class BubbleTextTest {
         assertEquals(screen, bubbleFrameAboveKeyboard(screen, Rect(240, 520, 640, 720)))
     }
 
+    @Test fun draggingChoosesFocusedEditorAtPointerOtherwiseStaticText() {
+        val root = textNode("").apply { setBoundsInScreen(Rect(0, 0, 200, 100)) }
+        val editor = textNode("editable").apply {
+            isEditable = true
+            isFocused = true
+            isEnabled = true
+            addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+        }
+        val label = textNode("label").apply { setBoundsInScreen(Rect(100, 0, 190, 90)) }
+        Shadow.extract<ShadowAccessibilityNodeInfo>(root).apply { addChild(editor); addChild(label) }
+        assertEquals(BubbleDragMode.EDITOR, root.dragModeAt(25, 25))
+        assertTrue(checkNotNull(root.captureAt(25, 25)).canApply)
+        assertEquals(BubbleDragMode.LENS, root.dragModeAt(120, 25))
+        assertEquals("label", root.captureAt(120, 25)?.text)
+        assertNull(root.captureAt(195, 25))
+
+        editor.isPassword = true
+        assertEquals(BubbleDragMode.BLOCKED, root.dragModeAt(25, 25))
+        assertNull(root.captureAt(25, 25))
+        assertEquals("label", root.captureAt(120, 25)?.text)
+    }
+
     private fun textNode(value: String) = AccessibilityNodeInfo().apply {
         packageName = "example.editor"
         text = value

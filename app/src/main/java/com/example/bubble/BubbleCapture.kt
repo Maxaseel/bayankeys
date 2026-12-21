@@ -71,36 +71,55 @@ private fun Node.focusedEditor(): Node? {
     return null
 }
 
-internal fun Node.captureAt(x: Int, y: Int): BubbleCapture? {
-    var visited = 0
-    var best: BubbleCapture? = null
-    var smallest = Long.MAX_VALUE
-    var protectedHit = false
-    val bounds = Rect()
+internal enum class BubbleDragMode { EDITOR, LENS, BLOCKED }
 
+internal fun Node.dragModeAt(x: Int, y: Int): BubbleDragMode {
+    var editorHit = false
+    val allowed = visitBubbleTarget(x, y) { node, _ ->
+        if (node.isFocused && node.isEditable && node.isVisibleToUser) editorHit = true
+    }
+    return when {
+        !allowed -> BubbleDragMode.BLOCKED
+        editorHit -> BubbleDragMode.EDITOR
+        else -> BubbleDragMode.LENS
+    }
+}
+
+internal fun Node.captureAt(x: Int, y: Int): BubbleCapture? {
+    val candidates = mutableListOf<Pair<Node, Long>>()
+    if (!visitBubbleTarget(x, y) { node, area -> candidates += node to area }) return null
+    // Decide whether the entire hit is protected before reading any text, including container text.
+    val ordered = candidates.sortedBy { it.second }
+    val editor = ordered.firstOrNull { (node, _) -> node.isFocused && node.isEditable && node.isVisibleToUser }
+    if (editor != null) return editor.first.captureNode()
+    return ordered.firstNotNullOfOrNull { (node, _) -> node.captureNode() }
+}
+
+private fun Node.visitBubbleTarget(x: Int, y: Int, candidate: (Node, Long) -> Unit): Boolean {
+    var visited = 0
+    var blocked = false
+    val bounds = Rect()
     fun visit(node: Node, depth: Int) {
-        if (++visited > 700 || depth > 50 || node.packageName != packageName) return
+        if (++visited > 700 || depth > 50) {
+            blocked = true
+            return
+        }
+        if (node.packageName != packageName) return
         node.getBoundsInScreen(bounds)
         if (!bounds.contains(x, y)) return
         if (node.privateNode()) {
-            protectedHit = true
+            blocked = true
             return
         }
         val area = bounds.width().toLong() * bounds.height()
         for (i in 0 until node.childCount) {
-            if (visited >= 700 || protectedHit) break
+            if (blocked) return
             node.getChild(i)?.let { visit(it, depth + 1) }
         }
-        if (!protectedHit && area < smallest) {
-            node.captureNode()?.let {
-                smallest = area
-                best = it
-            }
-        }
+        if (!blocked) candidate(node, area)
     }
-
     visit(this, 0)
-    return best.takeUnless { protectedHit }
+    return !blocked
 }
 
 private fun Node.captureNode(): BubbleCapture? {
