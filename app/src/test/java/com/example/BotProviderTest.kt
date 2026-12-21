@@ -2,12 +2,16 @@ package com.example
 
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AiProviderType
+import com.example.data.model.BuiltinBotAction
+import com.example.data.model.TargetTranslateLanguage
+import com.example.data.model.TranslationProviderType
 import com.example.data.model.writingBotTemplates
 import com.example.data.remote.AiTranslationService
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +45,42 @@ class BotProviderTest {
             val messages = request.getJSONArray("messages")
             assertTrue(messages.getJSONObject(0).getString("content").contains(bot.prompt))
             assertTrue(messages.getJSONObject(1).getString("content").contains("النص الأصلي"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun bubbleUsesConfiguredTranslationProviderAndCancelsItsOwnRequest() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val captured = AtomicReference<String>()
+        server.createContext("/translate") { exchange ->
+            captured.set(exchange.requestBody.bufferedReader().use { it.readText() })
+            val reply = """{"translatedText":"Bonjour"}""".toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, reply.size.toLong())
+            exchange.responseBody.use { it.write(reply) }
+        }
+        server.start()
+        try {
+            val config = AiProviderConfig(
+                translationProvider = TranslationProviderType.LIBRE_TRANSLATE,
+                translationEndpoint = "http://127.0.0.1:${server.address.port}/translate"
+            )
+            val service = AiTranslationService()
+            val aborted = service.newWritingToolRequest().apply { cancel() }
+            val cancelled = runCatching {
+                aborted.run("do not send", BuiltinBotAction.TRANSLATE, TargetTranslateLanguage.FRENCH, config)
+            }
+            assertFalse(cancelled.isSuccess)
+            assertEquals(null, captured.get())
+
+            val response = service.newWritingToolRequest()
+                .run("مرحبا", BuiltinBotAction.TRANSLATE, TargetTranslateLanguage.FRENCH, config)
+            assertEquals("Bonjour", response)
+            val request = JSONObject(captured.get())
+            assertEquals("مرحبا", request.getString("q"))
+            assertEquals("fr", request.getString("target"))
         } finally {
             server.stop(0)
         }

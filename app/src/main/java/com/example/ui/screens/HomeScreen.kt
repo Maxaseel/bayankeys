@@ -90,6 +90,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import com.example.bubble.BubbleSettingsCard
 import com.example.R
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.CustomBotItem
@@ -165,6 +166,8 @@ fun HomeScreen(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                BubbleSettingsCard(isAr, customBots, onOpenBotsHub)
+
                 // Hero Card with generated illustration
                 Card(
                     shape = BayanShapes.extraLarge,

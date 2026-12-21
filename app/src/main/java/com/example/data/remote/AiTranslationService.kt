@@ -81,6 +81,23 @@ class AiTranslationService(private val appContext: Context? = null) {
         }
     }
 
+    internal class WritingToolRequest(private val service: AiTranslationService) {
+        suspend fun run(
+            text: String,
+            action: BuiltinBotAction,
+            language: TargetTranslateLanguage,
+            config: AiProviderConfig
+        ): String = service.runQuickBotAction(text, action, language, config.copy(stream = false)).getOrThrow()
+
+        suspend fun run(text: String, bot: CustomBotItem, config: AiProviderConfig): String =
+            service.runCustomBot(text, bot, config.copy(stream = false)).getOrThrow()
+
+        fun cancel() { service.chatCalls?.cancel() }
+    }
+
+    internal fun newWritingToolRequest(): WritingToolRequest =
+        WritingToolRequest(AiTranslationService(appContext).also { it.chatCalls = ChatCalls() })
+
     private class ChatCalls {
         private var cancelled = false
         private var active: Call? = null
