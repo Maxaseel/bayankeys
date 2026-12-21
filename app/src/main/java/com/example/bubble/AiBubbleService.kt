@@ -32,7 +32,6 @@ import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -62,6 +61,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
+
+private const val DOCKED_HANDLE_WIDTH_DP = 10
+private const val DOCKED_HANDLE_CORNER_DP = 8
 
 class AiBubbleService : AccessibilityService() {
     private val app get() = application as BayanApplication
@@ -122,9 +124,7 @@ class AiBubbleService : AccessibilityService() {
     private var connected = false
     private var languageObserver: Job? = null
 
-    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key != BubblePreferences.RIGHT && key != BubblePreferences.POSITION) refreshBubble()
-    }
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshBubble() }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -224,7 +224,7 @@ class AiBubbleService : AccessibilityService() {
         if (bubble != null) { styleBubble(); return }
         val frame = screen()
         val size = fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
-        val tabWidth = minOf(dp(16), size)
+        val tabWidth = dockedHandleWidth(frame)
         val params = windowParams(tabWidth, size)
         val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
         params.x = if (right) (frame.right - tabWidth).coerceAtLeast(frame.left) else frame.left
@@ -257,7 +257,7 @@ class AiBubbleService : AccessibilityService() {
         val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
         view.text = ""
         view.contentDescription = wording("أدوات الكتابة بالذكاء الاصطناعي", "AI writing tools")
-        val rounded = dp(8).toFloat()
+        val rounded = dp(DOCKED_HANDLE_CORNER_DP).toFloat()
         val left = if (right) rounded else 0f
         val outerRight = if (right) 0f else rounded
         view.background = GradientDrawable().apply {
@@ -267,18 +267,22 @@ class AiBubbleService : AccessibilityService() {
         view.alpha = opacity / 100f
         val frame = screen()
         val size = fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
-        val width = minOf(dp(16), size)
-        if (params.width != width || params.height != size || frame != lastFrame) {
+        val width = dockedHandleWidth(frame)
+        val x = if (right) frame.right - width else frame.left
+        val y = bubbleDockY(frame, size, prefs.getFloat(BubblePreferences.POSITION, .44f))
+        if (params.width != width || params.height != size || params.x != x || params.y != y || frame != lastFrame) {
             lastFrame = frame
             params.width = width
             params.height = size
-            val fraction = prefs.getFloat(BubblePreferences.POSITION, .44f)
-            move(params, if (right) frame.right - width else frame.left, bubbleDockY(frame, size, fraction))
+            move(params, x, y)
         }
     }
 
+    private fun dockedHandleWidth(frame: Rect): Int =
+        minOf(dp(DOCKED_HANDLE_WIDTH_DP), frame.width().coerceAtLeast(1))
+
     private fun makeDragListener(): View.OnTouchListener {
-        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        val dragThreshold = dp(1).coerceAtLeast(1)
         var downX = 0f
         var downY = 0f
         var pointer = MotionEvent.INVALID_POINTER_ID
@@ -293,7 +297,7 @@ class AiBubbleService : AccessibilityService() {
                     pointer = event.getPointerId(0)
                 }
                 MotionEvent.ACTION_MOVE -> if (event.getPointerId(0) == pointer) {
-                    if (!draggingBubble && hypot(event.rawX - downX, event.rawY - downY) > slop) {
+                    if (!draggingBubble && hypot(event.rawX - downX, event.rawY - downY) >= dragThreshold) {
                         closeInline()
                         closePanel()
                         startDrag(event.rawX.toInt(), event.rawY.toInt())

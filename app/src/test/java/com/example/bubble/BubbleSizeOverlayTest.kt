@@ -25,6 +25,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAccessibilityService
 import org.robolectric.shadows.ShadowAccessibilityWindowInfo
 import java.time.Duration
+import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -51,6 +52,8 @@ class BubbleSizeOverlayTest {
             val frame = screenMethod.invoke(service) as android.graphics.Rect
             val initialHeight = params.height
             val tabWidth = params.width
+            val expectedWidth = (10 * service.resources.displayMetrics.density).roundToInt()
+            assertEquals(expectedWidth, tabWidth)
             assertTrue(tabWidth < initialHeight)
             assertEquals("", view.text.toString())
 
@@ -60,6 +63,10 @@ class BubbleSizeOverlayTest {
 
             assertTrue(params.height > initialHeight)
             assertEquals(tabWidth, params.width)
+            prefs.edit().putBoolean(BubblePreferences.RIGHT, false).putInt(BubblePreferences.SIZE, 120).commit()
+            assertEquals(frame.left, params.x)
+            assertEquals(tabWidth, params.width)
+            prefs.edit().putBoolean(BubblePreferences.RIGHT, true).putInt(BubblePreferences.SIZE, 95).commit()
             assertEquals(frame.right - params.width, params.x)
             assertSame(view, viewField.get(service))
             assertEquals(95, BubblePreferences.size(prefs))
@@ -80,6 +87,13 @@ class BubbleSizeOverlayTest {
                 try { view.dispatchTouchEvent(event) } finally { event.recycle() }
             }
             touch(MotionEvent.ACTION_DOWN, start)
+            touch(MotionEvent.ACTION_UP, start)
+            assertNotNull(panelField.get(service))
+            assertNull(field("dragLens").get(service))
+            view.performClick()
+            touch(MotionEvent.ACTION_DOWN, start)
+            touch(MotionEvent.ACTION_MOVE, start - service.resources.displayMetrics.density.roundToInt())
+            assertNotNull(field("dragLens").get(service)) // Same event time: no long press is needed.
             touch(MotionEvent.ACTION_MOVE, end)
             val lens = field("dragLens").get(service) as TextView
             val lensParams = lens.layoutParams as WindowManager.LayoutParams
