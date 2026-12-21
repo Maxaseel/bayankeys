@@ -941,7 +941,10 @@ fun ThemeStudioScreen(
                                     Text(pick(isAr, "يدعم TTF وOTF وTTC، حتى 16 ميغابايت إجمالاً.", "TTF, OTF and TTC, up to 16 MB in total."),
                                         style = MaterialTheme.typography.bodySmall)
                                     fontMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                    Text("العربية • Bayan Keyboard", fontFamily = fontFamilyFor(themeConfig.fontStyle, themeConfig.customFontPath), style = MaterialTheme.typography.titleLarge)
+                                    val previewFont = remember(themeConfig.fontStyle, themeConfig.customFontPath) {
+                                        fontFamilyFor(themeConfig.fontStyle, themeConfig.customFontPath)
+                                    }
+                                    Text("العربية • Bayan Keyboard", fontFamily = previewFont, style = MaterialTheme.typography.titleLarge)
                                 }
                             }
                         }

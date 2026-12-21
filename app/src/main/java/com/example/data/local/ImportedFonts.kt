@@ -1,11 +1,11 @@
 package com.example.data.local
 
 import android.content.Context
-import android.graphics.Typeface
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import com.example.data.model.ImportedFont
+import com.example.util.loadImportedTypeface
 import com.example.util.readBackupBytes
 import java.io.File
 import java.util.UUID
@@ -56,7 +56,7 @@ internal class ImportedFonts(private val context: Context) {
         val file = File(folder, "${UUID.randomUUID()}.font")
         try {
             file.outputStream().use { it.write(bytes) }
-            Typeface.createFromFile(file)
+            loadImportedTypeface(file)
             return file
         } catch (error: Exception) {
             file.delete()

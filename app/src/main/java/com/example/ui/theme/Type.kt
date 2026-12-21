@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.sp
 import java.io.File
 import com.example.R
 import com.example.data.model.KeyboardFontStyle
+import com.example.util.loadImportedTypeface
 
 val CairoFontFamily = FontFamily(
     Font(R.font.cairo, FontWeight.Normal),
@@ -31,9 +32,8 @@ fun fontFamilyFor(style: KeyboardFontStyle, customPath: String? = null): FontFam
     KeyboardFontStyle.SYSTEM_SERIF -> FontFamily.Serif
     KeyboardFontStyle.CUSTOM -> customPath?.let { path ->
         runCatching {
-            val file = File(path)
-            require(file.isFile)
-            FontFamily(Font(file))
+            // A file-backed Compose Font can fail later, while measuring text.
+            FontFamily(loadImportedTypeface(File(path)))
         }.getOrNull()
     } ?: CairoFontFamily
 }
