@@ -39,13 +39,16 @@ jobs:
           packages: 'platforms;android-36.1 build-tools;36.0.0'
 
       - name: Run unit and Robolectric tests
-        env:
-          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
         shell: bash
         run: |
           test_log="$(mktemp)"
+          primary=https://repo.maven.apache.org/maven2
+          mirror=https://maven-central.storage-download.googleapis.com/maven2
+          repos=("$primary" "$mirror" "$primary")
           for attempt in 1 2 3; do
-            if gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee "$test_log"; then
+            repo="${repos[attempt - 1]}"
+            if JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Drobolectric.dependency.repo.url=$repo" \
+               gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee "$test_log"; then
               exit 0
             fi
             if [[ "$attempt" == 3 ]] ||
