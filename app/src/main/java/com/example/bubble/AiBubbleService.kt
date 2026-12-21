@@ -84,7 +84,6 @@ class AiBubbleService : AccessibilityService() {
     private enum class OverlayState { DOCKED, DRAG_LENS, LOADING_INLINE, RESULT_INLINE }
     private var state = OverlayState.DOCKED
     private val draggingBubble get() = state == OverlayState.DRAG_LENS
-    private var dragLens: TextView? = null
     private var inlineView: View? = null
     private var inlineSource: BubbleCapture? = null
     private var revealInline: Runnable? = null
@@ -107,13 +106,8 @@ class AiBubbleService : AccessibilityService() {
     }
     private val detectDragMode = Runnable {
         if (draggingBubble) {
-            val params = dragLens?.layoutParams as? WindowManager.LayoutParams
             dragMode = runCatching {
-                params?.let {
-                    val x = it.x + it.width / 2
-                    val y = it.y + it.height / 2
-                    targetAt(x, y)?.root?.dragModeAt(x, y)
-                }
+                targetAt(dragX, dragY)?.root?.dragModeAt(dragX, dragY)
             }.getOrNull() ?: BubbleDragMode.LENS
             stopRecognitionPulse()
             updateLensLabel()
@@ -200,7 +194,9 @@ class AiBubbleService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        val wasDragging = draggingBubble
         endDrag()
+        if (wasDragging) snapToEdge(dragX, dragY)
         closeInline()
         closePanel()
     }
@@ -266,11 +262,11 @@ class AiBubbleService : AccessibilityService() {
         val color = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)
         val opacity = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100)
         val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
-        view.text = ""
+        if (draggingBubble) updateLensLabel() else view.text = ""
         view.contentDescription = wording("أدوات الكتابة بالذكاء الاصطناعي", "AI writing tools")
         val rounded = dp(DOCKED_HANDLE_CORNER_DP).toFloat()
-        val left = if (right) rounded else 0f
-        val outerRight = if (right) 0f else rounded
+        val left = if (draggingBubble || right) rounded else 0f
+        val outerRight = if (draggingBubble || !right) rounded else 0f
         view.background = GradientDrawable().apply {
             setColor(color)
             cornerRadii = floatArrayOf(left, left, outerRight, outerRight, outerRight, outerRight, left, left)
@@ -282,6 +278,16 @@ class AiBubbleService : AccessibilityService() {
         val x = if (right) frame.right - width else frame.left
         val y = bubbleDockY(frame, size, prefs.getFloat(BubblePreferences.POSITION, .44f))
         val geometryChanged = params.width != width || params.height != size || frame != lastFrame
+        if (draggingBubble) {
+            if (geometryChanged) {
+                lastFrame = frame
+                params.width = width
+                params.height = size
+                move(params, params.x, params.y, frame)
+                updateDragCenter(params)
+            }
+            return
+        }
         if (dockAnimation?.isRunning == true && !geometryChanged) return
         if (geometryChanged || params.x != x || params.y != y) {
             dockAnimation?.cancel()
@@ -315,10 +321,11 @@ class AiBubbleService : AccessibilityService() {
                     if (!draggingBubble && hypot(event.rawX - downX, event.rawY - downY) >= dragThreshold) {
                         closeInline()
                         closePanel()
-                        startDrag(event.rawX.toInt(), event.rawY.toInt())
+                        state = OverlayState.DRAG_LENS
+                        styleBubble()
                     }
                     if (draggingBubble) {
-                        placeDragIndicator(event.rawX.toInt(), event.rawY.toInt())
+                        placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
                         handler.removeCallbacks(detectDragMode)
                         handler.postDelayed(detectDragMode, 120)
                         startRecognitionPulse()
@@ -327,7 +334,7 @@ class AiBubbleService : AccessibilityService() {
                 MotionEvent.ACTION_UP -> {
                     touchingBubble = false
                     if (draggingBubble && event.getPointerId(0) == pointer) {
-                        placeDragIndicator(event.rawX.toInt(), event.rawY.toInt())
+                        placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
                         endDrag()
                         snapToEdge(dragX, dragY)
                         inspectDrop(dragX, dragY)
@@ -339,7 +346,7 @@ class AiBubbleService : AccessibilityService() {
                     touchingBubble = false
                     val wasDragging = draggingBubble
                     endDrag()
-                    // Cancellation may lack valid event coordinates; use the last displayed lens center.
+                    // Cancellation may lack valid event coordinates; use the last displayed handle center.
                     if (wasDragging) snapToEdge(dragX, dragY)
                 }
             }
@@ -347,58 +354,35 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun startDrag(x: Int, y: Int) {
-        val size = fitBubbleSize(dp(38), screen())
-        val params = windowParams(size, size).apply { flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE }
-        val color = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)
-        val view = TextView(this).apply {
-            gravity = Gravity.CENTER
-            textSize = 20f
-            background = shape(color, 20)
-            setTextColor(if (ColorUtils.calculateLuminance(color) > .46) Color.BLACK else Color.WHITE)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val origin = lensOrigin(params, x, y)
-        params.x = origin.first
-        params.y = origin.second
-        if (runCatching { wm.addView(view, params) }.isSuccess) {
-            dragLens = view
-            state = OverlayState.DRAG_LENS
-            updateLensLabel()
-        }
-    }
-
-    private fun lensOrigin(params: WindowManager.LayoutParams, x: Int, y: Int): Pair<Int, Int> {
+    private fun placeDraggedHandle(x: Int, y: Int) {
+        val params = bubbleParams ?: return
         val frame = screen()
         val above = y - dp(18) - params.height
-        val offsetY = if (above >= frame.top) above else y + dp(18)
-        return (x - params.width / 2).coerceIn(frame.left, (frame.right - params.width).coerceAtLeast(frame.left)) to
-            offsetY.coerceIn(frame.top, (frame.bottom - params.height).coerceAtLeast(frame.top))
+        val top = if (above >= frame.top) above else y + dp(18)
+        move(params, x - params.width / 2, top, frame)
+        updateDragCenter(params)
     }
 
-    private fun placeDragIndicator(x: Int, y: Int) {
-        val view = dragLens ?: return
-        val params = view.layoutParams as WindowManager.LayoutParams
-        val (left, top) = lensOrigin(params, x, y)
-        params.x = left
-        params.y = top
-        dragX = left + params.width / 2
-        dragY = top + params.height / 2
-        runCatching { wm.updateViewLayout(view, params) }
+    private fun updateDragCenter(params: WindowManager.LayoutParams) {
+        dragX = params.x + params.width / 2
+        dragY = params.y + params.height / 2
     }
 
     private fun updateLensLabel() {
-        dragLens?.text = when (dragMode) {
-            BubbleDragMode.EDITOR -> "⌕|"
-            BubbleDragMode.LENS -> "⌕"
-            BubbleDragMode.BLOCKED -> "–"
+        bubble?.apply {
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 9f)
+            val color = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)
+            setTextColor(if (ColorUtils.calculateLuminance(color) > .46) Color.BLACK else Color.WHITE)
+            text = when (dragMode) {
+                BubbleDragMode.EDITOR -> "|"
+                BubbleDragMode.LENS -> "⌕"
+                BubbleDragMode.BLOCKED -> "–"
+            }
         }
     }
 
     private fun endDrag() {
         stopDragAnalysis()
-        dragLens?.let { runCatching { wm.removeViewImmediate(it) } }
-        dragLens = null
         if (draggingBubble) state = OverlayState.DOCKED
     }
 
@@ -452,7 +436,7 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun startRecognitionPulse() {
-        val view = dragLens ?: return
+        val view = bubble ?: return
         if (pulse != null || !animationsAllowed()) return
         val opacity = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100) / 100f
         pulse = ObjectAnimator.ofFloat(view, View.ALPHA, opacity, opacity * .88f).apply {
@@ -466,7 +450,7 @@ class AiBubbleService : AccessibilityService() {
     private fun stopRecognitionPulse() {
         pulse?.cancel()
         pulse = null
-        dragLens?.alpha = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100) / 100f
+        bubble?.alpha = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100) / 100f
     }
 
     private fun stopDragAnalysis() {
@@ -516,11 +500,14 @@ class AiBubbleService : AccessibilityService() {
             return
         }
         val displayBounds = Rect(wm.currentWindowMetrics.bounds)
-        // Wait one frame for the lens removal to reach the compositor and recheck the crop.
         ocrWork = scope.launch {
+            // On older releases the display image includes overlays. Wait until the handle docks.
+            if (Build.VERSION.SDK_INT < 34) {
+                while (dockAnimation?.isRunning == true) kotlinx.coroutines.delay(16)
+            }
             kotlinx.coroutines.delay(32)
             val recognized = try {
-                if (canReadOcrCrop(target, crop, x, y)) BubbleOcr(this@AiBubbleService)
+                if (canReadOcrCrop(target, crop, x, y, checkOcclusion = true)) BubbleOcr(this@AiBubbleService)
                     .read(target.id, crop, target.bounds, displayBounds) else null
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -543,14 +530,16 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun canReadOcrCrop(target: BubbleWindowTarget, crop: Rect, x: Int, y: Int): Boolean = runCatching {
+    private fun canReadOcrCrop(
+        target: BubbleWindowTarget, crop: Rect, x: Int, y: Int, checkOcclusion: Boolean = false
+    ): Boolean = runCatching {
         val fresh = targetAt(x, y) ?: return@runCatching false
         if (fresh.id != target.id || fresh.bounds != target.bounds || !fresh.root.canOcrBubbleArea(crop)) {
             return@runCatching false
         }
         // Display screenshots on API 30–33 include composited windows. Never OCR a
         // crop that overlaps another window above the approved application.
-        Build.VERSION.SDK_INT >= 34 || windows.none { window ->
+        !checkOcclusion || Build.VERSION.SDK_INT >= 34 || windows.none { window ->
             window.id != target.id && window.layer > fresh.layer &&
                 Rect.intersects(Rect().also(window::getBoundsInScreen), crop)
         }

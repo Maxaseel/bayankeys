@@ -90,20 +90,22 @@ class BubbleSizeOverlayTest {
             touch(MotionEvent.ACTION_DOWN, start)
             touch(MotionEvent.ACTION_UP, start)
             assertNotNull(panelField.get(service))
-            assertNull(field("dragLens").get(service))
+            assertEquals("DOCKED", field("state").get(service).toString())
             view.performClick()
             touch(MotionEvent.ACTION_DOWN, start)
             touch(MotionEvent.ACTION_MOVE, start - service.resources.displayMetrics.density.roundToInt())
-            assertNotNull(field("dragLens").get(service)) // Same event time: no long press is needed.
+            assertEquals("DRAG_LENS", field("state").get(service).toString()) // Same event time, no hold.
+            assertNotEquals(tabBounds[0], params.x)
             touch(MotionEvent.ACTION_MOVE, end)
-            val lens = field("dragLens").get(service) as TextView
-            val lensParams = lens.layoutParams as WindowManager.LayoutParams
-            assertEquals(tabBounds, listOf(params.x, params.y, params.width, params.height))
-            assertEquals("", view.text.toString())
-            assertEquals("⌕", lens.text.toString())
-            assertTrue(lensParams.y + lensParams.height < y)
-            val targetX = lensParams.x + lensParams.width / 2
-            val targetY = lensParams.y + lensParams.height / 2
+            assertSame(view, viewField.get(service))
+            assertEquals(tabWidth, params.width)
+            assertEquals(tabBounds[3], params.height)
+            assertNotEquals(tabBounds[0], params.x)
+            assertNotEquals(tabBounds[1], params.y)
+            assertEquals("⌕", view.text.toString())
+            assertTrue(params.y + params.height < y)
+            val targetX = params.x + params.width / 2
+            val targetY = params.y + params.height / 2
             assertEquals(targetX, field("dragX").getInt(service))
             assertEquals(targetY, field("dragY").getInt(service))
             assertNotEquals(y.toInt(), targetY)
@@ -124,7 +126,7 @@ class BubbleSizeOverlayTest {
             }
             Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
             touch(MotionEvent.ACTION_UP, end)
-            assertNull(field("dragLens").get(service))
+            assertEquals("", view.text.toString())
             val expectedY = (targetY - tabBounds[3] / 2).coerceIn(frame.top, frame.bottom - tabBounds[3])
             assertEquals(expectedY, params.y)
             assertEquals("LOADING_INLINE", field("state").get(service).toString())
@@ -201,7 +203,7 @@ class BubbleSizeOverlayTest {
                 val event = MotionEvent.obtain(0L, 20L, action, x, 150f, 0)
                 try { bubble.dispatchTouchEvent(event) } finally { event.recycle() }
             }
-            assertAllowsScreenshots(window("dragLens"))
+            assertSame(bubble, window("bubble"))
             assertAllowsScreenshots(bubble)
 
             service.onUnbind(null)
