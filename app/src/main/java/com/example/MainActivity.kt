@@ -138,12 +138,13 @@ class MainActivity : ComponentActivity() {
     private val viewModel: BayanViewModel by viewModels {
         BayanViewModel.Factory(application as BayanApplication)
     }
-    private val transcriptionViewModel: TranscriptionViewModel by viewModels {
-        TranscriptionViewModel.Factory(application as BayanApplication)
-    }
+    private val transcriptionViewModel: TranscriptionViewModel
+        get() = (application as BayanApplication).transcriptionCenter
 
     private val pendingMicRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val pendingOpenPasswords = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val pendingOpenTranscription = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val pendingOpenChat = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val pendingOpenBots = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val pendingCreateBot = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val micGrantedState = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -163,6 +164,8 @@ class MainActivity : ComponentActivity() {
             val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
             val pendingMic by pendingMicRequest.collectAsStateWithLifecycle()
             val openPasswords by pendingOpenPasswords.collectAsStateWithLifecycle()
+            val openTranscription by pendingOpenTranscription.collectAsStateWithLifecycle()
+            val openChat by pendingOpenChat.collectAsStateWithLifecycle()
             val openBots by pendingOpenBots.collectAsStateWithLifecycle()
             val createBot by pendingCreateBot.collectAsStateWithLifecycle()
             val micGranted by micGrantedState.collectAsStateWithLifecycle()
@@ -173,7 +176,8 @@ class MainActivity : ComponentActivity() {
                 customAccentColor = appAccentColor?.let { Color(it) }
                     ?: Color(themeConfig.accentArgb).takeIf { appThemeMode == ThemeMode.CUSTOM },
                 backgroundStyle = appBackgroundStyle,
-                fontStyle = themeConfig.fontStyle
+                fontStyle = themeConfig.fontStyle,
+                customFontPath = themeConfig.customFontPath
             ) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -187,6 +191,10 @@ class MainActivity : ComponentActivity() {
                             pendingMicRequest = pendingMic,
                             pendingOpenPasswords = openPasswords,
                             pendingOpenBots = openBots,
+                            pendingOpenTranscription = openTranscription,
+                            onOpenTranscriptionHandled = { pendingOpenTranscription.value = false },
+                            pendingOpenChat = openChat,
+                            onOpenChatHandled = { pendingOpenChat.value = false },
                             pendingCreateBot = createBot,
                             onMicRequestHandled = { granted ->
                                 pendingMicRequest.value = false
@@ -216,6 +224,14 @@ class MainActivity : ComponentActivity() {
 
     private fun consumeIntentExtras(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(TranscriptionService.EXTRA_OPEN_TRANSCRIPTION, false)) {
+            pendingOpenTranscription.value = true
+            intent.removeExtra(TranscriptionService.EXTRA_OPEN_TRANSCRIPTION)
+        }
+        if (intent.getBooleanExtra(ChatGenerationService.EXTRA_OPEN_CHAT, false)) {
+            pendingOpenChat.value = true
+            intent.removeExtra(ChatGenerationService.EXTRA_OPEN_CHAT)
+        }
         if (intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)) {
             pendingMicRequest.value = true
             intent.removeExtra(EXTRA_REQUEST_MIC)
@@ -258,6 +274,10 @@ private fun BayanAppShell(
     pendingMicRequest: Boolean,
     pendingOpenPasswords: Boolean,
     pendingOpenBots: Boolean,
+    pendingOpenTranscription: Boolean,
+    onOpenTranscriptionHandled: () -> Unit,
+    pendingOpenChat: Boolean,
+    onOpenChatHandled: () -> Unit,
     pendingCreateBot: Boolean,
     onMicRequestHandled: (Boolean) -> Unit,
     onOpenPasswordsHandled: () -> Unit,
@@ -270,6 +290,12 @@ private fun BayanAppShell(
     var editingBot by remember { mutableStateOf<CustomBotItem?>(null) }
     var newBotGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
     var themeSection by rememberSaveable { mutableStateOf("APPEARANCE") }
+    var themeGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var themeSearchItem by rememberSaveable { mutableStateOf<String?>(null) }
+    var aiSearchGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var chatSearchId by rememberSaveable { mutableStateOf(0) }
+    var chatSearchGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var clipboardSearchDialog by rememberSaveable { mutableStateOf<String?>(null) }
 
     val micLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -293,7 +319,9 @@ private fun BayanAppShell(
     val chatModelPricing by viewModel.chatModelPricing.collectAsStateWithLifecycle()
     val chatModelCapabilities by viewModel.chatModelCapabilities.collectAsStateWithLifecycle()
     val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
+    val importedFonts by viewModel.importedFonts.collectAsStateWithLifecycle()
     val userKeyboardThemes by viewModel.userKeyboardThemes.collectAsStateWithLifecycle()
+    val keyboardProfiles by viewModel.keyboardProfiles.collectAsStateWithLifecycle(initialValue = emptyList())
     val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
     val appAccentColor by viewModel.appAccentColor.collectAsStateWithLifecycle()
     val appBackgroundStyle by viewModel.appBackgroundStyle.collectAsStateWithLifecycle()
@@ -327,16 +355,12 @@ private fun BayanAppShell(
     val customProviders by viewModel.customProviders.collectAsStateWithLifecycle()
     val fetchedModelsState by viewModel.fetchedModelsState.collectAsStateWithLifecycle()
     val previewState by viewModel.previewKeyboardState.collectAsStateWithLifecycle()
-    val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
-    val chatBusy by viewModel.chatBusy.collectAsStateWithLifecycle()
-    val chatError by viewModel.chatError.collectAsStateWithLifecycle()
+    val chatWorkspace by viewModel.chatWorkspace.collectAsStateWithLifecycle()
     val chatSessions by viewModel.chatSessions.collectAsStateWithLifecycle()
-    val activeChatSessionId by viewModel.activeChatSessionId.collectAsStateWithLifecycle()
-    val temporaryChat by viewModel.temporaryChat.collectAsStateWithLifecycle()
     val transcriptionState by transcriptionViewModel.uiState.collectAsStateWithLifecycle()
-    var pendingProofreadHistoryId by remember { mutableStateOf<Long?>(null) }
-    var pendingProofreadUserMessageId by remember { mutableStateOf<Long?>(null) }
-    var pendingProofreadSawBusy by remember { mutableStateOf(false) }
+    var pendingProofreadHistoryId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingProofreadUserMessageId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingProofreadWindowId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
@@ -359,28 +383,33 @@ private fun BayanAppShell(
         navController.navigate(route) { launchSingleTop = true }
     }
 
-    LaunchedEffect(chatMessages, chatBusy, pendingProofreadHistoryId, pendingProofreadUserMessageId, pendingProofreadSawBusy) {
-        val sourceId = pendingProofreadHistoryId
-        val userMessageId = pendingProofreadUserMessageId
-        val requestIndex = userMessageId?.let { id -> chatMessages.indexOfFirst { it.id == id && it.isUser } } ?: -1
-        if (sourceId != null && userMessageId != null) {
-            if (chatBusy) {
-                pendingProofreadSawBusy = true
-            } else if (pendingProofreadSawBusy && requestIndex >= 0) {
-                val correctionResponse = chatMessages.drop(requestIndex + 1).firstOrNull { !it.isUser }
-                if (correctionResponse?.responseIncomplete == true) {
-                    // Keep tracking this request: the user may continue the partial answer.
-                    pendingProofreadSawBusy = false
-                } else {
-                    if (correctionResponse != null && correctionResponse.text.isNotBlank()) {
-                        val corrected = ThinkingParser.parse(correctionResponse.text).answer.trim()
-                        if (corrected.isNotBlank()) transcriptionViewModel.stageCorrectedAlternative(sourceId, corrected)
-                    }
-                    pendingProofreadHistoryId = null
-                    pendingProofreadUserMessageId = null
-                    pendingProofreadSawBusy = false
-                }
-            }
+    val proofreadWindow = chatWorkspace.windows[pendingProofreadWindowId]
+    LaunchedEffect(proofreadWindow, pendingProofreadHistoryId, pendingProofreadUserMessageId) {
+        val sourceId = pendingProofreadHistoryId ?: return@LaunchedEffect
+        val userId = pendingProofreadUserMessageId ?: return@LaunchedEffect
+        if (proofreadWindow?.busy == true) return@LaunchedEffect
+        val messages = proofreadWindow?.messages.orEmpty()
+        val index = messages.indexOfFirst { it.isUser && it.id == userId }
+        val response = messages.getOrNull(index + 1)?.takeIf { index >= 0 && !it.isUser }
+        if (response?.responseIncomplete == true) return@LaunchedEffect
+        val corrected = response?.let { ThinkingParser.parse(it.text, it.reasoning).answer.trim() }.orEmpty()
+        if (corrected.isNotBlank()) transcriptionViewModel.stageCorrectedAlternative(sourceId, corrected)
+        pendingProofreadHistoryId = null
+        pendingProofreadUserMessageId = null
+        pendingProofreadWindowId = null
+    }
+
+    LaunchedEffect(pendingOpenTranscription) {
+        if (pendingOpenTranscription) {
+            if (currentRoute != Routes.TRANSCRIPTION) navigateTo(Routes.TRANSCRIPTION)
+            onOpenTranscriptionHandled()
+        }
+    }
+
+    LaunchedEffect(pendingOpenChat) {
+        if (pendingOpenChat) {
+            if (currentRoute != Routes.CHAT) navigateTo(Routes.CHAT)
+            onOpenChatHandled()
         }
     }
 
@@ -604,23 +633,26 @@ private fun BayanAppShell(
                             onRunCustomBotPlayground = viewModel::runCustomBotPlayground,
                             onOpenBotsHub = { navigateToChild(Routes.BOTS) },
                             onOpenChat = { navigateTo(Routes.CHAT) },
-                            onOpenClipboard = { navigateToChild(Routes.CLIPBOARD) },
+                            onOpenClipboard = { clipboardSearchDialog = null; navigateToChild(Routes.CLIPBOARD) },
                             onRequestMicPermission = {
                                 micLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             },
-                            onOpenAiSettings = { navigateToChild(Routes.AI_API) }
+                            onOpenAiSettings = { aiSearchGroup = null; navigateToChild(Routes.AI_API) }
                         )
                     }
                     composable(Routes.CHAT) {
                         ChatScreen(
                             isAr = isAr,
-                            messages = chatMessages,
+                            messages = chatWorkspace.active.messages,
                             sessions = chatSessions,
-                            activeChatSessionId = activeChatSessionId,
-                            isBusy = chatBusy,
-                            errorMessage = chatError,
-                            temporaryChat = temporaryChat,
+                            activeChatSessionId = chatWorkspace.activeId,
+                            isBusy = chatWorkspace.active.busy,
+                            errorMessage = chatWorkspace.active.error,
+                            temporaryChat = chatWorkspace.active.temporary,
                             chatAiConfig = chatAiConfig,
+                            searchRequestId = chatSearchId,
+                            searchGroup = chatSearchGroup,
+                            onSearchConsumed = { chatSearchId = 0; chatSearchGroup = null },
                             webSearchEnabled = chatWebSearchEnabled,
                             deepThinkingEnabled = chatDeepThinkingEnabled,
                             showReasoning = chatShowReasoning,
@@ -637,12 +669,14 @@ private fun BayanAppShell(
                             onToggleWebSearch = viewModel::setChatWebSearchEnabled,
                             onToggleDeepThinking = viewModel::setChatDeepThinkingEnabled,
                             onToggleReasoningVisibility = viewModel::setChatShowReasoning,
-                            onOpenAiSettings = { navigateToChild(Routes.AI_API) },
+                            onOpenAiSettings = { aiSearchGroup = null; navigateToChild(Routes.AI_API) },
                             onStopGeneration = viewModel::stopChatGeneration,
                             onRegenerate = viewModel::regenerateChatReply,
                             onContinueResponse = viewModel::continueChatResponse,
                             onClear = viewModel::clearChat,
-                            onLeaveChat = viewModel::leaveChatAndStartFresh,
+                            windows = chatWorkspace.windows.values.toList(),
+                            onSelectWindow = viewModel::selectChatWindow,
+                            onCloseWindow = viewModel::closeChatWindow,
                             onStartNewChat = viewModel::startNewChat,
                             onOpenSession = viewModel::openChatSession,
                             onTogglePinSession = viewModel::toggleChatSessionPinned,
@@ -653,11 +687,26 @@ private fun BayanAppShell(
                     composable(Routes.EXTENSIONS) {
                         ExtensionsScreen(
                             isAr = isAr,
-                            onOpenAiSettings = { navigateToChild(Routes.AI_API) },
-                            onOpenTheme = { themeSection = "APPEARANCE"; navigateToChild(Routes.THEME) },
-                            onOpenThemeSection = { themeSection = it; navigateToChild(Routes.THEME) },
+                            onOpenAiSettings = { aiSearchGroup = null; navigateToChild(Routes.AI_API) },
+                            onOpenTheme = { themeSection = "APPEARANCE"; themeGroup = null; themeSearchItem = null; navigateToChild(Routes.THEME) },
+                            onOpenThemeSection = { themeSection = it; themeGroup = null; themeSearchItem = null; navigateToChild(Routes.THEME) },
+                            userThemes = userKeyboardThemes,
+                            keyboardProfiles = keyboardProfiles,
+                            onOpenSetting = { destination, section, group, target ->
+                                when (destination) {
+                                    "THEME" -> { themeSection = section; themeGroup = group; themeSearchItem = target.takeIf(String::isNotEmpty); navigateToChild(Routes.THEME) }
+                                    "AI" -> { aiSearchGroup = group; navigateToChild(Routes.AI_API) }
+                                    "APP_APPEARANCE" -> navigateToChild(Routes.APP_APPEARANCE)
+                                    "CHAT" -> { chatSearchGroup = group; chatSearchId++; navigateToChild(Routes.CHAT) }
+                                    "CLIPBOARD" -> { clipboardSearchDialog = group.takeIf { it.isNotEmpty() }; navigateToChild(Routes.CLIPBOARD) }
+                                    "BACKUP" -> navigateToChild(Routes.BACKUP)
+                                    "PASSWORDS" -> navigateToChild(Routes.PASSWORDS)
+                                    "BOTS" -> navigateToChild(Routes.BOTS)
+                                    "ABOUT" -> navigateToChild(Routes.ABOUT)
+                                }
+                            },
                             onOpenAppAppearance = { navigateToChild(Routes.APP_APPEARANCE) },
-                            onOpenClipboard = { navigateToChild(Routes.CLIPBOARD) },
+                            onOpenClipboard = { clipboardSearchDialog = null; navigateToChild(Routes.CLIPBOARD) },
                             onOpenBackup = { navigateToChild(Routes.BACKUP) },
                             onOpenPasswords = { navigateToChild(Routes.PASSWORDS) },
                             onOpenBots = { navigateToChild(Routes.BOTS) },
@@ -678,6 +727,7 @@ private fun BayanAppShell(
                         AiSettingsScreen(
                             isAr = isAr,
                             aiConfig = aiConfig,
+                            initialSearchGroup = aiSearchGroup,
                             customProviders = customProviders,
                             aiTestState = aiTestState,
                             translationTestState = translationTestState,
@@ -711,10 +761,12 @@ private fun BayanAppShell(
                         ThemeStudioScreen(
                             isAr = isAr,
                             initialSection = themeSection,
+                            initialGroup = themeGroup,
+                            initialItem = themeSearchItem,
                             onOpenAppAppearance = { navigateToChild(Routes.APP_APPEARANCE) },
                             themeConfig = themeConfig,
                             userKeyboardThemes = userKeyboardThemes,
-                            keyboardProfiles = viewModel.keyboardProfiles.collectAsStateWithLifecycle(initialValue = emptyList()).value,
+                            keyboardProfiles = keyboardProfiles,
                             onSaveProfile = viewModel::saveKeyboardProfile,
                             onApplyProfile = viewModel::applyKeyboardProfile,
                             onDeleteProfile = viewModel::deleteKeyboardProfile,
@@ -740,6 +792,9 @@ private fun BayanAppShell(
                             onUpdateBuiltinBotHidden = viewModel::updateBuiltinBotHidden,
                             onSetKeyShape = viewModel::setKeyShape,
                             onSetFontStyle = viewModel::setKeyboardFontStyle,
+                            importedFonts = importedFonts,
+                            onImportFont = viewModel::importFont,
+                            onSelectFont = viewModel::selectImportedFont,
                             onUpdateGradualPasteConfig = viewModel::updateGradualPasteConfig,
                             onToggleLanguage = viewModel::toggleLanguageEnabled,
                             onPreviewSwitchLanguage = viewModel::onPreviewSwitchLanguage,
@@ -766,6 +821,7 @@ private fun BayanAppShell(
                     composable(Routes.CLIPBOARD) {
                         ClipboardDictionaryScreen(
                             isAr = isAr,
+                            initialDialog = clipboardSearchDialog,
                             clipboardItems = clipboardItems,
                             learnedWords = learnedWords,
                             onAddManualClip = viewModel::addManualClip,
@@ -818,6 +874,13 @@ private fun BayanAppShell(
                             state = transcriptionState,
                             onSelectFiles = transcriptionViewModel::selectFiles,
                             onTranscribe = transcriptionViewModel::transcribe,
+                            onRetryFailed = transcriptionViewModel::retryFailed,
+                            onCancelBatch = transcriptionViewModel::cancelBatch,
+                            onIdentifySpeakers = transcriptionViewModel::setIdentifySpeakers,
+                            onToggleFavorite = transcriptionViewModel::toggleFavorite,
+                            onRenameSpeaker = transcriptionViewModel::renameSpeaker,
+                            onSaveCueTiming = transcriptionViewModel::saveCueTiming,
+                            onResetCueTimings = transcriptionViewModel::resetCueTimings,
                             onDeleteHistory = transcriptionViewModel::deleteHistory,
                             onSelectHistory = transcriptionViewModel::selectHistory,
                             onSetMaxWordsPerLine = transcriptionViewModel::setMaxWordsPerLine,
@@ -831,16 +894,13 @@ private fun BayanAppShell(
                                 navigateTo(Routes.CHAT)
                             },
                             onProofreadTranscript = { sourceId, instructions, attachment ->
-                                if (!viewModel.chatBusy.value) {
-                                    viewModel.startNewChat(temporary = false)
-                                    viewModel.sendChatMessage(instructions, listOf(attachment))
-                                    val sentUserMessageId = viewModel.chatMessages.value.lastOrNull { it.isUser }?.id
-                                    val requestStarted = sentUserMessageId != null && viewModel.chatBusy.value
-                                    pendingProofreadHistoryId = sourceId.takeIf { requestStarted }
-                                    pendingProofreadUserMessageId = sentUserMessageId.takeIf { requestStarted }
-                                    pendingProofreadSawBusy = false
-                                    navigateTo(Routes.CHAT)
-                                }
+                                viewModel.startNewChat(temporary = false)
+                                viewModel.sendChatMessage(instructions, listOf(attachment))
+                                val sentWindow = viewModel.chatWorkspace.value.active
+                                pendingProofreadHistoryId = sourceId
+                                pendingProofreadUserMessageId = sentWindow.messages.lastOrNull { it.isUser }?.id
+                                pendingProofreadWindowId = sentWindow.id
+                                navigateTo(Routes.CHAT)
                             },
                             onClearMessage = transcriptionViewModel::clearMessage,
                             onCompletionNoticeConsumed = transcriptionViewModel::acknowledgeCompletionNotice,

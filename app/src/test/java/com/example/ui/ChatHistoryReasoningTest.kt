@@ -3,6 +3,8 @@ package com.example.ui
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SettingsRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -17,6 +19,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ChatHistoryReasoningTest {
+    @Test fun concurrentSessionSavesKeepAllRepliesAndExistingPin() = runBlocking {
+        val settings = SettingsRepository(ApplicationProvider.getApplicationContext())
+        val original = ChatSession(401, "First chat", emptyList(), pinned = true)
+        settings.saveChatSession(original)
+        val finished = (401L..407L).map { id ->
+            ChatSession(id, "Chat $id", listOf(ChatMessage(id + 50, "Reply $id", isUser = false)))
+        }
+        finished.map { session -> async { settings.saveChatSession(session) } }.awaitAll()
+        val saved = settings.chatSessionsFlow.first().associateBy { it.id }
+        finished.forEach { assertEquals(it.messages, saved[it.id]?.messages) }
+        assertEquals(true, saved[401]?.pinned)
+    }
+
     @Test fun savedAndLegacyChatsKeepReasoningOutOfTheTextReusedInConversation() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = SettingsRepository(context)

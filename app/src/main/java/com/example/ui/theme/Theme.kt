@@ -84,9 +84,10 @@ fun BayanTheme(
     customAccentColor: Color? = null,
     backgroundStyle: AppBackgroundStyle = AppBackgroundStyle.WARM,
     fontStyle: KeyboardFontStyle = KeyboardFontStyle.CAIRO,
+    customFontPath: String? = null,
     content: @Composable () -> Unit
 ) {
-    val fontFamily = fontFamilyFor(fontStyle)
+    val fontFamily = androidx.compose.runtime.remember(fontStyle, customFontPath) { fontFamilyFor(fontStyle, customFontPath) }
     val systemDark = isSystemInDarkTheme()
     val colorScheme = resolveAppColorScheme(themeMode, systemDark, customAccentColor, backgroundStyle)
 

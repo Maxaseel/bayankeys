@@ -3,6 +3,11 @@ package com.example.data.remote
 import android.content.ContentResolver
 import android.net.Uri
 import okhttp3.MediaType
+import okhttp3.Call
+import okhttp3.Callback
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -13,11 +18,11 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
- data class AudioTranscriptionResult(val transcript: String, val language: String, val wordsJson: String)
+data class AudioTranscriptionResult(val transcript: String, val language: String, val wordsJson: String)
 
 interface AudioProvider {
     fun testApiKey(apiKey: String)
-    fun transcribe(
+    suspend fun transcribe(
         uri: Uri,
         mimeType: String?,
         knownLength: Long?,
@@ -26,12 +31,16 @@ interface AudioProvider {
         smartFormatEnabled: Boolean,
         punctuateEnabled: Boolean,
         paragraphsEnabled: Boolean,
+        identifySpeakers: Boolean,
         onProgress: (Float?) -> Unit
     ): AudioTranscriptionResult
 }
 
 /** Deepgram implementation of the pluggable audio transcription provider contract. */
-class DeepgramProvider(private val resolver: ContentResolver) : AudioProvider {
+class DeepgramProvider internal constructor(
+    private val resolver: ContentResolver,
+    private val baseUrl: String = "https://api.deepgram.com"
+) : AudioProvider {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.MINUTES)
@@ -41,7 +50,7 @@ class DeepgramProvider(private val resolver: ContentResolver) : AudioProvider {
 
     override fun testApiKey(apiKey: String) {
         val request = Request.Builder()
-            .url("https://api.deepgram.com/v1/projects")
+            .url("$baseUrl/v1/projects")
             .header("Authorization", "Token ${apiKey.trim()}")
             .get()
             .build()
@@ -54,7 +63,7 @@ class DeepgramProvider(private val resolver: ContentResolver) : AudioProvider {
         }
     }
 
-    override fun transcribe(
+    override suspend fun transcribe(
         uri: Uri,
         mimeType: String?,
         knownLength: Long?,
@@ -63,6 +72,7 @@ class DeepgramProvider(private val resolver: ContentResolver) : AudioProvider {
         smartFormatEnabled: Boolean,
         punctuateEnabled: Boolean,
         paragraphsEnabled: Boolean,
+        identifySpeakers: Boolean,
         onProgress: (Float?) -> Unit
     ): AudioTranscriptionResult {
         val mediaType = mimeType?.toMediaTypeOrNull() ?: "application/octet-stream".toMediaTypeOrNull()
@@ -87,11 +97,12 @@ class DeepgramProvider(private val resolver: ContentResolver) : AudioProvider {
             }
         }
         val endpoint = buildString {
-            append("https://api.deepgram.com/v1/listen?model=nova-3")
+            append("$baseUrl/v1/listen?model=nova-3")
             append("&smart_format=").append(smartFormatEnabled)
             append("&punctuate=").append(punctuateEnabled)
             append("&paragraphs=").append(paragraphsEnabled)
             append("&utterances=true")
+            if (identifySpeakers) append("&diarize_model=latest")
             if (languageCode.isNullOrBlank()) append("&detect_language=true")
             else append("&language=").append(java.net.URLEncoder.encode(languageCode.trim(), "UTF-8"))
         }
@@ -99,10 +110,25 @@ class DeepgramProvider(private val resolver: ContentResolver) : AudioProvider {
             .header("Authorization", "Token ${apiKey.trim()}")
             .header("Content-Type", mediaType.toString())
             .post(body).build()
-        client.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IOException(errorMessage(response, text))
-            return parseTranscript(text)
+        return suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            val text = it.body?.string().orEmpty()
+                            if (!it.isSuccessful) throw IOException(errorMessage(it, text))
+                            parseTranscript(text)
+                        }
+                    }
+                    continuation.resumeWith(result)
+                }
+            })
         }
     }
 

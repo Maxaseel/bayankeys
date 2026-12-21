@@ -24,6 +24,7 @@ import com.example.data.model.GradualPasteConfig
 import com.example.data.model.GradualPasteMode
 import com.example.data.model.KeyButtonShape
 import com.example.data.model.KeyboardFontStyle
+import com.example.data.model.ImportedFont
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardSizeConfig
 import com.example.data.model.KeyboardToolbarButtonStyle
@@ -42,6 +43,7 @@ import com.example.data.model.TranslationProviderType
 import com.example.ui.ChatAttachment
 import com.example.ui.ChatMessage
 import com.example.ui.ChatSession
+import com.example.data.model.VAULT_UNLOCK_DURATIONS
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -51,6 +53,42 @@ import org.json.JSONObject
 private val Context.bayanDataStore: DataStore<Preferences> by preferencesDataStore(name = "bayan_settings")
 
 class SettingsRepository(private val context: Context) {
+    private val importedFontFiles = ImportedFonts(context)
+    private fun fontFile(id: String?) = importedFontFiles.file(id)
+    val importedFontsFlow = context.bayanDataStore.data.map { prefs -> importedFontFiles.decode(prefs[Keys.IMPORTED_FONTS]) }
+
+    suspend fun importFont(uri: Uri): ImportedFont {
+        val existing = importedFontsFlow.first().filter { fontFile(it.id) != null }
+        val added = importedFontFiles.import(uri, existing)
+        try {
+            context.bayanDataStore.edit { prefs ->
+                val current = importedFontFiles.decode(prefs[Keys.IMPORTED_FONTS]).filter { fontFile(it.id) != null }
+                require(current.size < ImportedFonts.MAX_FONTS)
+                val total = (current + added).sumOf { font ->
+                    (fontFile(font.id) ?: error("Missing font")).length()
+                }
+                require(total <= ImportedFonts.MAX_LIBRARY_BYTES)
+                prefs[Keys.IMPORTED_FONTS] = importedFontFiles.encode(current + added)
+                prefs[Keys.CUSTOM_FONT_ID] = added.id
+                prefs[Keys.FONT_STYLE] = KeyboardFontStyle.CUSTOM.id
+            }
+            return added
+        } catch (error: Exception) {
+            fontFile(added.id)?.delete()
+            throw error
+        }
+    }
+
+    suspend fun selectImportedFont(id: String) {
+        context.bayanDataStore.edit { prefs ->
+            require(importedFontFiles.decode(prefs[Keys.IMPORTED_FONTS]).any { it.id == id } && fontFile(id) != null)
+            prefs[Keys.CUSTOM_FONT_ID] = id
+            prefs[Keys.FONT_STYLE] = KeyboardFontStyle.CUSTOM.id
+        }
+    }
+
+    suspend fun exportImportedFonts(): JSONArray = importedFontFiles.export(importedFontsFlow.first())
+
 
     private companion object {
         const val MAX_BACKUP_IMAGE_BYTES = 8 * 1024 * 1024
@@ -61,6 +99,7 @@ class SettingsRepository(private val context: Context) {
         val CLIPBOARD_EXCLUDED = stringPreferencesKey("clipboard_excluded_editors")
         val KEYBOARD_PROFILES = stringPreferencesKey("keyboard_profiles")
         val VAULT_LOCK = booleanPreferencesKey("vault_lock")
+        val VAULT_UNLOCK_SECONDS = intPreferencesKey("vault_unlock_seconds")
 
         val APP_UI_LANG = stringPreferencesKey("app_ui_lang")
         val DICT_SEEDED = booleanPreferencesKey("dict_seeded_v1")
@@ -80,6 +119,8 @@ class SettingsRepository(private val context: Context) {
         val SHOW_KEY_BORDERS = booleanPreferencesKey("show_key_borders")
         val KEY_SHAPE = stringPreferencesKey("key_shape")
         val FONT_STYLE = stringPreferencesKey("font_style")
+        val CUSTOM_FONT_ID = stringPreferencesKey("custom_font_id")
+        val IMPORTED_FONTS = stringPreferencesKey("imported_fonts")
         val BACKGROUND_MODE = stringPreferencesKey("keyboard_background_mode")
         val GRADIENT_END_ARGB = longPreferencesKey("keyboard_gradient_end_argb")
         val BACKGROUND_IMAGE_URI = stringPreferencesKey("keyboard_background_image_uri")
@@ -137,6 +178,8 @@ class SettingsRepository(private val context: Context) {
         val TRANSLATION_PROVIDER = stringPreferencesKey("translation_provider")
         val TRANSLATION_API_KEY = stringPreferencesKey("translation_api_key")
         val TRANSLATION_ENDPOINT = stringPreferencesKey("translation_endpoint")
+        fun translationKeyFor(id: String) = stringPreferencesKey("translation_saved_key_$id")
+        fun translationEndpointFor(id: String) = stringPreferencesKey("translation_saved_endpoint_$id")
         val TARGET_TRANSLATE_LANG = stringPreferencesKey("target_translate_lang")
 
         // Toolbar Icon Visibility & Order
@@ -205,6 +248,8 @@ class SettingsRepository(private val context: Context) {
             showKeyBorders = prefs[Keys.SHOW_KEY_BORDERS] ?: true,
             keyShape = KeyButtonShape.fromId(prefs[Keys.KEY_SHAPE]),
             fontStyle = KeyboardFontStyle.fromId(prefs[Keys.FONT_STYLE]),
+            customFontId = prefs[Keys.CUSTOM_FONT_ID],
+            customFontPath = fontFile(prefs[Keys.CUSTOM_FONT_ID])?.absolutePath,
             backgroundMode = KeyboardBackgroundMode.fromId(prefs[Keys.BACKGROUND_MODE]),
             gradientEndArgb = prefs[Keys.GRADIENT_END_ARGB] ?: defaultPreset.keyArgb,
             backgroundImageUri = prefs[Keys.BACKGROUND_IMAGE_URI]
@@ -229,6 +274,15 @@ class SettingsRepository(private val context: Context) {
     val vaultLockFlow: Flow<Boolean?> = context.bayanDataStore.data.map { it[Keys.VAULT_LOCK] ?: false }
     suspend fun setVaultLock(enabled: Boolean) {
         context.bayanDataStore.edit { it[Keys.VAULT_LOCK] = enabled }
+    }
+
+    val vaultUnlockSecondsFlow = context.bayanDataStore.data.map { prefs ->
+        prefs[Keys.VAULT_UNLOCK_SECONDS]?.takeIf { it in VAULT_UNLOCK_DURATIONS } ?: 60
+    }
+
+    suspend fun setVaultUnlockSeconds(seconds: Int) {
+        require(seconds in VAULT_UNLOCK_DURATIONS)
+        context.bayanDataStore.edit { it[Keys.VAULT_UNLOCK_SECONDS] = seconds }
     }
 
     val userKeyboardThemesFlow: Flow<List<UserKeyboardTheme>> = context.bayanDataStore.data.map { prefs ->
@@ -313,6 +367,31 @@ class SettingsRepository(private val context: Context) {
             defaultTargetLanguage = TargetTranslateLanguage.fromCode(prefs[Keys.TARGET_TRANSLATE_LANG]),
             youSearchApiKey = prefs[Keys.YOU_SEARCH_API_KEY].orEmpty()
         )
+    }
+
+    /** Subtitle fallback uses each provider's own saved key and endpoint. */
+    internal suspend fun subtitleTranslationConfigs(): List<AiProviderConfig> {
+        val primary = aiConfigFlow.first()
+        val prefs = context.bayanDataStore.data.first()
+        fun usableAi(config: AiProviderConfig) = config.keyFor().isNotBlank() ||
+            config.aiProvider.isApiKeyOptional(config.aiCustomBaseUrl)
+        val savedProviders = TranslationProviderType.entries.mapNotNull { provider ->
+            if (provider == primary.translationProvider || provider == TranslationProviderType.USE_AI) return@mapNotNull null
+            val endpoint = prefs[Keys.translationEndpointFor(provider.id)] ?: return@mapNotNull null
+            val key = prefs[Keys.translationKeyFor(provider.id)].orEmpty()
+            if (provider.requiresApiKey && key.isBlank()) return@mapNotNull null
+            primary.copy(translationProvider = provider, translationApiKey = key, translationEndpoint = endpoint)
+        }
+        val alternateAi = chatAiConfigFlow.first()
+        val aiRoutes = (if (primary.translationProvider == TranslationProviderType.USE_AI) listOf(alternateAi)
+            else listOf(primary.copy(translationProvider = TranslationProviderType.USE_AI), alternateAi))
+            .filter(::usableAi)
+            .filterNot {
+                primary.translationProvider == TranslationProviderType.USE_AI &&
+                    it.aiProvider == primary.aiProvider && it.aiCustomBaseUrl == primary.aiCustomBaseUrl
+            }
+            .distinctBy { it.aiProvider to it.aiCustomBaseUrl }
+        return listOf(primary) + savedProviders + aiRoutes
     }
 
     /** Chat provider/model are isolated from the keyboard provider and its saved selection. */
@@ -608,6 +687,8 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.SHOW_KEY_BORDERS] = config.showKeyBorders
             prefs[Keys.KEY_SHAPE] = config.keyShape.id
             prefs[Keys.FONT_STYLE] = config.fontStyle.id
+            if (config.customFontId == null) prefs.remove(Keys.CUSTOM_FONT_ID)
+            else prefs[Keys.CUSTOM_FONT_ID] = config.customFontId
             prefs[Keys.BACKGROUND_MODE] = config.backgroundMode.id
             prefs[Keys.GRADIENT_END_ARGB] = config.gradientEndArgb
             if (config.backgroundImageUri == null) {
@@ -635,6 +716,7 @@ class SettingsRepository(private val context: Context) {
                 put("showKeyBorders", config.showKeyBorders)
                 put("keyShape", config.keyShape.id)
                 put("fontStyle", config.fontStyle.id)
+                put("customFontId", config.customFontId ?: JSONObject.NULL)
                 put("backgroundMode", config.backgroundMode.id)
                 put("gradientEndArgb", config.gradientEndArgb)
                 put("backgroundImageUri", config.backgroundImageUri ?: JSONObject.NULL)
@@ -660,6 +742,8 @@ class SettingsRepository(private val context: Context) {
                     showKeyBorders = item.optBoolean("showKeyBorders", true),
                     keyShape = KeyButtonShape.fromId(item.optString("keyShape")),
                     fontStyle = KeyboardFontStyle.fromId(item.optString("fontStyle")),
+                    customFontId = item.optString("customFontId").takeUnless { it.isBlank() || it == "null" },
+                    customFontPath = fontFile(item.optString("customFontId"))?.absolutePath,
                     backgroundMode = KeyboardBackgroundMode.fromId(item.optString("backgroundMode")),
                     gradientEndArgb = item.optLong("gradientEndArgb", KeyboardThemePresets.midnightEmerald.keyArgb),
                     backgroundImageUri = if (item.isNull("backgroundImageUri")) null else {
@@ -831,9 +915,19 @@ class SettingsRepository(private val context: Context) {
         targetLanguage: TargetTranslateLanguage
     ) {
         context.bayanDataStore.edit { prefs ->
+            val prior = TranslationProviderType.fromId(prefs[Keys.TRANSLATION_PROVIDER])
+            if (prior != provider && prior != TranslationProviderType.USE_AI) {
+                prefs[Keys.translationKeyFor(prior.id)] = prefs[Keys.TRANSLATION_API_KEY].orEmpty()
+                prefs[Keys.translationEndpointFor(prior.id)] =
+                    prefs[Keys.TRANSLATION_ENDPOINT]?.takeIf(String::isNotBlank) ?: prior.defaultEndpoint
+            }
             prefs[Keys.TRANSLATION_PROVIDER] = provider.id
             prefs[Keys.TRANSLATION_API_KEY] = apiKey.trim()
             prefs[Keys.TRANSLATION_ENDPOINT] = endpoint.trim().ifBlank { provider.defaultEndpoint }
+            if (provider != TranslationProviderType.USE_AI) {
+                prefs[Keys.translationKeyFor(provider.id)] = apiKey.trim()
+                prefs[Keys.translationEndpointFor(provider.id)] = endpoint.trim().ifBlank { provider.defaultEndpoint }
+            }
             prefs[Keys.TARGET_TRANSLATE_LANG] = targetLanguage.code
         }
     }
@@ -887,20 +981,24 @@ class SettingsRepository(private val context: Context) {
         decodeChatSessions(prefs[Keys.CHAT_SESSIONS].orEmpty())
     }
 
-    suspend fun saveChatSession(session: ChatSession) {
-        val current = chatSessionsFlow.first().filterNot { it.id == session.id }
-        val next = (current + session).sortedWith(compareByDescending<ChatSession> { it.pinned }.thenByDescending { it.updatedAt })
-        context.bayanDataStore.edit { it[Keys.CHAT_SESSIONS] = encodeChatSessions(next) }
+    suspend fun saveChatSession(session: ChatSession) = editChatSessions { current ->
+        val previous = current.firstOrNull { it.id == session.id }
+        current.filterNot { it.id == session.id } + session.copy(pinned = previous?.pinned ?: session.pinned)
     }
 
-    suspend fun setChatSessionPinned(id: Long, pinned: Boolean) {
-        val next = chatSessionsFlow.first().map { if (it.id == id) it.copy(pinned = pinned) else it }
-        context.bayanDataStore.edit { it[Keys.CHAT_SESSIONS] = encodeChatSessions(next) }
+    suspend fun setChatSessionPinned(id: Long, pinned: Boolean) = editChatSessions { current ->
+        current.map { if (it.id == id) it.copy(pinned = pinned) else it }
     }
 
-    suspend fun deleteChatSession(id: Long) {
-        val next = chatSessionsFlow.first().filterNot { it.id == id }
-        context.bayanDataStore.edit { it[Keys.CHAT_SESSIONS] = encodeChatSessions(next) }
+    suspend fun deleteChatSession(id: Long) = editChatSessions { current ->
+        current.filterNot { it.id == id }
+    }
+
+    private suspend fun editChatSessions(update: (List<ChatSession>) -> List<ChatSession>) {
+        context.bayanDataStore.edit { preferences ->
+            val current = decodeChatSessions(preferences[Keys.CHAT_SESSIONS].orEmpty())
+            preferences[Keys.CHAT_SESSIONS] = encodeChatSessions(update(current))
+        }
     }
 
     private fun encodeChatSessions(sessions: List<ChatSession>): String = JSONArray().apply {
@@ -996,7 +1094,7 @@ class SettingsRepository(private val context: Context) {
         }
         return JSONArray().apply {
             snapshot.asMap().forEach { (key, value) ->
-                if (key == Keys.VAULT_LOCK) return@forEach
+                if (key == Keys.VAULT_LOCK || key == Keys.VAULT_UNLOCK_SECONDS || key == Keys.IMPORTED_FONTS) return@forEach
                 val item = JSONObject().put("name", key.name)
                 when (value) {
                     is Boolean -> item.put("type", "boolean").put("value", value)
@@ -1047,11 +1145,11 @@ class SettingsRepository(private val context: Context) {
     private val themeKeys = setOf(Keys.THEME_MODE, Keys.APP_THEME_MODE, Keys.APP_ACCENT_COLOR,
         Keys.APP_BACKGROUND_STYLE, Keys.PRESET_ID, Keys.BG_ARGB, Keys.KEY_ARGB, Keys.SPECIAL_KEY_ARGB,
         Keys.ACCENT_ARGB, Keys.TEXT_ARGB, Keys.KEY_CORNER_RADIUS, Keys.SHOW_KEY_BORDERS, Keys.KEY_SHAPE,
-        Keys.FONT_STYLE, Keys.BACKGROUND_MODE, Keys.GRADIENT_END_ARGB, Keys.BACKGROUND_IMAGE_URI,
+        Keys.FONT_STYLE, Keys.CUSTOM_FONT_ID, Keys.IMPORTED_FONTS, Keys.BACKGROUND_MODE, Keys.GRADIENT_END_ARGB, Keys.BACKGROUND_IMAGE_URI,
         Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES)
 
     private val profileKeys get() = (themeKeys - setOf(Keys.APP_THEME_MODE, Keys.APP_ACCENT_COLOR, Keys.APP_BACKGROUND_STYLE,
-        Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES)) + setOf(
+        Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES, Keys.IMPORTED_FONTS)) + setOf(
         Keys.HEIGHT_SCALE, Keys.FONT_SCALE, Keys.BOTTOM_PADDING, Keys.TOOLBAR_ICON_SCALE, Keys.TOOLBAR_BUTTON_STYLE,
         Keys.QUICK_TOOLS_SECOND_ROW, Keys.QUICK_TOOLS_EXPANDED, Keys.SHOW_NUMBER_ROW, Keys.NUMBER_ROW_STYLE,
         Keys.SHOW_SUGGESTIONS, Keys.AUTO_CORRECT_ENABLED, Keys.HAPTIC_FEEDBACK, Keys.SOUND_FEEDBACK,
@@ -1125,14 +1223,17 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun importSettingsJson(settingsJson: JSONArray, themeImages: JSONObject? = null,
-        themes: Boolean = true, settings: Boolean = true, replace: Boolean = themeImages != null) {
+        themes: Boolean = true, settings: Boolean = true, replace: Boolean = themeImages != null,
+        fontData: JSONArray? = null) {
+        val restoredFonts = if (themes && fontData != null) importedFontFiles.restore(fontData) else null
         val themeNames = themeKeys.mapTo(mutableSetOf()) { it.name }
-        fun included(name: String) = name != Keys.VAULT_LOCK.name && (if (name in themeNames) themes else settings)
+        fun included(name: String) = name !in setOf(Keys.VAULT_LOCK.name, Keys.VAULT_UNLOCK_SECONDS.name, Keys.IMPORTED_FONTS.name) && (if (name in themeNames) themes else settings)
         val localImages = themeImages?.let { images ->
             restoreBackupImages(images, File(context.filesDir, "restored-keyboard-backgrounds"))
                 .mapValues { (_, file) -> Uri.fromFile(file).toString() }
         }
         context.bayanDataStore.edit { prefs ->
+            if (restoredFonts != null) prefs[Keys.IMPORTED_FONTS] = importedFontFiles.encode(restoredFonts.fonts)
             if (replace) {
                 prefs.asMap().keys.filter { included(it.name) }.forEach { prefs.remove(it) }
             }
@@ -1156,8 +1257,9 @@ class SettingsRepository(private val context: Context) {
                     "string" -> {
                         val value = item.optString("value")
                         when {
-                            localImages == null -> prefs[stringPreferencesKey(name)] = value
-                            name == Keys.BACKGROUND_IMAGE_URI.name ->
+                            name == Keys.CUSTOM_FONT_ID.name && restoredFonts != null ->
+                                restoredFonts.oldToNew[value]?.let { prefs[Keys.CUSTOM_FONT_ID] = it }
+                            name == Keys.BACKGROUND_IMAGE_URI.name && localImages != null ->
                                 localImages[value]?.let { prefs[Keys.BACKGROUND_IMAGE_URI] = it }
                             name == Keys.KEYBOARD_PROFILES.name -> {
                                 val profiles = readProfiles(value)
@@ -1165,9 +1267,15 @@ class SettingsRepository(private val context: Context) {
                                     val values = profile.optJSONArray("values") ?: JSONArray()
                                     for (i in values.length() - 1 downTo 0) {
                                         val entry = values.optJSONObject(i) ?: continue
-                                        if (entry.optString("name") == Keys.BACKGROUND_IMAGE_URI.name) {
-                                            val local = localImages[entry.optString("value")]
-                                            if (local != null) entry.put("value", local) else values.remove(i)
+                                        when (entry.optString("name")) {
+                                            Keys.BACKGROUND_IMAGE_URI.name -> if (localImages != null) {
+                                                val local = localImages[entry.optString("value")]
+                                                if (local != null) entry.put("value", local) else values.remove(i)
+                                            }
+                                            Keys.CUSTOM_FONT_ID.name -> if (restoredFonts != null) {
+                                                val local = restoredFonts.oldToNew[entry.optString("value")]
+                                                if (local != null) entry.put("value", local) else values.remove(i)
+                                            }
                                         }
                                     }
                                 }
@@ -1177,7 +1285,11 @@ class SettingsRepository(private val context: Context) {
                                 prefs[Keys.USER_KEYBOARD_THEMES] = encodeUserKeyboardThemes(
                                     decodeUserKeyboardThemes(value).map { theme ->
                                         theme.copy(config = theme.config.copy(
-                                            backgroundImageUri = theme.config.backgroundImageUri?.let(localImages::get)
+                                            backgroundImageUri = if (localImages != null)
+                                                theme.config.backgroundImageUri?.let(localImages::get) else theme.config.backgroundImageUri,
+                                            customFontId = if (restoredFonts != null)
+                                                theme.config.customFontId?.let(restoredFonts.oldToNew::get) else theme.config.customFontId,
+                                            customFontPath = null
                                         ))
                                     }
                                 )

@@ -48,11 +48,16 @@ internal fun VaultAccess(
 }
 
 @Composable
-internal fun VaultUnlockControls(canRequest: Boolean, failed: Boolean, isAr: Boolean, onClose: () -> Unit, onUnlock: () -> Unit) {
+internal fun VaultUnlockControls(canRequest: Boolean, failed: Boolean, isAr: Boolean, onClose: () -> Unit, onDisable: (() -> Unit)? = null, onUnlock: () -> Unit) {
     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(pick(isAr, "خزنة كلمات المرور مقفلة", "Password vault is locked"))
         if (failed) Text(pick(isAr, "لم تكتمل المصادقة أو لا يتوفر قفل مدعوم.", "Authentication was canceled or is unavailable."))
         Button(enabled = canRequest, onClick = onUnlock) { Text(pick(isAr, "فتح الخزنة", "Unlock vault")) }
+        if (onDisable != null) {
+            TextButton(enabled = canRequest, onClick = onDisable) {
+                Text(pick(isAr, "إلغاء القفل", "Disable vault lock"))
+            }
+        }
         TextButton(onClick = onClose) { Text(pick(isAr, "إغلاق", "Close")) }
     }
 }

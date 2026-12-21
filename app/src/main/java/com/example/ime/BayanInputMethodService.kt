@@ -109,16 +109,39 @@ class BayanInputMethodService :
     private val vaultAuthenticating = MutableStateFlow(false)
     private val vaultAuthFailed = MutableStateFlow(false)
     private val vaultUnlocked = MutableStateFlow(false)
+    private val vaultUnlockSeconds = MutableStateFlow(60)
+    private var vaultOpenedAt: Long? = null
+    private var vaultRelockJob: Job? = null
+
+    private fun relockVault() {
+        vaultRelockJob?.cancel()
+        vaultRelockJob = null
+        vaultOpenedAt = null
+        vaultUnlocked.value = false
+    }
+
+    private fun scheduleVaultRelock() {
+        vaultRelockJob?.cancel()
+        val openedAt = vaultOpenedAt ?: return
+        val remaining = vaultRemainingMillis(openedAt, SystemClock.elapsedRealtime(), vaultUnlockSeconds.value)
+        if (remaining == 0L) relockVault()
+        else vaultRelockJob = serviceScope.launch {
+            delay(remaining)
+            relockVault()
+        }
+    }
+
     private var vaultSignal: android.os.CancellationSignal? = null
     private var vaultRequest: VaultRequest? = null
     private var editorVisible = false
 
     private data class VaultTarget(val uid: Int, val packageName: String, val fieldId: Int,
         val fieldName: String?, val inputType: Int)
-    private class VaultRequest(val target: VaultTarget) {
+    private class VaultRequest(val target: VaultTarget, val lockChange: Boolean?) {
         var approved = false
         var approvedUntil = 0L
         var timeout: Job? = null
+        var returnJob: Job? = null
     }
 
     private fun vaultTarget(info: EditorInfo? = currentInputEditorInfo): VaultTarget? {
@@ -130,27 +153,45 @@ class BayanInputMethodService :
         val request = vaultRequest
         vaultRequest = null
         request?.timeout?.cancel()
+        request?.returnJob?.cancel()
         vaultSignal?.cancel()
         vaultSignal = null
         vaultAuthenticating.value = false
     }
 
-    private fun returnToVaultIfApproved() {
+    private fun returnToVaultIfApproved(allowShowRequest: Boolean = false) {
         val request = vaultRequest ?: return
-        if (!editorVisible || !request.approved || vaultTarget() != request.target) return
-        if (SystemClock.elapsedRealtime() <= request.approvedUntil && currentInputConnection != null) {
-            vaultUnlocked.value = true
-            keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.PASSWORDS)
+        when (vaultReturnAction(
+            approved = request.approved,
+            expired = SystemClock.elapsedRealtime() > request.approvedUntil,
+            originalEditor = vaultTarget() == request.target && currentInputConnection != null,
+            keyboardVisible = editorVisible && isInputViewShown
+        )) {
+            VaultReturnAction.WAIT -> Unit
+            VaultReturnAction.EXPIRE -> cancelVaultRequest()
+            VaultReturnAction.SHOW_KEYBOARD -> {
+                if (allowShowRequest && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) requestShowSelf(0)
+            }
+            VaultReturnAction.OPEN_VAULT -> {
+                vaultOpenedAt = SystemClock.elapsedRealtime()
+                vaultUnlocked.value = true
+                scheduleVaultRelock()
+                keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.PASSWORDS)
+                cancelVaultRequest()
+                request.lockChange?.let { enabled ->
+                    serviceScope.launch { settings.setVaultLock(enabled) }
+                }
+            }
         }
-        cancelVaultRequest()
     }
 
-    private fun unlockVault() {
-        if (vaultRequired.value != true || vaultRequest != null || !editorVisible ||
+    private fun unlockVault(lockChange: Boolean? = null) {
+        val lock = vaultRequired.value ?: return
+        if ((lockChange == null && !lock) || vaultRequest != null || !editorVisible ||
             keyboardState.value.panel != KeyboardPanel.PASSWORDS
         ) return
         val target = vaultTarget() ?: return
-        val request = VaultRequest(target)
+        val request = VaultRequest(target, lockChange)
         vaultRequest = request
         vaultAuthFailed.value = false
         vaultAuthenticating.value = true
@@ -163,7 +204,14 @@ class BayanInputMethodService :
                 if (success) {
                     request.approved = true
                     request.approvedUntil = SystemClock.elapsedRealtime() + 8_000
-                    returnToVaultIfApproved()
+                    // System UI can deliver success before dismissing the prompt and returning focus.
+                    request.returnJob = serviceScope.launch {
+                        delay(200)
+                        while (vaultRequest === request) {
+                            returnToVaultIfApproved(allowShowRequest = true)
+                            delay(500)
+                        }
+                    }
                 } else {
                     vaultAuthFailed.value = true
                     cancelVaultRequest()
@@ -217,10 +265,16 @@ class BayanInputMethodService :
         serviceScope.launch {
             settings.vaultLockFlow.collectLatest {
                 if (vaultRequired.value != it) {
-                    vaultUnlocked.value = false
+                    if (it != true) relockVault()
                     cancelVaultRequest()
                 }
                 vaultRequired.value = it
+            }
+        }
+        serviceScope.launch {
+            settings.vaultUnlockSecondsFlow.collectLatest {
+                vaultUnlockSeconds.value = it
+                scheduleVaultRelock()
             }
         }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -312,10 +366,14 @@ class BayanInputMethodService :
                     repository.passwordEntries.collectAsState(initial = emptyList()).value else emptyList()
                 val authenticating by vaultAuthenticating.collectAsState()
                 val authFailed by vaultAuthFailed.collectAsState()
+                val unlockSeconds by vaultUnlockSeconds.collectAsState()
                 val customBots by repository.customBots.collectAsState(initial = emptyList())
                 val botGroups by repository.botGroups.collectAsState(initial = emptyList())
 
-                CompositionLocalProvider(LocalBayanFontFamily provides fontFamilyFor(themeConfig.fontStyle)) {
+                val fontFamily = androidx.compose.runtime.remember(themeConfig.fontStyle, themeConfig.customFontPath) {
+                    fontFamilyFor(themeConfig.fontStyle, themeConfig.customFontPath)
+                }
+                CompositionLocalProvider(LocalBayanFontFamily provides fontFamily) {
                 BayanKeyboardView(
                     state = state,
                     themeConfig = themeConfig,
@@ -339,9 +397,15 @@ class BayanInputMethodService :
                     vaultLock = if (unlocked) false else vaultLock,
                     vaultAuthenticating = authenticating,
                     vaultAuthFailed = authFailed,
-                    onUnlockVault = ::unlockVault,
+                    onUnlockVault = { unlockVault() },
+                    vaultLockEnabled = vaultLock,
+                    vaultUnlockSeconds = unlockSeconds,
+                    onToggleVaultLock = { vaultLock?.let { unlockVault(lockChange = !it) } },
+                    onSetVaultUnlockSeconds = { seconds ->
+                        if (vaultRequired.value == false || vaultUnlocked.value)
+                            serviceScope.launch { settings.setVaultUnlockSeconds(seconds) }
+                    },
                     onPasswordInserted = {
-                        vaultUnlocked.value = false
                         if (vaultRequired.value == true) keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.KEYS)
                     },
                     customBots = com.example.data.model.visibleKeyboardBots(customBots, botGroups),
@@ -424,10 +488,7 @@ class BayanInputMethodService :
                     onSelectTranslateTarget = ::selectTranslateTarget,
                     onUndoAiClick = ::handleUndoAi,
                     onPanelChange = { panel ->
-                        if (panel != KeyboardPanel.PASSWORDS) {
-                            vaultUnlocked.value = false
-                            cancelVaultRequest()
-                        }
+                        if (panel != KeyboardPanel.PASSWORDS) cancelVaultRequest()
                         if (panel == KeyboardPanel.TEXT_EDIT) {
                             commitCurrentWordToDictionary()
                             composingWord.clear()
@@ -468,15 +529,21 @@ class BayanInputMethodService :
         }
     }
 
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        scheduleVaultRelock()
+        val request = vaultRequest
+        // The system credential dialog can temporarily start its own text editor.
+        val target = vaultTarget(info)
+        if (request != null && target != null && target != request.target &&
+            info?.packageName != "com.android.systemui"
+        ) cancelVaultRequest()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         editorVisible = true
-        vaultUnlocked.value = false
-        val request = vaultRequest
-        // The system credential dialog can temporarily start its own text editor.
-        if (request != null && vaultTarget(info) != request.target &&
-            info?.packageName != "com.android.systemui"
-        ) cancelVaultRequest()
+        scheduleVaultRelock()
         stopGradualPaste()
         val sameEditorPackage = lastEditorPackage == info?.packageName
         if (!sameEditorPackage) {
@@ -567,7 +634,6 @@ class BayanInputMethodService :
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         editorVisible = false
-        vaultUnlocked.value = false
         stopVoiceListening()
         stopGradualPaste()
         commitCurrentWordToDictionary()
@@ -918,6 +984,7 @@ class BayanInputMethodService :
     }
 
     private fun insertPasswordCredential(value: String): Boolean {
+        scheduleVaultRelock()
         if (vaultRequired.value != false && !vaultUnlocked.value) return false
         val connection = currentInputConnection ?: return false
         dismissRecentClipSuggestion()

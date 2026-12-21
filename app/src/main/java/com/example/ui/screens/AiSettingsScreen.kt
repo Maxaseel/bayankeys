@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -78,11 +82,12 @@ import com.example.ui.components.ProviderBrandIcon
 import com.example.ui.components.common.BayanCard
 import com.example.ui.components.common.BayanSectionHeader
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun AiSettingsScreen(
     isAr: Boolean,
     aiConfig: AiProviderConfig,
+    initialSearchGroup: String? = null,
     customProviders: List<CustomProviderEntity>,
     aiTestState: ConnectionTestState,
     translationTestState: ConnectionTestState,
@@ -108,6 +113,13 @@ fun AiSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val clipboardManager = LocalClipboardManager.current
+    val searchAnchor = remember(initialSearchGroup) { BringIntoViewRequester() }
+    LaunchedEffect(initialSearchGroup) {
+        if (initialSearchGroup != null) {
+            withFrameNanos { }
+            searchAnchor.bringIntoView()
+        }
+    }
 
     var editingCustomId by remember { mutableLongStateOf(aiConfig.activeCustomProviderId ?: 0L) }
     var customNameInput by remember { mutableStateOf(aiConfig.activeCustomProviderName ?: "") }
@@ -192,7 +204,7 @@ fun AiSettingsScreen(
             ) {
                 // Section 1: Built-in + Saved Custom AI Providers
                 BayanCard(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().then(if (initialSearchGroup == "provider") Modifier.bringIntoViewRequester(searchAnchor) else Modifier).testTag("ai_search_provider")
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -737,7 +749,7 @@ fun AiSettingsScreen(
 
                 // Section 2: Dedicated Translation API Integration
                 BayanCard(
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().then(if (initialSearchGroup == "translation") Modifier.bringIntoViewRequester(searchAnchor) else Modifier).testTag("ai_search_translation")
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -896,7 +908,7 @@ fun AiSettingsScreen(
                     }
                 }
 
-                BayanCard(modifier = Modifier.fillMaxWidth()) {
+                BayanCard(modifier = Modifier.fillMaxWidth().then(if (initialSearchGroup == "web") Modifier.bringIntoViewRequester(searchAnchor) else Modifier).testTag("ai_search_web")) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)

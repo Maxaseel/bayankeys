@@ -16,9 +16,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.GradualPasteConfig
+import com.example.data.model.ImportedFont
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardSizeConfig
 import com.example.data.model.KeyboardThemeConfig
+import com.example.data.model.KeyboardThemePresets
+import com.example.data.model.UserKeyboardTheme
 import com.example.data.model.ToolbarVisibilityConfig
 import com.example.ime.KeyboardUiState
 import com.example.ui.screens.ThemeStudioScreen
@@ -34,6 +37,83 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ThemeStudioOrganizationTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun fontSettingsListImportedFontsAndSelectChosenFont() {
+        var selected = ""
+        compose.setContent {
+            MaterialTheme {
+                ThemeStudioScreen(
+                    isAr = false, initialSection = "APPEARANCE", initialGroup = "font",
+                    themeConfig = KeyboardThemeConfig(), userKeyboardThemes = emptyList(),
+                    importedFonts = listOf(ImportedFont("one", "My first font"), ImportedFont("two", "My second font")),
+                    onSelectFont = { selected = it },
+                    sizeConfig = KeyboardSizeConfig(), toolbarConfig = ToolbarVisibilityConfig(),
+                    builtinBotOrder = BuiltinBotAction.entries, builtinBotHidden = emptySet(),
+                    gradualPasteConfig = GradualPasteConfig(), enabledLanguages = listOf(KeyboardLanguage.ARABIC),
+                    previewState = KeyboardUiState(), clipboardItems = emptyList(), passwordEntries = emptyList(),
+                    onSetThemeMode = {}, onApplyPreset = {}, onUpdateKeyboardBackground = { _, _, _ -> },
+                    onSaveUserKeyboardTheme = { _, _ -> }, onApplyUserKeyboardTheme = {}, onDeleteUserKeyboardTheme = {},
+                    onUpdateCustomColors = { _, _, _, _, _, _, _ -> }, onUpdateSizeConfig = {},
+                    onUpdateToolbarConfig = {}, onUpdateBuiltinBotOrder = {}, onUpdateBuiltinBotHidden = {},
+                    onSetKeyShape = {}, onSetFontStyle = {}, onUpdateGradualPasteConfig = {}, onToggleLanguage = {},
+                    onPreviewSwitchLanguage = {}, onPreviewShift = {}, onPreviewSymbols = {}, onPreviewPanel = {}
+                )
+            }
+        }
+        compose.onNodeWithText("Import a font").assertExists()
+        compose.onNodeWithText("My second font").performClick()
+        compose.runOnIdle { assertEquals("two", selected) }
+    }
+
+    @Test fun searchRevealsTheRequestedPresetWithoutApplyingIt() {
+        val preset = KeyboardThemePresets.all.last()
+        var applied = false
+        compose.setContent {
+            MaterialTheme {
+                ThemeStudioScreen(
+                    isAr = false, initialSection = "APPEARANCE", initialGroup = "presets",
+                    initialItem = "preset:${preset.id}",
+                    themeConfig = KeyboardThemeConfig(), userKeyboardThemes = emptyList(),
+                    sizeConfig = KeyboardSizeConfig(), toolbarConfig = ToolbarVisibilityConfig(),
+                    builtinBotOrder = BuiltinBotAction.entries, builtinBotHidden = emptySet(),
+                    gradualPasteConfig = GradualPasteConfig(), enabledLanguages = listOf(KeyboardLanguage.ARABIC),
+                    previewState = KeyboardUiState(), clipboardItems = emptyList(), passwordEntries = emptyList(),
+                    onSetThemeMode = {}, onApplyPreset = { applied = true }, onUpdateKeyboardBackground = { _, _, _ -> },
+                    onSaveUserKeyboardTheme = { _, _ -> }, onApplyUserKeyboardTheme = {}, onDeleteUserKeyboardTheme = {},
+                    onUpdateCustomColors = { _, _, _, _, _, _, _ -> }, onUpdateSizeConfig = {},
+                    onUpdateToolbarConfig = {}, onUpdateBuiltinBotOrder = {}, onUpdateBuiltinBotHidden = {},
+                    onSetKeyShape = {}, onSetFontStyle = {}, onUpdateGradualPasteConfig = {}, onToggleLanguage = {},
+                    onPreviewSwitchLanguage = {}, onPreviewShift = {}, onPreviewSymbols = {}, onPreviewPanel = {}
+                )
+            }
+        }
+        compose.onNodeWithTag("settings_search_target").assertIsDisplayed()
+        compose.runOnIdle { assertFalse(applied) }
+    }
+
+    @Test fun searchRevealsAUserThemeByItsId() {
+        val saved = UserKeyboardTheme(id = "abc", name = "Saved work", config = KeyboardThemeConfig())
+        compose.setContent {
+            MaterialTheme {
+                ThemeStudioScreen(
+                    isAr = false, initialSection = "MY_THEMES", initialGroup = "saved_themes",
+                    initialItem = "user_theme:abc", themeConfig = KeyboardThemeConfig(), userKeyboardThemes = listOf(saved),
+                    sizeConfig = KeyboardSizeConfig(), toolbarConfig = ToolbarVisibilityConfig(),
+                    builtinBotOrder = BuiltinBotAction.entries, builtinBotHidden = emptySet(),
+                    gradualPasteConfig = GradualPasteConfig(), enabledLanguages = listOf(KeyboardLanguage.ARABIC),
+                    previewState = KeyboardUiState(), clipboardItems = emptyList(), passwordEntries = emptyList(),
+                    onSetThemeMode = {}, onApplyPreset = {}, onUpdateKeyboardBackground = { _, _, _ -> },
+                    onSaveUserKeyboardTheme = { _, _ -> }, onApplyUserKeyboardTheme = {}, onDeleteUserKeyboardTheme = {},
+                    onUpdateCustomColors = { _, _, _, _, _, _, _ -> }, onUpdateSizeConfig = {},
+                    onUpdateToolbarConfig = {}, onUpdateBuiltinBotOrder = {}, onUpdateBuiltinBotHidden = {},
+                    onSetKeyShape = {}, onSetFontStyle = {}, onUpdateGradualPasteConfig = {}, onToggleLanguage = {},
+                    onPreviewSwitchLanguage = {}, onPreviewShift = {}, onPreviewSymbols = {}, onPreviewPanel = {}
+                )
+            }
+        }
+        compose.onNodeWithTag("settings_search_target").assertIsDisplayed()
+        compose.onNodeWithText("Saved work").assertExists()
+    }
 
     @Test fun categoriesAndCollapsibleSectionsKeepSettingsSeparate() {
         var size by mutableStateOf(KeyboardSizeConfig())
@@ -98,6 +178,31 @@ class ThemeStudioOrganizationTest {
         compose.onNodeWithTag("theme_live_preview").assertExists()
         compose.onNodeWithTag("theme_preview_toggle").performClick()
         compose.onNodeWithTag("theme_live_preview").assertDoesNotExist()
+    }
+
+    @Test fun searchOpensTheMatchedCollapsedGroup() {
+        compose.setContent {
+            MaterialTheme {
+                ThemeStudioScreen(
+                    isAr = false, initialSection = "KEYBOARD", initialGroup = "paste",
+                    themeConfig = KeyboardThemeConfig(), userKeyboardThemes = emptyList(),
+                    sizeConfig = KeyboardSizeConfig(), toolbarConfig = ToolbarVisibilityConfig(),
+                    builtinBotOrder = BuiltinBotAction.entries, builtinBotHidden = emptySet(),
+                    gradualPasteConfig = GradualPasteConfig(), enabledLanguages = listOf(KeyboardLanguage.ARABIC),
+                    previewState = KeyboardUiState(), clipboardItems = emptyList(), passwordEntries = emptyList(),
+                    onSetThemeMode = {}, onApplyPreset = {}, onUpdateKeyboardBackground = { _, _, _ -> },
+                    onSaveUserKeyboardTheme = { _, _ -> }, onApplyUserKeyboardTheme = {}, onDeleteUserKeyboardTheme = {},
+                    onUpdateCustomColors = { _, _, _, _, _, _, _ -> }, onUpdateSizeConfig = {},
+                    onUpdateToolbarConfig = {}, onUpdateBuiltinBotOrder = {}, onUpdateBuiltinBotHidden = {},
+                    onSetKeyShape = {}, onSetFontStyle = {}, onUpdateGradualPasteConfig = {}, onToggleLanguage = {},
+                    onPreviewSwitchLanguage = {}, onPreviewShift = {}, onPreviewSymbols = {}, onPreviewPanel = {}
+                )
+            }
+        }
+        compose.onNodeWithTag("theme_group_paste").assertIsDisplayed()
+        compose.onNodeWithText("Word Speed").assertExists()
+        compose.onNodeWithTag("theme_group_paste").performClick()
+        compose.onNodeWithText("Word Speed").assertDoesNotExist()
     }
 
     @Test fun themeNameSurvivesCollapsingTheForm() {

@@ -108,6 +108,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -399,7 +400,11 @@ fun BayanKeyboardView(
     vaultAuthenticating: Boolean = false,
     vaultAuthFailed: Boolean = false,
     onUnlockVault: () -> Unit = {},
-    onPasswordInserted: () -> Unit = {}
+    onPasswordInserted: () -> Unit = {},
+    vaultLockEnabled: Boolean? = null,
+    vaultUnlockSeconds: Int = 60,
+    onToggleVaultLock: () -> Unit = {},
+    onSetVaultUnlockSeconds: (Int) -> Unit = {}
 ) {
     val palette = themeConfig.resolvePalette(isSystemInDarkTheme())
     val appLanguage = LocalConfiguration.current.locales[0]?.language.orEmpty()
@@ -833,7 +838,9 @@ fun BayanKeyboardView(
                         if (vaultLock != false) {
                             com.example.ui.components.common.VaultUnlockControls(
                                 vaultLock == true && !vaultAuthenticating, vaultAuthFailed, isArabicUi,
-                                { onPanelChange(KeyboardPanel.KEYS) }, onUnlockVault
+                                onClose = { onPanelChange(KeyboardPanel.KEYS) },
+                                onDisable = onToggleVaultLock.takeIf { vaultLockEnabled == true },
+                                onUnlock = onUnlockVault
                             )
                         } else {
                             KeyboardPasswordsPanel(
@@ -846,6 +853,12 @@ fun BayanKeyboardView(
                                     onInsertPasswordCredential(value)
                                 },
                                 onPasswordInserted = onPasswordInserted,
+                                lockEnabled = vaultLockEnabled,
+                                unlockSeconds = vaultUnlockSeconds,
+                                authenticating = vaultAuthenticating,
+                                authFailed = vaultAuthFailed,
+                                onToggleVaultLock = onToggleVaultLock,
+                                onSetUnlockSeconds = onSetVaultUnlockSeconds,
                                 onOpenVaultManager = {
                                     performHaptic()
                                     onOpenPasswordVault()
@@ -3314,9 +3327,16 @@ private fun KeyboardPasswordsPanel(
     height: Dp,
     onInsertCredential: (String) -> Boolean,
     onPasswordInserted: () -> Unit,
+    lockEnabled: Boolean?,
+    unlockSeconds: Int,
+    authenticating: Boolean,
+    authFailed: Boolean,
+    onToggleVaultLock: () -> Unit,
+    onSetUnlockSeconds: (Int) -> Unit,
     onOpenVaultManager: () -> Unit,
     onClose: () -> Unit
 ) {
+    var lockOptionsOpen by remember { mutableStateOf(false) }
     var selectedEntryId by remember { mutableStateOf<Long?>(null) }
     var revealPassword by remember { mutableStateOf(false) }
     var usernameInsertedBanner by remember { mutableStateOf(false) }
@@ -3400,6 +3420,37 @@ private fun KeyboardPasswordsPanel(
                 }
             }
 
+            if (lockEnabled != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(enabled = !authenticating, onClick = onToggleVaultLock) {
+                        Text(if (lockEnabled) {
+                            if (isArabicUi) "إلغاء القفل" else "Disable lock"
+                        } else {
+                            if (isArabicUi) "تفعيل القفل" else "Enable lock"
+                        })
+                    }
+                    TextButton(onClick = { lockOptionsOpen = !lockOptionsOpen }) {
+                        Text(if (isArabicUi) "مدة فتح الخزنة" else "Unlock duration")
+                    }
+                }
+                if (authFailed) Text(if (isArabicUi) "تعذّر التحقق من قفل الجهاز" else "Could not verify the device lock", color = palette.text)
+                if (lockOptionsOpen) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        com.example.data.model.VAULT_UNLOCK_DURATIONS.forEach { seconds ->
+                            FilterChip(selected = unlockSeconds == seconds, onClick = {
+                                onSetUnlockSeconds(seconds)
+                                lockOptionsOpen = false
+                            }, label = {
+                                Text(if (seconds < 60) {
+                                    if (isArabicUi) "$seconds ث" else "$seconds sec"
+                                } else {
+                                    if (isArabicUi) "${seconds / 60} د" else "${seconds / 60} min"
+                                })
+                            })
+                        }
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
 
             if (entries.isEmpty()) {

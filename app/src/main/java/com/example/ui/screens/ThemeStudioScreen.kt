@@ -11,6 +11,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -64,6 +70,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -97,6 +104,7 @@ import com.example.data.model.KeyButtonShape
 import com.example.data.model.KeyboardBackgroundMode
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardFontStyle
+import com.example.data.model.ImportedFont
 import com.example.data.model.KeyboardSizeConfig
 import com.example.data.model.KeyboardThemeConfig
 import com.example.data.model.KeyboardThemePreset
@@ -119,6 +127,7 @@ import com.example.ui.theme.fontFamilyFor
 import com.example.ui.components.GradualPasteSettingsSection
 import com.example.ui.components.KeyButtonShapeGrid
 import com.example.ui.components.common.BayanSwitchRow
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -218,6 +227,24 @@ private val customColorSwatches: List<Long> = listOf(
     0xFFF59E0B, 0xFFD97706, 0xFF0F172A, 0xFFF8FAFC, 0xFF334155, 0xFFEC4899
 )
 
+private val LocalSettingsSearchGroup = staticCompositionLocalOf<String?> { null }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.revealSearchItem(id: String, target: String?): Modifier {
+    if (target != id) return this
+    val requester = remember(id) { BringIntoViewRequester() }
+    val highlight = MaterialTheme.colorScheme.primary
+    LaunchedEffect(id, target) {
+        withFrameNanos { }
+        withFrameNanos { }
+        requester.bringIntoView()
+    }
+    return this.bringIntoViewRequester(requester)
+        .border(2.dp, highlight, RoundedCornerShape(18.dp))
+        .testTag("settings_search_target")
+}
+
 private enum class ThemeStudioSection { APPEARANCE, KEYBOARD, TOOLBAR, MY_THEMES }
 
 @Composable
@@ -248,6 +275,7 @@ private fun ThemeStudioCategoryCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ThemeStudioCollapsible(
     id: String,
@@ -257,7 +285,15 @@ private fun ThemeStudioCollapsible(
     onToggle: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val searchGroup = LocalSettingsSearchGroup.current
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(id, searchGroup) {
+        if (searchGroup == id) {
+            withFrameNanos { }
+            requester.bringIntoView()
+        }
+    }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Surface(
             onClick = onToggle,
             modifier = Modifier.fillMaxWidth().testTag("theme_group_$id").semantics {
@@ -308,6 +344,8 @@ fun ThemeStudioScreen(
     themeConfig: KeyboardThemeConfig,
     userKeyboardThemes: List<UserKeyboardTheme>,
     initialSection: String = "APPEARANCE",
+    initialGroup: String? = null,
+    initialItem: String? = null,
     keyboardProfiles: List<String> = emptyList(),
     onSaveProfile: (String) -> Unit = {},
     onApplyProfile: (String) -> Unit = {},
@@ -342,6 +380,9 @@ fun ThemeStudioScreen(
     onUpdateBuiltinBotHidden: ((Set<BuiltinBotAction>) -> Set<BuiltinBotAction>) -> Unit,
     onSetKeyShape: (KeyButtonShape) -> Unit,
     onSetFontStyle: (KeyboardFontStyle) -> Unit,
+    importedFonts: List<ImportedFont> = emptyList(),
+    onImportFont: suspend (Uri) -> Result<ImportedFont> = { Result.failure(IllegalStateException()) },
+    onSelectFont: (String) -> Unit = {},
     onUpdateGradualPasteConfig: ((GradualPasteConfig) -> GradualPasteConfig) -> Unit,
     onToggleLanguage: (KeyboardLanguage) -> Unit,
     onPreviewSwitchLanguage: () -> Unit,
@@ -353,11 +394,11 @@ fun ThemeStudioScreen(
 ) {
     val resolved = themeConfig.resolvePalette(isSystemInDarkTheme())
     var selectedColorTarget by remember { mutableIntStateOf(0) } // 0=bg, 1=key, 2=special, 3=accent, 4=text
-    var presetFilter by remember { mutableStateOf("all") }
+    var presetFilter by rememberSaveable(initialItem) { mutableStateOf("all") }
     var selectedSection by rememberSaveable(initialSection) {
         mutableStateOf(ThemeStudioSection.entries.firstOrNull { it.name == initialSection } ?: ThemeStudioSection.APPEARANCE)
     }
-    var expandedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var expandedGroup by rememberSaveable(initialSection, initialGroup, initialItem) { mutableStateOf(initialGroup) }
     var previewExpanded by rememberSaveable { mutableStateOf(false) }
     var choosingToolbarIcon by rememberSaveable { mutableStateOf<String?>(null) }
     var newThemeName by rememberSaveable { mutableStateOf("") }
@@ -365,6 +406,20 @@ fun ThemeStudioScreen(
     val settingsListState = rememberLazyListState()
     LaunchedEffect(selectedSection) { settingsListState.scrollToItem(0) }
     val context = LocalContext.current
+    val fontScope = androidx.compose.runtime.rememberCoroutineScope()
+    var fontError by remember { mutableStateOf(false) }
+    var fontLoading by remember { mutableStateOf(false) }
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null && !fontLoading) {
+            fontLoading = true
+            fontError = false
+            fontScope.launch {
+                try {
+                    fontError = onImportFont(uri).isFailure
+                } finally { fontLoading = false }
+            }
+        }
+    }
     val backgroundImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
@@ -523,6 +578,7 @@ fun ThemeStudioScreen(
         }
 
         // Scrollable Customization Controls
+        CompositionLocalProvider(LocalSettingsSearchGroup provides initialGroup?.takeIf { expandedGroup == it && initialItem.isNullOrBlank() }) {
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("theme_studio_settings_list"),
             state = settingsListState,
@@ -627,7 +683,7 @@ fun ThemeStudioScreen(
                                                         isAr = isAr,
                                                         selected = themeConfig.presetId == preset.id && themeConfig.themeMode != ThemeMode.CUSTOM,
                                                         onClick = { onApplyPreset(preset) },
-                                                        modifier = Modifier.weight(1f)
+                                                        modifier = Modifier.weight(1f).revealSearchItem("preset:${preset.id}", initialItem)
                                                     )
                                                 }
                                                 if (rowPresets.size == 1) Spacer(Modifier.weight(1f))
@@ -834,7 +890,7 @@ fun ThemeStudioScreen(
                                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(pick(isAr, "اختر الخط الذي يناسب العربية والإنجليزية. المعاينة أدناه.", "Choose a font for Arabic and English. Preview below."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        KeyboardFontStyle.entries.forEach { font ->
+                                        KeyboardFontStyle.entries.filter { it != KeyboardFontStyle.CUSTOM }.forEach { font ->
                                             FilterChip(
                                                 selected = themeConfig.fontStyle == font,
                                                 onClick = { onSetFontStyle(font) },
@@ -842,7 +898,27 @@ fun ThemeStudioScreen(
                                             )
                                         }
                                     }
-                                    Text("العربية • Bayan Keyboard", fontFamily = fontFamilyFor(themeConfig.fontStyle), style = MaterialTheme.typography.titleLarge)
+                                    if (importedFonts.isNotEmpty()) {
+                                        Text(pick(isAr, "الخطوط المستوردة", "Imported fonts"), style = MaterialTheme.typography.titleSmall)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            importedFonts.forEach { font ->
+                                                FilterChip(
+                                                    selected = themeConfig.fontStyle == KeyboardFontStyle.CUSTOM && themeConfig.customFontId == font.id,
+                                                    onClick = { onSelectFont(font.id) },
+                                                    label = { Text(font.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    OutlinedButton(enabled = !fontLoading, onClick = { fontPicker.launch(arrayOf("*/*")) }) {
+                                        Text(if (fontLoading) pick(isAr, "جارٍ الاستيراد…", "Importing…")
+                                            else pick(isAr, "استيراد خط من الملفات", "Import a font"))
+                                    }
+                                    Text(pick(isAr, "يدعم TTF وOTF وTTC، حتى 16 ميغابايت إجمالاً.", "TTF, OTF and TTC, up to 16 MB in total."),
+                                        style = MaterialTheme.typography.bodySmall)
+                                    if (fontError) Text(pick(isAr, "تعذر استيراد الخط. تحقق من الملف والمساحة المتاحة.", "Could not import the font. Check the file and available space."),
+                                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                    Text("العربية • Bayan Keyboard", fontFamily = fontFamilyFor(themeConfig.fontStyle, themeConfig.customFontPath), style = MaterialTheme.typography.titleLarge)
                                 }
                             }
                         }
@@ -1361,7 +1437,7 @@ fun ThemeStudioScreen(
                                         shape = RoundedCornerShape(20.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().revealSearchItem("user_theme:${userTheme.id}", initialItem)
                                     ) {
                                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                             MiniKeyboardPreview(previewPreset)
@@ -1402,7 +1478,8 @@ fun ThemeStudioScreen(
                                     profileName = ""
                                 }) { Text(pick(isAr, "حفظ الإعدادات الحالية", "Save current settings")) }
                                 keyboardProfiles.forEach { profile ->
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(modifier = Modifier.revealSearchItem("profile:$profile", initialItem),
+                                        verticalAlignment = Alignment.CenterVertically) {
                                         Text(profile, Modifier.weight(1f))
                                         TextButton(onClick = { onApplyProfile(profile) }) { Text(pick(isAr, "تطبيق", "Apply")) }
                                         TextButton(onClick = { onDeleteProfile(profile) }) { Text(pick(isAr, "حذف", "Delete")) }
@@ -1413,6 +1490,7 @@ fun ThemeStudioScreen(
                     }
                 }
             }
+        }
         }
     }
 }

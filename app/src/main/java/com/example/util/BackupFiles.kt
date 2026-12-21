@@ -16,7 +16,7 @@ import java.util.Locale
 import java.util.UUID
 
 internal const val BACKUP_DIRECTORY = "bayankeys"
-internal const val MAX_BACKUP_BYTES = 32 * 1024 * 1024
+internal const val MAX_BACKUP_BYTES = 64 * 1024 * 1024
 
 internal fun InputStream.readBackupBytes(limit: Int): ByteArray {
     val result = ByteArrayOutputStream()

@@ -6,6 +6,8 @@ import com.example.data.local.BayanDatabase
 import com.example.data.local.SettingsRepository
 import com.example.data.remote.AiTranslationService
 import com.example.data.repository.BayanRepository
+import com.example.ui.ChatWorkspace
+import com.example.ui.TranscriptionViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +23,20 @@ class BayanApplication : Application() {
         BayanRepository(database.bayanDao(), settingsRepository, DeepgramApiKeyStore(this))
     }
     val aiTranslationService: AiTranslationService by lazy { AiTranslationService(applicationContext) }
+
+    internal val transcriptionCenter by lazy { TranscriptionViewModel(this) }
+
+    internal val chatWorkspace by lazy {
+        ChatWorkspace(
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            settingsRepository.chatSessionsFlow,
+            settingsRepository::saveChatSession,
+            settingsRepository::setChatSessionPinned,
+            settingsRepository::deleteChatSession,
+            { ChatGenerationService.start(this) },
+            aiTranslationService::newChatRequest
+        )
+    }
 
     override fun onCreate() {
         super.onCreate()

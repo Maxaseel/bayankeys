@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -10,5 +11,10 @@ data class TranscriptionHistoryEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val language: String,
     val transcript: String,
-    val wordsJson: String
+    val wordsJson: String,
+    val mediaUri: String? = null,
+    val durationMs: Long? = null,
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
+    @ColumnInfo(defaultValue = "'{}'") val speakerNames: String = "{}",
+    @ColumnInfo(defaultValue = "'{}'") val cueTimingEdits: String = "{}"
 )

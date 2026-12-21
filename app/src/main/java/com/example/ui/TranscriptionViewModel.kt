@@ -3,20 +3,31 @@ package com.example.ui
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.BayanApplication
+import com.example.TranscriptionService
 import com.example.data.local.DeepgramApiKeyStore
 import com.example.data.local.TranscriptionHistoryEntity
 import com.example.data.local.TranscriptionSettingsStore
 import com.example.data.remote.AudioProvider
 import com.example.data.remote.DeepgramProvider
-import com.example.data.remote.buildTranscriptSrt
+import com.example.data.remote.TranscriptCue
+import com.example.data.remote.buildTranscriptCues
+import com.example.data.remote.exportTranscriptCues
+import com.example.data.remote.updateCueTiming
+import java.io.File
+import org.json.JSONObject
+import org.json.JSONArray
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -27,21 +38,36 @@ data class TranscriptionInputFile(
     val durationMs: Long?
 )
 
+enum class TranscriptionPhase { READY, QUEUED, UPLOADING, PROCESSING, DONE, FAILED, CANCELLED }
+
+data class TranscriptionFileStatus(
+    val file: TranscriptionInputFile,
+    val phase: TranscriptionPhase = TranscriptionPhase.READY,
+    val progress: Float? = null,
+    val error: String? = null,
+    val transcriptId: Long? = null
+)
+
+internal fun eligibleTranscriptionFiles(statuses: List<TranscriptionFileStatus>, retry: Boolean) =
+    statuses.filter {
+        if (retry) it.phase == TranscriptionPhase.FAILED || it.phase == TranscriptionPhase.CANCELLED
+        else it.phase == TranscriptionPhase.READY
+    }
+
 data class TranscriptionUiState(
     val hasSavedApiKey: Boolean = false,
     val isSavingApiKey: Boolean = false,
     val isTestingApiKey: Boolean = false,
     val apiKeyTestMessage: String? = null,
-    val selectedUri: Uri? = null,
-    val selectedFileName: String? = null,
-    val selectedFileSizeBytes: Long? = null,
-    val selectedDurationMs: Long? = null,
     val selectedFiles: List<TranscriptionInputFile> = emptyList(),
     val isTranscribing: Boolean = false,
-    val uploadProgress: Float? = null,
-    val batchFileIndex: Int = 0,
-    val batchFileCount: Int = 0,
-    val activeTranscriptionFileName: String? = null,
+    val batch: List<TranscriptionFileStatus> = emptyList(),
+    val identifySpeakers: Boolean = false,
+    val cues: List<TranscriptCue> = emptyList(),
+    val hasTimingEdits: Boolean = false,
+    val speakerNames: Map<Int, String> = emptyMap(),
+    val originalForComparison: String? = null,
+    val completedBatchSequence: Long = 0L,
     val currentTranscript: TranscriptionHistoryEntity? = null,
     val history: List<TranscriptionHistoryEntity> = emptyList(),
     val maxWordsPerLine: Int = 7,
@@ -66,12 +92,16 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
     private val keyStore = DeepgramApiKeyStore(app.applicationContext)
     private val settingsStore = TranscriptionSettingsStore(app.applicationContext)
     private val provider: AudioProvider = DeepgramProvider(app.contentResolver)
+    private val recorderPreferences = app.getSharedPreferences("transcription_review", 0)
+    private var batchJob: Job? = null
+    @Volatile private var activeRun: Any? = null
     private val mutableState = MutableStateFlow(TranscriptionUiState())
     val uiState: StateFlow<TranscriptionUiState> = mutableState.asStateFlow()
 
     init {
         val settings = settingsStore.read()
         mutableState.value = mutableState.value.copy(
+            identifySpeakers = recorderPreferences.getBoolean("identify_speakers", false),
             hasSavedApiKey = runCatching { keyStore.hasKey() }.getOrDefault(false),
             selectedLanguageCode = settings.languageCode,
             smartFormatEnabled = settings.smartFormatEnabled,
@@ -82,8 +112,9 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
             dao.observeTranscriptionHistory().collect { items ->
                 val currentId = mutableState.value.currentTranscript?.id
                 val selected = items.firstOrNull { it.id == currentId }
-                mutableState.value = mutableState.value.copy(history = items, currentTranscript = selected ?: mutableState.value.currentTranscript?.takeIf { it.id == 0L })
-                refreshSrt()
+                val old = mutableState.value
+                mutableState.value = old.copy(history = items, currentTranscript = selected ?: old.currentTranscript)
+                if (selected != old.currentTranscript) refreshSrt()
             }
         }
     }
@@ -136,154 +167,175 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
         }
     }
 
-    fun selectFile(uri: Uri, name: String, sizeBytes: Long, durationMs: Long?) {
-        selectFiles(listOf(TranscriptionInputFile(uri, name, sizeBytes, durationMs)))
-    }
-
     fun selectFiles(files: List<TranscriptionInputFile>) {
-        val first = files.firstOrNull()
-        mutableState.value = mutableState.value.copy(
-            selectedUri = first?.uri,
-            selectedFileName = first?.name,
-            selectedFileSizeBytes = first?.sizeBytes?.takeIf { it >= 0 },
-            selectedDurationMs = first?.durationMs?.takeIf { it >= 0 },
-            selectedFiles = files,
-            currentTranscript = null,
-            currentSrt = null,
-            uploadProgress = null,
-            completedTranscriptId = null,
-            completedTranscriptCount = 0,
-            completedFileCount = 0,
+        val old = mutableState.value
+        if (old.isTranscribing) return
+        val chosen = files.distinctBy { it.uri }
+        mutableState.value = old.copy(
+            selectedFiles = chosen,
+            batch = chosen.map { file -> old.batch.firstOrNull { it.file.uri == file.uri }?.copy(file = file) ?: TranscriptionFileStatus(file) },
             errorMessage = null
         )
+        old.selectedFiles.filter { prior -> chosen.none { it.uri == prior.uri } }.forEach { forgetRecording(it.uri) }
     }
 
-    fun transcribe() {
+    fun setIdentifySpeakers(enabled: Boolean) {
+        mutableState.update { it.copy(identifySpeakers = enabled) }
+        recorderPreferences.edit().putBoolean("identify_speakers", enabled).apply()
+    }
+
+    fun transcribe() = startBatch(retry = false)
+    fun retryFailed() = startBatch(retry = true)
+
+    private fun startBatch(retry: Boolean) {
         val before = mutableState.value
-        val files = before.selectedFiles.ifEmpty {
-            listOfNotNull(before.selectedUri?.let { uri ->
-                TranscriptionInputFile(
-                    uri = uri,
-                    name = before.selectedFileName.orEmpty(),
-                    sizeBytes = before.selectedFileSizeBytes ?: -1L,
-                    durationMs = before.selectedDurationMs
-                )
-            })
-        }
-        if (files.isEmpty()) {
-            mutableState.value = before.copy(errorMessage = "Select an audio or video file first.")
-            return
-        }
-        viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(
-                isTranscribing = true,
-                uploadProgress = 0f,
-                errorMessage = null,
-                completedTranscriptId = null,
-                completedTranscriptCount = 0,
-                completedFileCount = files.size,
-                batchFileIndex = 0,
-                batchFileCount = files.size,
-                activeTranscriptionFileName = null
-            )
+        if (before.isTranscribing) return
+        val targets = eligibleTranscriptionFiles(before.batch, retry)
+        if (targets.isEmpty()) return
+        val token = Any()
+        activeRun = token
+        val queued = targets.map { it.file.uri }.toSet()
+        mutableState.update { state -> state.copy(
+            batch = state.batch.map { if (it.file.uri in queued) it.copy(phase = TranscriptionPhase.QUEUED, error = null, progress = null) else it },
+            isTranscribing = true, errorMessage = null, completedTranscriptId = null,
+            completedFileCount = targets.size, completedTranscriptCount = 0
+        ) }
+        TranscriptionService.start(app, before.completedBatchSequence)
+        batchJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            var lastSaved: TranscriptionHistoryEntity? = null
+            var count = 0
             try {
                 val key = withContext(Dispatchers.IO) { keyStore.read() }
-                    ?: throw IllegalStateException("Save a Deepgram API key first.")
-                var lastSaved: TranscriptionHistoryEntity? = null
-                var lastDurationMs: Long? = null
-                var completedCount = 0
-                var lastFailure: Exception? = null
-                files.forEachIndexed { index, file ->
-                    mutableState.value = mutableState.value.copy(
-                        batchFileIndex = index + 1,
-                        activeTranscriptionFileName = file.name,
-                        uploadProgress = 0f
-                    )
+                    ?: error("Save a Deepgram API key first.")
+                for (item in targets) {
+                    ensureActive()
+                    val file = item.file
+                    updateFile(file.uri) { it.copy(phase = TranscriptionPhase.UPLOADING) }
                     try {
-                        val extension = file.name.substringAfterLast('.', "").lowercase()
-                        val mime = app.contentResolver.getType(file.uri)
-                            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
-                            ?: "application/octet-stream"
-                        val result = withContext(Dispatchers.IO) {
-                            provider.transcribe(
-                                file.uri, mime, file.sizeBytes.takeIf { it >= 0 }, key,
-                                before.selectedLanguageCode, before.smartFormatEnabled,
-                                before.punctuateEnabled, before.paragraphsEnabled
-                            ) { progress -> mutableState.value = mutableState.value.copy(uploadProgress = progress) }
+                        val mime = withContext(Dispatchers.IO) {
+                            app.contentResolver.getType(file.uri) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                                file.name.substringAfterLast('.', "").lowercase()
+                            ) ?: "application/octet-stream"
+                        }
+                        val result = provider.transcribe(
+                            file.uri, mime, file.sizeBytes.takeIf { it >= 0 }, key, before.selectedLanguageCode,
+                            before.smartFormatEnabled, before.punctuateEnabled, before.paragraphsEnabled, before.identifySpeakers
+                        ) { progress ->
+                            if (activeRun === token) updateFile(file.uri) {
+                                if (it.phase != TranscriptionPhase.UPLOADING && it.phase != TranscriptionPhase.PROCESSING) it
+                                else it.copy(
+                                    phase = if (progress == 1f) TranscriptionPhase.PROCESSING else TranscriptionPhase.UPLOADING,
+                                    progress = progress
+                                )
+                            }
                         }
                         val record = TranscriptionHistoryEntity(
                             originalName = file.name.ifBlank { "Transcription" },
-                            language = result.language,
-                            transcript = result.transcript,
-                            wordsJson = result.wordsJson
+                            language = result.language, transcript = result.transcript, wordsJson = result.wordsJson,
+                            mediaUri = file.uri.toString(), durationMs = file.durationMs
                         )
-                        val id = withContext(Dispatchers.IO) { dao.upsertTranscription(record) }
-                        lastSaved = record.copy(id = id)
-                        lastDurationMs = file.durationMs
-                        completedCount++
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        lastFailure = e
+                        withContext(NonCancellable) {
+                            val id = dao.upsertTranscription(record)
+                            lastSaved = record.copy(id = id)
+                            count++
+                            updateFile(file.uri) { it.copy(phase = TranscriptionPhase.DONE, transcriptId = id) }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        val detail = error.message?.replace(key, "[redacted]")?.takeUnless { it.contains("Token ", true) }
+                        updateFile(file.uri) { it.copy(phase = TranscriptionPhase.FAILED, error = detail ?: "Transcription failed.") }
                     }
                 }
-                val saved = lastSaved ?: throw lastFailure ?: IllegalStateException("No files could be transcribed.")
-                mutableState.value = mutableState.value.copy(
-                    currentTranscript = saved,
-                    currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript, lastDurationMs),
-                    completedTranscriptId = saved.id,
-                    completedTranscriptCount = completedCount,
-                    completedFileCount = files.size
-                )
-            } catch (e: Exception) {
-                val savedKey = runCatching { keyStore.read() }.getOrNull()?.takeIf { it.isNotBlank() }
-                val safeMessage = e.message?.let { message -> savedKey?.let { message.replace(it, "[redacted]") } ?: message }
-                    ?.takeUnless { it.contains("Token ", true) }
-                    ?: "Transcription failed. Check your connection and API key."
-                mutableState.value = mutableState.value.copy(errorMessage = safeMessage)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                targets.forEach { item ->
+                    updateFile(item.file.uri) {
+                        if (it.phase == TranscriptionPhase.QUEUED)
+                            it.copy(phase = TranscriptionPhase.FAILED, error = "Check your Deepgram API key and retry.")
+                        else it
+                    }
+                }
             } finally {
-                mutableState.value = mutableState.value.copy(isTranscribing = false, uploadProgress = null)
+                activeRun = null
+                val cancelled = mutableState.value.batch.any { it.phase == TranscriptionPhase.CANCELLED }
+                lastSaved?.let { showResult(it) }
+                mutableState.update { it.copy(
+                    isTranscribing = false, completedTranscriptCount = count,
+                    completedTranscriptId = lastSaved?.id,
+                    completedBatchSequence = it.completedBatchSequence + if (cancelled) 0 else 1
+                ) }
+                batchJob = null
             }
+        }.also { it.start() }
+    }
+
+    fun cancelBatch() {
+        if (!mutableState.value.isTranscribing) return
+        activeRun = null
+        mutableState.update { state ->
+            state.copy(batch = state.batch.map {
+                if (it.phase in setOf(TranscriptionPhase.QUEUED, TranscriptionPhase.UPLOADING, TranscriptionPhase.PROCESSING))
+                    it.copy(phase = TranscriptionPhase.CANCELLED)
+                else it
+            })
+        }
+        batchJob?.cancel()
+    }
+
+    private fun updateFile(uri: Uri, edit: (TranscriptionFileStatus) -> TranscriptionFileStatus) {
+        mutableState.update { state -> state.copy(batch = state.batch.map { if (it.file.uri == uri) edit(it) else it }) }
+    }
+
+    fun toggleFavorite(id: Long) { viewModelScope.launch { dao.toggleTranscriptionFavorite(id) } }
+
+    fun deleteHistory(id: Long) {
+        viewModelScope.launch {
+            val row = dao.getTranscriptionById(id)
+            dao.deleteTranscription(id)
+            if (mutableState.value.currentTranscript?.id == id) {
+                mutableState.update { it.copy(currentTranscript = null, currentSrt = null, cues = emptyList()) }
+            }
+            mutableState.update { state -> state.copy(batch = state.batch.map {
+                if (it.transcriptId == id) it.copy(transcriptId = null) else it
+            }) }
+            row?.mediaUri?.let(Uri::parse)?.let(::forgetRecording)
         }
     }
 
-    fun deleteHistory(id: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            dao.deleteTranscription(id)
-            if (mutableState.value.currentTranscript?.id == id) {
-                mutableState.value = mutableState.value.copy(currentTranscript = null, currentSrt = null)
-            }
+    private fun forgetRecording(uri: Uri) {
+        if (uri.scheme != "file") return
+        val file = uri.path?.let(::File) ?: return
+        if (file.parentFile != File(app.filesDir, "transcription-recordings")) return
+        viewModelScope.launch {
+            if (dao.countTranscriptionMediaReferences(uri.toString()) != 0 ||
+                mutableState.value.selectedFiles.any { it.uri == uri }) return@launch
+            withContext(Dispatchers.IO) { file.delete() }
         }
     }
 
     fun selectHistory(id: Long) {
-        viewModelScope.launch {
-            val item = withContext(Dispatchers.IO) { dao.getTranscriptionById(id) } ?: return@launch
-            mutableState.value = mutableState.value.copy(
-                selectedUri = null,
-                selectedFileName = item.originalName,
-                selectedFileSizeBytes = null,
-                selectedDurationMs = null,
-                selectedFiles = emptyList(),
-                currentTranscript = item,
-                currentSrt = buildTranscriptSrt(item.wordsJson, mutableState.value.maxWordsPerLine, item.transcript, null),
-                errorMessage = null
-            )
+        viewModelScope.launch { dao.getTranscriptionById(id)?.let(::showResult) }
+    }
+
+    private fun showResult(item: TranscriptionHistoryEntity) {
+        val edits = decodeObject(item.cueTimingEdits)
+        mutableState.update {
+            it.copy(currentTranscript = item, maxWordsPerLine = edits.optInt("limit", 7).coerceIn(1, 20), errorMessage = null)
         }
+        refreshSrt()
     }
 
     fun saveEditedTranscript(id: Long, editedText: String) {
         if (editedText.isBlank()) return
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {
-                dao.getTranscriptionById(id)?.copy(transcript = editedText, createdAt = System.currentTimeMillis())?.also {
+                dao.getTranscriptionById(id)?.copy(transcript = editedText, cueTimingEdits = "{}", createdAt = System.currentTimeMillis())?.also {
                     dao.upsertTranscription(it)
                 }
             } ?: return@launch
-            mutableState.value = mutableState.value.copy(
-                currentTranscript = saved,
-                currentSrt = buildTranscriptSrt(saved.wordsJson, mutableState.value.maxWordsPerLine, saved.transcript, mutableState.value.selectedDurationMs),
-                errorMessage = null
-            )
+            if (mutableState.value.currentTranscript?.id == id) showResult(saved)
         }
     }
 
@@ -292,11 +344,11 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
         val cleaned = correctedText.trim()
         if (cleaned.isBlank()) return
         viewModelScope.launch {
-            val sourceExists = withContext(Dispatchers.IO) { dao.getTranscriptionById(sourceId) != null }
-            if (!sourceExists) return@launch
+            val source = dao.getTranscriptionById(sourceId) ?: return@launch
             mutableState.value = mutableState.value.copy(
                 pendingCorrectedTranscriptSourceId = sourceId,
                 pendingCorrectedTranscript = cleaned,
+                originalForComparison = source.transcript,
                 isSavingCorrectedTranscript = false,
                 correctedTranscriptSaved = false,
                 correctedTranscriptSaveError = null
@@ -322,7 +374,10 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
                             originalName = "${source.originalName} — نسخة مصححة",
                             createdAt = System.currentTimeMillis(),
                             transcript = correctedText.trim(),
-                            wordsJson = "[]"
+                            wordsJson = "[]",
+                            speakerNames = "{}",
+                            cueTimingEdits = "{}",
+                            favorite = false
                         )
                     )
                 }
@@ -331,6 +386,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
                 mutableState.value.copy(
                     pendingCorrectedTranscriptSourceId = null,
                     pendingCorrectedTranscript = null,
+                    originalForComparison = null,
                     isSavingCorrectedTranscript = false,
                     correctedTranscriptSaved = true,
                     correctedTranscriptSaveError = null
@@ -350,6 +406,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
         mutableState.value = mutableState.value.copy(
             pendingCorrectedTranscriptSourceId = null,
             pendingCorrectedTranscript = null,
+            originalForComparison = null,
             correctedTranscriptSaveError = null
         )
     }
@@ -380,29 +437,63 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
     }
 
     fun setMaxWordsPerLine(value: Int) {
-        val normalized = value.coerceIn(1, 20)
-        mutableState.value = mutableState.value.copy(maxWordsPerLine = normalized)
+        if (mutableState.value.hasTimingEdits) return
+        mutableState.update { it.copy(maxWordsPerLine = value.coerceIn(1, 20)) }
         refreshSrt()
     }
 
-    fun clearMessage() {
-        mutableState.value = mutableState.value.copy(errorMessage = null, apiKeyTestMessage = null)
+    fun saveCueTiming(index: Int, start: Long, end: Long): Boolean {
+        val state = mutableState.value
+        val row = state.currentTranscript ?: return false
+        updateCueTiming(state.cues, index, start, end, row.durationMs) ?: return false
+        val root = decodeObject(row.cueTimingEdits)
+        val times = root.optJSONObject("times") ?: JSONObject()
+        times.put(index.toString(), JSONArray().put(start).put(end))
+        root.put("limit", state.maxWordsPerLine).put("times", times)
+        persistReview(row.copy(cueTimingEdits = root.toString()))
+        return true
     }
 
-    fun acknowledgeCompletionNotice() {
-        mutableState.value = mutableState.value.copy(completedTranscriptId = null)
+    fun resetCueTimings() {
+        val row = mutableState.value.currentTranscript ?: return
+        persistReview(row.copy(cueTimingEdits = "{}"))
     }
+
+    fun renameSpeaker(speaker: Int, name: String) {
+        val row = mutableState.value.currentTranscript ?: return
+        val names = decodeObject(row.speakerNames)
+        if (name.isBlank()) names.remove(speaker.toString()) else names.put(speaker.toString(), name.trim().take(60))
+        persistReview(row.copy(speakerNames = names.toString()))
+    }
+
+    private fun persistReview(row: TranscriptionHistoryEntity) {
+        mutableState.update { it.copy(currentTranscript = row) }
+        refreshSrt()
+        viewModelScope.launch { dao.updateTranscriptionReview(row.id, row.speakerNames, row.cueTimingEdits) }
+    }
+
+    fun clearMessage() { mutableState.update { it.copy(errorMessage = null) } }
+
+    fun acknowledgeCompletionNotice() { mutableState.update { it.copy(completedTranscriptId = null) } }
 
     private fun refreshSrt() {
         val state = mutableState.value
-        mutableState.value = state.copy(currentSrt = state.currentTranscript?.let { buildTranscriptSrt(it.wordsJson, state.maxWordsPerLine, it.transcript, state.selectedDurationMs) })
+        val row = state.currentTranscript
+        val edits = row?.let { decodeObject(it.cueTimingEdits).optJSONObject("times") }
+        val cues = row?.let {
+            buildTranscriptCues(it.wordsJson, state.maxWordsPerLine, it.transcript, it.durationMs).mapIndexed { i, cue ->
+                val edit = edits?.optJSONArray(i.toString()) ?: return@mapIndexed cue
+                if (edit.length() != 2) cue else cue.copy(startMs = edit.optLong(0, cue.startMs), endMs = edit.optLong(1, cue.endMs))
+            }
+        }.orEmpty()
+        val names = row?.let { decodeObject(it.speakerNames) } ?: JSONObject()
+        val speakerNames = names.keys().asSequence().mapNotNull { key ->
+            key.toIntOrNull()?.let { it to names.optString(key) }
+        }.toMap()
+        mutableState.update { it.copy(cues = cues, speakerNames = speakerNames, hasTimingEdits = (edits?.length() ?: 0) > 0,
+            currentSrt = exportTranscriptCues(cues).takeIf(String::isNotBlank)) }
     }
 
-    class Factory(private val app: BayanApplication) : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            if (modelClass.isAssignableFrom(TranscriptionViewModel::class.java)) return TranscriptionViewModel(app) as T
-            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
-        }
-    }
+    private fun decodeObject(raw: String): JSONObject = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+
 }

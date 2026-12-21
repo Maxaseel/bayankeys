@@ -262,6 +262,7 @@ class BayanRepository(
             val themeImages = JSONObject()
             put("settings", settings.exportSettingsJson(themeImages))
             put("themeImages", themeImages)
+            put("importedFonts", settings.exportImportedFonts())
         }.toString()
         BackupCrypto.encrypt(payload, password)
     }
@@ -360,7 +361,8 @@ class BayanRepository(
             }
             if (restoreThemes || restoreSettings) settings.importSettingsJson(
                 settingsJson, themeImages, restoreThemes, restoreSettings,
-                replace = encrypted && root.optInt("backupVersion") == 7
+                replace = encrypted && root.optInt("backupVersion") == 7,
+                fontData = if (encrypted && restoreThemes) root.optJSONArray("importedFonts") else null
             )
             dao.restoreBackupRows(
                 restored.takeIf { restoreDictionary }, restoredBigrams.takeIf { restoreDictionary },

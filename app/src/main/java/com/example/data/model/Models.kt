@@ -493,26 +493,6 @@ object KeyboardThemePresets {
         KeyboardThemePreset("asset_dark_mode_snowy_sky", "Dark Mode · Snowy Sky", "الوضع الداكن · Snowy Sky", true, 0xFF1C304C, 0xFF27426A, 0xFF22395B, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
         KeyboardThemePreset("asset_dark_mode_titanium_luster", "Dark Mode · Titanium Luster", "الوضع الداكن · Titanium Luster", true, 0xFF0C0A0A, 0xFF100E0E, 0xFF0E0C0C, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
         KeyboardThemePreset("asset_dark_mode_vivid_lime", "Dark Mode · Vivid Lime", "الوضع الداكن · Vivid Lime", true, 0xFF131416, 0xFF1A1C1E, 0xFF16181A, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_fun_boom", "Fun · boom", "مرح · boom", true, 0xFF4E0C25, 0xFF6C1034, 0xFF5D0E2D, 0xFFFFE112, 0xFFFFE112, isNew = true),
-        KeyboardThemePreset("asset_fun_free_day", "Fun · free-day", "مرح · free-day", true, 0xFF405D6B, 0xFF598195, 0xFF4D6F80, 0xFF0071D4, 0xFF0071D4, isNew = true),
-        KeyboardThemePreset("asset_fun_fun1", "Fun · fun1", "مرح · fun1", false, 0xFFA79B9D, 0xFFE8D7DA, 0xFFC8B9BB, 0xFFFFFFFF, 0xFFFF6B8B, isNew = true),
-        KeyboardThemePreset("asset_fun_fun2", "Fun · fun2", "مرح · fun2", true, 0xFF4D4D4D, 0xFF6B6B6B, 0xFF5C5C5C, 0xFF33BAC5, 0xFF33BAC5, isNew = true),
-        KeyboardThemePreset("asset_fun_fun3", "Fun · fun3", "مرح · fun3", false, 0xFFB4B4B4, 0xFFFAFAFA, 0xFFD7D7D7, 0xFFFF6728, 0xFFFF6728, isNew = true),
-        KeyboardThemePreset("asset_fun_gaming", "Fun · gaming", "مرح · gaming", false, 0xFF916D34, 0xFFC99748, 0xFFAD823E, 0xFF393071, 0xFF393071, isNew = true),
-        KeyboardThemePreset("asset_fun_night_mood", "Fun · night-mood", "مرح · night-mood", true, 0xFF05799E, 0xFF07A8DC, 0xFF0690BD, 0xFFFFFFFF, 0xFF230B70, isNew = true),
-        KeyboardThemePreset("asset_fun_orange_bubbles", "Fun · orange-bubbles", "مرح · orange-bubbles", false, 0xFF9D846B, 0xFFDAB794, 0xFFBB9D7F, 0xFFFF7A7E, 0xFFFF7A7E, isNew = true),
-        KeyboardThemePreset("asset_fun_presents", "Fun · presents", "مرح · presents", true, 0xFF5F2D66, 0xFF843F8D, 0xFF723679, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_fun_red_girl", "Fun · red-girl", "مرح · red-girl", false, 0xFFB4A5A8, 0xFFFAE5E9, 0xFFD7C5C8, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_fun_skeleton", "Fun · skeleton", "مرح · skeleton", false, 0xFF5383B3, 0xFF73B6F9, 0xFF639DD6, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_fun_treasure", "Fun · treasure", "مرح · treasure", false, 0xFFB4B4B4, 0xFFFAFAFA, 0xFFD7D7D7, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_glitter_diamond", "Glitter · diamond", "بريق · diamond", true, 0xFF5C1C31, 0xFF802744, 0xFF6E223A, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_glitter_diamond_heart", "Glitter · diamond-heart", "بريق · diamond-heart", true, 0xFF3C0909, 0xFF530C0C, 0xFF470A0A, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_glitter_fancy_lights", "Glitter · fancy-lights", "بريق · fancy-lights", false, 0xFF877B86, 0xFFBBABBA, 0xFFA193A0, 0xFFEF5DA8, 0xFFEF5DA8, isNew = true),
-        KeyboardThemePreset("asset_glitter_fire_heart", "Glitter · fire-heart", "بريق · fire-heart", false, 0xFF9A7111, 0xFFD69D17, 0xFFB88714, 0xFFFFFFFF, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_glitter_loyalty", "Glitter · loyalty", "بريق · loyalty", true, 0xFF431E5C, 0xFF5D2980, 0xFF50236E, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_glitter_modern_life", "Glitter · modern-life", "بريق · modern-life", false, 0xFF3B841A, 0xFF52B824, 0xFF479E1F, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_glitter_sparkling_bubbles", "Glitter · sparkling-bubbles", "بريق · sparkling-bubbles", false, 0xFFA16B2A, 0xFFE0943A, 0xFFC17F32, 0xFF000000, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_glitter_sweet_beats", "Glitter · sweet-beats", "بريق · sweet-beats", true, 0xFF5D368A, 0xFF814BC0, 0xFF6F40A5, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
         KeyboardThemePreset("asset_holiday_blossoms", "Holiday · blossoms", "مناسبات · blossoms", true, 0xFF1F1A16, 0xFF2B241E, 0xFF251F1A, 0xFFFFFFFF, 0xFFDE453A, isNew = true),
         KeyboardThemePreset("asset_holiday_halloween", "Holiday · halloween", "مناسبات · halloween", true, 0xFF804502, 0xFFB26003, 0xFF995303, 0xFFFFEBD0, 0xFFFFEBD0, isNew = true),
         KeyboardThemePreset("asset_holiday_love", "Holiday · love", "مناسبات · love", false, 0xFF99958E, 0xFFD4CFC5, 0xFFB6B2A9, 0xFFFFFFFF, 0xFF000000, isNew = true),
@@ -520,66 +500,6 @@ object KeyboardThemePresets {
         KeyboardThemePreset("asset_holiday_summer_of_love", "Holiday · summer-of-love", "مناسبات · summer-of-love", true, 0xFF0C463C, 0xFF116153, 0xFF0F5347, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
         KeyboardThemePreset("asset_holiday_wedding_day", "Holiday · wedding-day", "مناسبات · wedding-day", false, 0xFFA19D96, 0xFFDFDAD1, 0xFFC0BBB4, 0xFFED9535, 0xFF000000, isNew = true),
         KeyboardThemePreset("asset_holiday_winter_bubble", "Holiday · winter bubble", "مناسبات · winter bubble", false, 0xFFB3B3B3, 0xFFF8F8F8, 0xFFD5D5D5, 0xFFFFFFFF, 0xFF0D565B, isNew = true),
-        KeyboardThemePreset("asset_hot_buffter", "Hot · Buffter", "رائج · Buffter", true, 0xFF8E419E, 0xFFC55ADB, 0xFFA94DBC, 0xFFFF32DE, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_hot_horse_full_color", "Hot · Horse Full Color", "رائج · Horse Full Color", true, 0xFF8254A6, 0xFFB475E7, 0xFF9B65C7, 0xFFFF4DF8, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_hot_noel", "Hot · Noel", "رائج · Noel", false, 0xFF8A7418, 0xFFBFA121, 0xFFA48A1C, 0xFFFFE301, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_hot_sakura", "Hot · Sakura", "رائج · Sakura", true, 0xFF48213A, 0xFF642E51, 0xFF562846, 0xFFFF68C3, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_hot_treasureneon", "Hot · TreasureNeon", "رائج · TreasureNeon", true, 0xFF1B781E, 0xFF25A62A, 0xFF208F24, 0xFF21FF50, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_hot_astronaut", "Hot · astronaut", "رائج · astronaut", true, 0xFFB43882, 0xFFFA4EB5, 0xFFD7439C, 0xFFFF3895, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_hot_golden_season", "Hot · golden-season", "رائج · golden-season", false, 0xFFAC976D, 0xFFEFD297, 0xFFCEB582, 0xFFF6D092, 0xFF9B0018, isNew = true),
-        KeyboardThemePreset("asset_kawaii_cute_cats", "Kawaii · cute-cats", "لطيف · cute-cats", false, 0xFFB4AAAB, 0xFFFAECED, 0xFFD7CBCC, 0xFFFFA2B2, 0xFF7C6365, isNew = true),
-        KeyboardThemePreset("asset_kawaii_cute_lions", "Kawaii · cute-lions", "لطيف · cute-lions", false, 0xFFAEA189, 0xFFF2DFBE, 0xFFD0C0A3, 0xFFFFFFFF, 0xFF5B462B, isNew = true),
-        KeyboardThemePreset("asset_kawaii_cute_sheep", "Kawaii · cute-sheep", "لطيف · cute-sheep", true, 0xFF130D06, 0xFF1A1209, 0xFF160F08, 0xFFED9535, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_kawaii_dog_tracks", "Kawaii · dog-tracks", "لطيف · dog-tracks", false, 0xFFAEA189, 0xFFF2DFBE, 0xFFD0C0A3, 0xFF000000, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_kawaii_flying_pig", "Kawaii · flying-pig", "لطيف · flying-pig", false, 0xFFACACAC, 0xFFEFEFEF, 0xFFCECECE, 0xFFFFFFFF, 0xFFFF5E7B, isNew = true),
-        KeyboardThemePreset("asset_kawaii_horses_park", "Kawaii · horses-park", "لطيف · horses-park", false, 0xFFA45E70, 0xFFE4839C, 0xFFC47186, 0xFFF2315F, 0xFFF2315F, isNew = true),
-        KeyboardThemePreset("asset_kawaii_little_girl", "Kawaii · little-girl", "لطيف · little-girl", true, 0xFF141414, 0xFF1C1C1C, 0xFF181818, 0xFF000000, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_kawaii_mars", "Kawaii · mars", "لطيف · mars", true, 0xFF825405, 0xFFB47507, 0xFF9B6506, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_kawaii_penguin_family", "Kawaii · penguin-family", "لطيف · penguin-family", true, 0xFF52443A, 0xFF725F51, 0xFF625246, 0xFF000000, 0xFFD90000, isNew = true),
-        KeyboardThemePreset("asset_kawaii_pinky_bear", "Kawaii · pinky-bear", "لطيف · pinky-bear", true, 0xFF1B160C, 0xFF261E10, 0xFF211A0E, 0xFFFF5E7B, 0xFF4F4C4C, isNew = true),
-        KeyboardThemePreset("asset_kawaii_purple_dog", "Kawaii · purple-dog", "لطيف · purple-dog", true, 0xFF5B3668, 0xFF7E4B91, 0xFF6C407D, 0xFF000000, 0xFFFFFDFA, isNew = true),
-        KeyboardThemePreset("asset_kawaii_sweets", "Kawaii · sweets", "لطيف · sweets", true, 0xFF8E4F54, 0xFFC56E75, 0xFFA95F65, 0xFFFF3049, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_kawaii_under_the_sea", "Kawaii · under-the-sea", "لطيف · under-the-sea", false, 0xFF518EAB, 0xFF70C5EE, 0xFF60A9CD, 0xFFFFFFFF, 0xFF407FF5, isNew = true),
-        KeyboardThemePreset("asset_nature_coconut", "Nature · coconut", "طبيعة · coconut", true, 0xFF5C6B2A, 0xFF80953B, 0xFF6E8033, 0xFF7EC706, 0xFF443025, isNew = true),
-        KeyboardThemePreset("asset_nature_desert", "Nature · desert", "طبيعة · desert", true, 0xFF3F2C15, 0xFF573D1D, 0xFF4B3419, 0xFFA77822, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_nature_flower", "Nature · flower", "طبيعة · flower", true, 0xFF14120B, 0xFF1C190F, 0xFF18160D, 0xFFA77822, 0xFFA77822, isNew = true),
-        KeyboardThemePreset("asset_nature_wood", "Nature · wood", "طبيعة · wood", true, 0xFF451A16, 0xFF60241F, 0xFF531F1B, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_neon_noel", "Neon · Noel", "نيون · Noel", false, 0xFF8A7418, 0xFFBFA121, 0xFFA48A1C, 0xFFFFE301, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_neon_sakura", "Neon · Sakura", "نيون · Sakura", true, 0xFF130612, 0xFF1A0919, 0xFF160816, 0xFFFF68C3, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_neon_treasureneon", "Neon · TreasureNeon", "نيون · TreasureNeon", true, 0xFF1B781E, 0xFF25A62A, 0xFF208F24, 0xFF21FF50, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_neon_electronic_circuit", "Neon · electronic-circuit", "نيون · electronic-circuit", false, 0xFF339492, 0xFF47CDCB, 0xFF3DB0AF, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_neon_glitter_feathers", "Neon · glitter-feathers", "نيون · glitter-feathers", true, 0xFF250D3F, 0xFF331257, 0xFF2C0F4B, 0xFFEF5DA8, 0xFFEF5DA8, isNew = true),
-        KeyboardThemePreset("asset_neon_green_microchip", "Neon · green-microchip", "نيون · green-microchip", false, 0xFF339492, 0xFF47CDCB, 0xFF3DB0AF, 0xFF0AFFDC, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_neon_violet_city", "Neon · violet-city", "نيون · violet-city", true, 0xFF8A288B, 0xFFC037C1, 0xFFA52FA6, 0xFFFFFFFF, 0xFF440276, isNew = true),
-        KeyboardThemePreset("asset_romantic_balloons", "Romantic · balloons", "رومانسي · balloons", true, 0xFF680626, 0xFF900935, 0xFF7C082E, 0xFFFF5592, 0xFFFFDDE5, isNew = true),
-        KeyboardThemePreset("asset_romantic_crystal_heart", "Romantic · crystal-heart", "رومانسي · crystal-heart", false, 0xFFB4B4B4, 0xFFFAFAFA, 0xFFD7D7D7, 0xFFFF5DB0, 0xFFFF5DB0, isNew = true),
-        KeyboardThemePreset("asset_romantic_galaxy", "Romantic · galaxy", "رومانسي · galaxy", true, 0xFF474747, 0xFF626262, 0xFF545454, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_romantic_glass_love", "Romantic · glass love", "رومانسي · glass love", true, 0xFF141414, 0xFF1C1C1C, 0xFF181818, 0xFF871082, 0xFF871082, isNew = true),
-        KeyboardThemePreset("asset_romantic_glitter_keyboard", "Romantic · glitter-keyboard", "رومانسي · glitter-keyboard", false, 0xFFA38C8B, 0xFFE3C3C1, 0xFFC3A8A6, 0xFFFC6372, 0xFFFF6975, isNew = true),
-        KeyboardThemePreset("asset_romantic_happy_valentine", "Romantic · happy-valentine", "رومانسي · happy-valentine", true, 0xFF5E1D30, 0xFF832843, 0xFF71223A, 0xFFFF2E6B, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_romantic_love_and_letters", "Romantic · love and letters", "رومانسي · love and letters", true, 0xFF85575B, 0xFFB9797F, 0xFF9F686D, 0xFFFF3049, 0xFFFF3049, isNew = true),
-        KeyboardThemePreset("asset_romantic_pink_rose", "Romantic · pink-rose", "رومانسي · pink-rose", false, 0xFFB4B4B4, 0xFFFAFAFA, 0xFFD7D7D7, 0xFFFF5FA2, 0xFFFF5FA2, isNew = true),
-        KeyboardThemePreset("asset_simple_cute_pet", "Simple · Cute pet", "بسيط · Cute pet", true, 0xFF0C0B09, 0xFF110F0D, 0xFF0F0D0B, 0xFF000000, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_simple_bubble_soap", "Simple · bubble-soap", "بسيط · bubble-soap", true, 0xFF4C4C4C, 0xFF6A6A6A, 0xFF5B5B5B, 0xFF33BAC5, 0xFF33BAC5, isNew = true),
-        KeyboardThemePreset("asset_simple_christmas_tree", "Simple · christmas-tree", "بسيط · christmas-tree", false, 0xFFB2B3B3, 0xFFF7F8F9, 0xFFD4D5D6, 0xFF4E88D6, 0xFF4E88D6, isNew = true),
-        KeyboardThemePreset("asset_simple_crypto", "Simple · crypto", "بسيط · crypto", true, 0xFF604F17, 0xFF856E20, 0xFF725F1C, 0xFFFFD540, 0xFF443025, isNew = true),
-        KeyboardThemePreset("asset_simple_fire_horse", "Simple · fire-horse", "بسيط · fire-horse", true, 0xFF442A1C, 0xFF5E3B27, 0xFF513322, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_simple_go_green", "Simple · go-green", "بسيط · go-green", true, 0xFF0D420C, 0xFF125C11, 0xFF0F4F0F, 0xFF0D9900, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_simple_heart_and_soul", "Simple · heart-and-soul", "بسيط · heart-and-soul", true, 0xFF2E2424, 0xFF403232, 0xFF372B2B, 0xFF000000, 0xFF383535, isNew = true),
-        KeyboardThemePreset("asset_simple_ocean_eyes", "Simple · ocean-eyes", "بسيط · ocean-eyes", true, 0xFF0F4E63, 0xFF156C8A, 0xFF125D77, 0xFF000000, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_simple_simple_bubble", "Simple · simple bubble", "بسيط · simple bubble", false, 0xFFA3A5B0, 0xFFE3E5F5, 0xFFC3C5D3, 0xFF8588B7, 0xFF8588B7, isNew = true),
-        KeyboardThemePreset("asset_simple_smoke_of_love", "Simple · smoke of love", "بسيط · smoke of love", false, 0xFFB6B6B6, 0xFFFDFDFD, 0xFFDADADA, 0xFFEF5DA8, 0xFFEF5DA8, isNew = true),
-        KeyboardThemePreset("asset_simple_tech_keyboard", "Simple · tech-keyboard", "بسيط · tech-keyboard", true, 0xFF08255E, 0xFF0B3382, 0xFF092C70, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_trending_butterflies", "Trending · butterflies", "رائج · butterflies", false, 0xFFABA1A8, 0xFFEDDFEA, 0xFFCCC0C9, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_trending_fancy_lights", "Trending · fancy-lights", "رائج · fancy-lights", false, 0xFF877B86, 0xFFBBABBA, 0xFFA193A0, 0xFFEF5DA8, 0xFFEF5DA8, isNew = true),
-        KeyboardThemePreset("asset_trending_feel_the_beats", "Trending · feel-the-beats", "رائج · feel-the-beats", true, 0xFF84449C, 0xFFB75FD9, 0xFF9D52BB, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_trending_galaxy", "Trending · galaxy", "رائج · galaxy", true, 0xFF474747, 0xFF626262, 0xFF545454, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_trending_little_girl", "Trending · little-girl", "رائج · little-girl", true, 0xFF141414, 0xFF1C1C1C, 0xFF181818, 0xFF000000, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_trending_night_mood", "Trending · night-mood", "رائج · night-mood", true, 0xFF05799E, 0xFF07A8DC, 0xFF0690BD, 0xFFFFFFFF, 0xFF230B70, isNew = true),
-        KeyboardThemePreset("asset_trending_planet", "Trending · planet", "رائج · planet", false, 0xFFB4B4B4, 0xFFFAFAFA, 0xFFD7D7D7, 0xFFFFFFFF, 0xFFFFFFFF, isNew = true),
-        KeyboardThemePreset("asset_trending_secret_garden", "Trending · secret-garden", "رائج · secret-garden", false, 0xFFACA5A7, 0xFFEFE5E8, 0xFFCEC5C8, 0xFFEA3C59, 0xFFEA3C59, isNew = true),
-        KeyboardThemePreset("asset_trending_sparkle_horse", "Trending · sparkle-horse", "رائج · sparkle-horse", false, 0xFFAEAEAF, 0xFFF2F2F3, 0xFFD0D0D1, 0xFFFFFFFF, 0xFF000000, isNew = true),
-        KeyboardThemePreset("asset_trending_under_the_sea", "Trending · under-the-sea", "رائج · under-the-sea", false, 0xFF518EAB, 0xFF70C5EE, 0xFF60A9CD, 0xFFFFFFFF, 0xFF407FF5, isNew = true),
         KeyboardThemePreset("zip_classic_graphite", "Archive · Classic Graphite", "الأرشيف · غرافيت كلاسيكي", true, 0xFF080808, 0xFF707070, 0xFF303030, 0xFFBDBDBD, 0xFFFFFFFF, isNew = true),
         KeyboardThemePreset("zip_blush_candy", "Archive · Blush Candy", "الأرشيف · وردي كريمي", false, 0xFFFFF1DF, 0xFFFFF8EB, 0xFFE99AAF, 0xFFD4678B, 0xFF7A4057, isNew = true),
         KeyboardThemePreset("zip_prism_neon", "Archive · Prism Neon", "الأرشيف · طيف نيون", true, 0xFF071219, 0xFF123D43, 0xFF102A3A, 0xFF13C8C2, 0xFFF3FFFF, isNew = true, keyPaletteArgb = listOf(0xFF16492E, 0xFF0D5960, 0xFF14506A, 0xFF30214D, 0xFF1B3D50)),
@@ -620,7 +540,8 @@ enum class KeyboardFontStyle(
     CAIRO("cairo", "كايرو", "Cairo"),
     IBM_PLEX("ibm_plex", "IBM Plex Sans Arabic", "IBM Plex Sans Arabic"),
     SYSTEM_SANS("system_sans", "خط الهاتف", "System sans"),
-    SYSTEM_SERIF("system_serif", "نسخي النظام", "System serif");
+    SYSTEM_SERIF("system_serif", "نسخي النظام", "System serif"),
+    CUSTOM("custom", "خط مستورد", "Imported font");
 
     companion object {
         fun fromId(id: String?): KeyboardFontStyle = entries.firstOrNull { it.id == id } ?: CAIRO
@@ -637,6 +558,8 @@ enum class AppBackgroundStyle(val id: String, val labelAr: String, val labelEn: 
     }
 }
 
+data class ImportedFont(val id: String, val name: String)
+
 data class KeyboardThemeConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val presetId: String = KeyboardThemePresets.midnightEmerald.id,
@@ -649,6 +572,8 @@ data class KeyboardThemeConfig(
     val showKeyBorders: Boolean = true,
     val keyShape: KeyButtonShape = KeyButtonShape.ROUNDED,
     val fontStyle: KeyboardFontStyle = KeyboardFontStyle.CAIRO,
+    val customFontId: String? = null,
+    val customFontPath: String? = null,
     val backgroundMode: KeyboardBackgroundMode = KeyboardBackgroundMode.SOLID,
     val gradientEndArgb: Long = KeyboardThemePresets.midnightEmerald.keyArgb,
     val backgroundImageUri: String? = null
@@ -659,6 +584,22 @@ data class KeyboardThemeConfig(
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
             ThemeMode.CUSTOM -> isColorDark(backgroundArgb)
+        }
+        // Applied presets store their five colors. Keep them usable after a preset is retired.
+        val retiredDark = retiredKeyboardPresetDarkness(presetId)
+        if (themeMode != ThemeMode.CUSTOM && retiredDark == useDark) {
+            return ResolvedKeyboardPalette(
+                background = Color(backgroundArgb),
+                key = Color(keyArgb),
+                specialKey = Color(specialKeyArgb),
+                accent = Color(accentArgb),
+                text = Color(textArgb),
+                isDark = useDark,
+                cornerRadiusDp = keyCornerRadiusDp,
+                showBorders = showKeyBorders,
+                keyShape = keyShape,
+                toolbarBackground = Color(backgroundArgb)
+            )
         }
         return when (themeMode) {
             ThemeMode.CUSTOM -> ResolvedKeyboardPalette(

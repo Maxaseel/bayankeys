@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BotGroupEntity::class,
         TranscriptionHistoryEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class BayanDatabase : RoomDatabase() {
@@ -166,6 +166,16 @@ abstract class BayanDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transcription_history ADD COLUMN mediaUri TEXT")
+                db.execSQL("ALTER TABLE transcription_history ADD COLUMN durationMs INTEGER")
+                db.execSQL("ALTER TABLE transcription_history ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transcription_history ADD COLUMN speakerNames TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE transcription_history ADD COLUMN cueTimingEdits TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
         fun getInstance(context: Context): BayanDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -173,7 +183,7 @@ abstract class BayanDatabase : RoomDatabase() {
                     BayanDatabase::class.java,
                     "bayan_keyboard.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .build()
                     .also { INSTANCE = it }
             }

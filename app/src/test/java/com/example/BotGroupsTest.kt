@@ -40,8 +40,14 @@ class BotGroupsTest {
 
     private fun openDatabase() {
         db = Room.databaseBuilder(context, BayanDatabase::class.java, databaseName)
-            .addMigrations(BayanDatabase.MIGRATION_10_11, BayanDatabase.MIGRATION_11_12).build()
+            .addMigrations(BayanDatabase.MIGRATION_10_11, BayanDatabase.MIGRATION_11_12, BayanDatabase.MIGRATION_12_13).build()
         repository = BayanRepository(db.bayanDao(), SettingsRepository(context))
+    }
+
+    private fun rewindTranscriptionSchema(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        listOf("mediaUri", "durationMs", "favorite", "speakerNames", "cueTimingEdits").forEach { column ->
+            db.execSQL("ALTER TABLE transcription_history DROP COLUMN $column")
+        }
     }
 
     @After
@@ -122,6 +128,7 @@ class BotGroupsTest {
         sqlite.execSQL("ALTER TABLE custom_bots DROP COLUMN sortOrder")
         sqlite.execSQL("ALTER TABLE bot_groups DROP COLUMN isVisible")
         sqlite.execSQL("ALTER TABLE clipboard_items DROP COLUMN shortcut")
+        rewindTranscriptionSchema(sqlite)
         sqlite.version = 10
         db.close()
         openDatabase()
@@ -137,6 +144,7 @@ class BotGroupsTest {
         repository.addManualClip("محفوظ", true)
         val sqlite = db.openHelper.writableDatabase
         sqlite.execSQL("ALTER TABLE clipboard_items DROP COLUMN shortcut")
+        rewindTranscriptionSchema(sqlite)
         sqlite.version = 11
         db.close()
         openDatabase()

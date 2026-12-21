@@ -101,6 +101,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.AlertDialog
@@ -122,9 +123,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -134,12 +135,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -153,6 +157,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,6 +167,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.ui.AppStrings.pick
 import com.example.ui.components.ProviderBrandIcon
 import com.example.ui.components.common.BayanCard
+import com.example.ui.components.common.ExpandedTextEditor
 import com.example.ui.ChatAttachment
 import com.example.ui.ChatResponsePart
 import com.example.ui.normalizeChatMediaSource
@@ -172,6 +179,7 @@ import com.example.ui.ParsedAssistantText
 import com.example.ui.ChatLinkParser
 import com.example.ui.ChatMessage
 import com.example.ui.ChatSession
+import com.example.ui.ChatWindow
 import com.example.ui.FetchedModelsState
 import com.example.ui.chatModelProviderKey
 import com.example.ui.chatModelsForProvider
@@ -203,6 +211,9 @@ fun ChatScreen(
     errorMessage: String?,
     temporaryChat: Boolean,
     chatAiConfig: AiProviderConfig,
+    searchRequestId: Int = 0,
+    searchGroup: String? = null,
+    onSearchConsumed: () -> Unit = {},
     webSearchEnabled: Boolean,
     deepThinkingEnabled: Boolean,
     showReasoning: Boolean,
@@ -224,7 +235,9 @@ fun ChatScreen(
     onRegenerate: () -> Unit,
     onContinueResponse: () -> Unit,
     onClear: () -> Unit,
-    onLeaveChat: () -> Unit,
+    windows: List<ChatWindow> = emptyList(),
+    onSelectWindow: (Long) -> Unit = {},
+    onCloseWindow: (Long) -> Unit = {},
     onStartNewChat: (Boolean) -> Unit,
     onOpenSession: (ChatSession) -> Unit,
     onTogglePinSession: (ChatSession) -> Unit,
@@ -234,16 +247,51 @@ fun ChatScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    var draft by remember { mutableStateOf("") }
+    val drafts = remember { mutableStateMapOf<Long?, Pair<TextFieldValue, List<ChatAttachment>>>() }
+    val draftState = remember(activeChatSessionId) {
+        object {
+            var editorValue: TextFieldValue
+                get() = drafts[activeChatSessionId]?.first ?: TextFieldValue()
+                set(value) { drafts[activeChatSessionId] = value to attachments }
+            var text: String
+                get() = editorValue.text
+                set(value) { editorValue = TextFieldValue(value, selection = TextRange(value.length)) }
+            var attachments: List<ChatAttachment>
+                get() = drafts[activeChatSessionId]?.second.orEmpty()
+                set(value) { drafts[activeChatSessionId] = editorValue to value }
+        }
+    }
+
     val speechInputLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             val recognized = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-            if (recognized.isNotBlank()) draft = listOf(draft.trimEnd(), recognized).filter(String::isNotBlank).joinToString(" ")
+            if (recognized.isNotBlank()) draftState.text = listOf(draftState.text.trimEnd(), recognized).filter(String::isNotBlank).joinToString(" ")
         }
     }
-    var pendingAttachments by remember { mutableStateOf<List<ChatAttachment>>(emptyList()) }
+    var composerExpanded by remember(activeChatSessionId) { mutableStateOf(false) }
+    var restoreComposerFocus by remember(activeChatSessionId) { mutableStateOf(false) }
+    val compactComposerFocus = remember(activeChatSessionId) { FocusRequester() }
+    LaunchedEffect(composerExpanded, restoreComposerFocus, isBusy) {
+        if (!composerExpanded && restoreComposerFocus && !isBusy) {
+            withFrameNanos { }
+            compactComposerFocus.requestFocus()
+            restoreComposerFocus = false
+        }
+    }
     var pickerSection by remember { mutableStateOf<ChatPickerSection?>(null) }
     var showChatSettings by remember { mutableStateOf(false) }
+    LaunchedEffect(searchRequestId) {
+        if (searchRequestId != 0) {
+            if (searchGroup == "providers") {
+                showChatSettings = false
+                pickerSection = ChatPickerSection.Providers
+            } else {
+                pickerSection = null
+                showChatSettings = true
+            }
+            onSearchConsumed()
+        }
+    }
     val canUseWebSearch = chatAiConfig.youSearchApiKey.isNotBlank() || chatAiConfig.aiProvider == AiProviderType.GROKCLOUD
     var showAttachmentSheet by remember { mutableStateOf(false) }
     var showDrawingDialog by remember { mutableStateOf(false) }
@@ -270,9 +318,6 @@ fun ChatScreen(
             expectedLastItemIndex
         )
     )
-    DisposableEffect(Unit) {
-        onDispose { onLeaveChat() }
-    }
     fun isNearLatestMessage(): Boolean {
         val layout = listState.layoutInfo
         val total = layout.totalItemsCount
@@ -358,7 +403,7 @@ fun ChatScreen(
                     }.getOrNull()
                 }
             }
-            pendingAttachments = (pendingAttachments + added).distinctBy { it.uri }
+            draftState.attachments = (draftState.attachments + added).distinctBy { it.uri }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -419,7 +464,7 @@ fun ChatScreen(
                     }
                     Surface(
                         onClick = { onStartNewChat(false); scope.launch { drawerState.close() } },
-                        enabled = !isBusy, color = MaterialTheme.colorScheme.primaryContainer,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(16.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()
                     ) {
                         Row(modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -429,7 +474,7 @@ fun ChatScreen(
                     }
                     Surface(
                         onClick = { onStartNewChat(true); scope.launch { drawerState.close() } },
-                        enabled = !isBusy, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = RoundedCornerShape(14.dp), modifier = androidx.compose.ui.Modifier.fillMaxWidth()
                     ) {
                         Row(modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -455,6 +500,7 @@ fun ChatScreen(
                         Text(pick(isAr, "المثبتة", "Pinned"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(top = 2.dp))
                         pinnedSessions.forEach { session ->
                             HistorySessionItem(session, session.id == activeChatSessionId, isAr,
+                                busy = windows.any { it.id == session.id && it.busy },
                                 onOpen = { onOpenSession(session); scope.launch { drawerState.close() } },
                                 onTogglePin = { onTogglePinSession(session) }, onDelete = { onDeleteSession(session) })
                         }
@@ -463,6 +509,7 @@ fun ChatScreen(
                         Text(pick(isAr, "الأخيرة", "Recent"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.padding(top = 2.dp))
                         otherSessions.forEach { session ->
                             HistorySessionItem(session, session.id == activeChatSessionId, isAr,
+                                busy = windows.any { it.id == session.id && it.busy },
                                 onOpen = { onOpenSession(session); scope.launch { drawerState.close() } },
                                 onTogglePin = { onTogglePinSession(session) }, onDelete = { onDeleteSession(session) })
                         }
@@ -516,8 +563,41 @@ fun ChatScreen(
                 IconButton(onClick = { showChatSettings = true }) {
                     Icon(Icons.Rounded.Settings, contentDescription = pick(isAr, "إعدادات الدردشة", "Chat settings"))
                 }
-                IconButton(onClick = { onStartNewChat(false) }, enabled = !isBusy) {
+                IconButton(onClick = { onStartNewChat(false) }) {
                     Icon(Icons.Rounded.Add, contentDescription = pick(isAr, "محادثة جديدة", "New chat"))
+                }
+            }
+            val openWindows = windows.filter { it.open }
+            if (openWindows.size > 1) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    openWindows.forEach { window ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(
+                                selected = window.id == activeChatSessionId,
+                                onClick = { onSelectWindow(window.id) },
+                                label = {
+                                    val label = window.title.ifBlank {
+                                        if (window.temporary) pick(isAr, "دردشة مؤقتة", "Temporary chat")
+                                        else pick(isAr, "محادثة جديدة", "New chat")
+                                    }
+                                    Text(label, Modifier.widthIn(max = 125.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                },
+                                leadingIcon = if (window.busy) ({
+                                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                }) else null
+                            )
+                            if (window.id == activeChatSessionId) {
+                                IconButton(onClick = {
+                                    drafts.remove(window.id)
+                                    onCloseWindow(window.id)
+                                }) { Icon(Icons.Rounded.Close, pick(isAr, "إغلاق التبويب", "Close tab")) }
+                            }
+                        }
+                    }
                 }
             }
             if (temporaryChat) {
@@ -636,7 +716,7 @@ fun ChatScreen(
                     }
                     items(messages, key = { it.id }) { message -> ChatMessageBubble(
                         message = message, isAr = isAr, showThinking = showReasoning, onRegenerate = onRegenerate,
-                        onEdit = { draft = message.chatInputText() }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id,
+                        onEdit = { draftState.text = message.chatInputText() }, isLastAssistant = !message.isUser && message.id == messages.lastOrNull()?.id,
                         onContinue = onContinueResponse, canContinue = !isBusy
                     ) }
                     if (isBusy) item {
@@ -665,9 +745,34 @@ fun ChatScreen(
                     }
                 }
             }
-            if (pendingAttachments.isNotEmpty()) {
+            if (composerExpanded) {
+                ExpandedTextEditor(
+                    title = pick(isAr, "كتابة الرسالة", "Compose message"),
+                    collapseLabel = pick(isAr, "تصغير مساحة الرسالة", "Collapse message editor"),
+                    value = draftState.editorValue,
+                    onValueChange = { draftState.editorValue = it },
+                    onCollapse = { composerExpanded = false; restoreComposerFocus = true },
+                    enabled = !isBusy,
+                    fieldTag = "expanded_chat_editor"
+                ) {
+                    IconButton(onClick = { composerExpanded = false; showAttachmentSheet = true }, enabled = !isBusy) {
+                        Icon(painterResource(com.example.R.drawable.ic_add_pdf_menu), pick(isAr, "إرفاق أو إضافة", "Attach or add"))
+                    }
+                    TextButton(onClick = {
+                        onSend(draftState.text.trim(), draftState.attachments)
+                        draftState.text = ""
+                        draftState.attachments = emptyList()
+                        composerExpanded = false
+                    }, enabled = !isBusy && (draftState.text.isNotBlank() || draftState.attachments.isNotEmpty())) {
+                        Icon(Icons.Rounded.Send, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(pick(isAr, "إرسال", "Send"))
+                    }
+                }
+            }
+            if (draftState.attachments.isNotEmpty()) {
                 Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    pendingAttachments.forEach { attachment -> AttachmentChip(attachment, isAr) { pendingAttachments = pendingAttachments - attachment } }
+                    draftState.attachments.forEach { attachment -> AttachmentChip(attachment, isAr) { draftState.attachments = draftState.attachments - attachment } }
                 }
             }
             BayanCard(
@@ -678,12 +783,18 @@ fun ChatScreen(
             ) {
                 Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 2.dp, vertical = 0.dp)) {
                     OutlinedTextField(
-                        value = draft, onValueChange = { draft = it },
+                        value = draftState.editorValue, onValueChange = { draftState.editorValue = it },
                         modifier = androidx.compose.ui.Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 140.dp)
+                            .focusRequester(compactComposerFocus).testTag("compact_chat_editor")
                             .onFocusChanged { focus ->
                                 if (focus.isFocused) scrollToLatestMessage()
                             },
                         placeholder = { Text(pick(isAr, "اكتب رسالتك…", "Message Bayan…")) },
+                        trailingIcon = {
+                            IconButton(onClick = { composerExpanded = true }, enabled = !isBusy) {
+                                Icon(Icons.Rounded.Fullscreen, pick(isAr, "توسيع مساحة الرسالة", "Expand message editor"))
+                            }
+                        },
                         maxLines = 6, enabled = !isBusy,
                         shape = RoundedCornerShape(18.dp)
                     )
@@ -700,12 +811,12 @@ fun ChatScreen(
                                         }
                                     }
                                 } else {
-                                    val hasMessage = draft.isNotBlank() || pendingAttachments.isNotEmpty()
+                                    val hasMessage = draftState.text.isNotBlank() || draftState.attachments.isNotEmpty()
                                     IconButton(onClick = {
                                         if (hasMessage) {
-                                            onSend(draft.trim(), pendingAttachments)
-                                            draft = ""
-                                            pendingAttachments = emptyList()
+                                            onSend(draftState.text.trim(), draftState.attachments)
+                                            draftState.text = ""
+                                            draftState.attachments = emptyList()
                                         } else {
                                             val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -1227,6 +1338,7 @@ private fun HistorySessionItem(
     session: ChatSession,
     selected: Boolean,
     isAr: Boolean,
+    busy: Boolean,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
     onDelete: () -> Unit
@@ -1242,7 +1354,7 @@ private fun HistorySessionItem(
                 Text(session.title.ifBlank { pick(isAr, "محادثة جديدة", "New chat") }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface)
-                if (selected) Text(pick(isAr, "المحادثة الحالية", "Current chat"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f))
+                if (busy || selected) Text(if (busy) pick(isAr, "جارٍ الرد…", "Generating…") else pick(isAr, "المحادثة الحالية", "Current chat"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f))
             }
             if (session.pinned) Icon(Icons.Rounded.PushPin, contentDescription = pick(isAr, "مثبتة", "Pinned"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = androidx.compose.ui.Modifier.size(17.dp))
             Box {

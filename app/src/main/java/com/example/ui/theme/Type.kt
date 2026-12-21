@@ -7,6 +7,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import java.io.File
 import com.example.R
 import com.example.data.model.KeyboardFontStyle
 
@@ -23,11 +24,18 @@ val IbmPlexArabicFontFamily = FontFamily(
     Font(R.font.ibm_plex_sans_arabic, FontWeight.SemiBold)
 )
 
-fun fontFamilyFor(style: KeyboardFontStyle): FontFamily = when (style) {
+fun fontFamilyFor(style: KeyboardFontStyle, customPath: String? = null): FontFamily = when (style) {
     KeyboardFontStyle.CAIRO -> CairoFontFamily
     KeyboardFontStyle.IBM_PLEX -> IbmPlexArabicFontFamily
     KeyboardFontStyle.SYSTEM_SANS -> FontFamily.SansSerif
     KeyboardFontStyle.SYSTEM_SERIF -> FontFamily.Serif
+    KeyboardFontStyle.CUSTOM -> customPath?.let { path ->
+        runCatching {
+            val file = File(path)
+            require(file.isFile)
+            FontFamily(Font(file))
+        }.getOrNull()
+    } ?: CairoFontFamily
 }
 
 val LocalBayanFontFamily = compositionLocalOf { CairoFontFamily }

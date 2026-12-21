@@ -37,6 +37,8 @@ class PasswordCopyLayoutTest {
     @Test fun copyButtonsFollowLayoutDirectionAndCopyTheirOwnValues() {
         var language by mutableStateOf("ar")
         var locked by mutableStateOf(true)
+        var duration = 60
+        var toggleRequests = 0
         val inserted = mutableListOf<String>()
         val entry = PasswordEntryItem(id = 1, siteName = "Example site", username = "sample-user", password = "sample-password")
         val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -53,13 +55,21 @@ class PasswordCopyLayoutTest {
                         onTranslateClick = {}, onUndoAiClick = {}, onSelectTranslateTarget = {}, onPanelChange = {},
                         onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {},
                         vaultLock = locked, onUnlockVault = { locked = false },
+                        vaultLockEnabled = true, onToggleVaultLock = { toggleRequests++ },
+                        onSetVaultUnlockSeconds = { duration = it },
                         onInsertPasswordCredential = { inserted.add(it); true }
                     )
                 }
             }
         }
         compose.onNodeWithText("Example site").assertDoesNotExist()
+        compose.onNodeWithText("إلغاء القفل").performClick()
+        compose.runOnIdle { assertEquals(1, toggleRequests) }
+        compose.onNodeWithText("Example site").assertDoesNotExist()
         compose.onNodeWithText("فتح الخزنة").performClick()
+        compose.onNodeWithText("مدة فتح الخزنة").performClick()
+        compose.onNodeWithText("2 د").performClick()
+        compose.runOnIdle { assertEquals(120, duration) }
         compose.onNodeWithText("Example site").performClick()
 
         fun assertCopySide(rtl: Boolean) {

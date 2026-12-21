@@ -95,10 +95,11 @@ fun ClipboardDictionaryScreen(
     onResetDictionary: () -> Unit,
     onOpenBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    initialDialog: String? = null
 ) {
     val clipboard = LocalClipboardManager.current
-    var dialog by remember { mutableStateOf("") }
+    var dialog by remember(initialDialog) { mutableStateOf(initialDialog.orEmpty()) }
     var searchQuery by remember { mutableStateOf("") }
     var newClipText by remember { mutableStateOf("") }
     var newWordText by remember { mutableStateOf("") }

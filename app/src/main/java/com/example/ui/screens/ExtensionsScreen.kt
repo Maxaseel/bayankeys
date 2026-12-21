@@ -1,8 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,13 +39,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.UserKeyboardTheme
 import com.example.ui.AppStrings.pick
 import com.example.ui.TranscriptionUiState
 import com.example.ui.components.common.BayanIconTile
@@ -52,12 +64,16 @@ private data class ExtensionCard(
     val opensAudioSettings: Boolean = false
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExtensionsScreen(
     isAr: Boolean,
     onOpenAiSettings: () -> Unit,
     onOpenTheme: () -> Unit,
     onOpenThemeSection: (String) -> Unit = {},
+    onOpenSetting: (String, String, String, String) -> Unit = { _, _, _, _ -> },
+    userThemes: List<UserKeyboardTheme> = emptyList(),
+    keyboardProfiles: List<String> = emptyList(),
     onOpenAppAppearance: () -> Unit,
     onOpenClipboard: () -> Unit,
     onOpenBackup: () -> Unit,
@@ -76,6 +92,8 @@ fun ExtensionsScreen(
     modifier: Modifier = Modifier
 ) {
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
+    val audioAnchor = remember { BringIntoViewRequester() }
+    val listState = rememberLazyListState()
     var search by rememberSaveable { mutableStateOf("") }
     val cards = listOf(
         ExtensionCard(Icons.Rounded.Settings, "الإعدادات والذكاء", "Settings & AI", onOpenAiSettings),
@@ -88,44 +106,64 @@ fun ExtensionsScreen(
         ExtensionCard(Icons.Rounded.Mic, "التفريغ الصوتي", "Audio Transcription", { showAudioSettings = !showAudioSettings }, opensAudioSettings = true),
         ExtensionCard(Icons.Rounded.Info, "حول بيان", "About Bayan", onOpenAbout)
     )
-    Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BayanDimens.spacingMd, vertical = BayanDimens.spacingMd),
+    val results = remember(search, userThemes, keyboardProfiles) {
+        searchSettings(search, userThemes, keyboardProfiles)
+    }
+    LaunchedEffect(showAudioSettings, search) {
+        if (showAudioSettings && search.isBlank()) {
+            val audioRow = cards.chunked(2).indexOfFirst { row -> row.any { it.opensAudioSettings } }
+            if (audioRow >= 0) {
+                listState.scrollToItem(2 + audioRow + 1)
+                withFrameNanos { }
+                audioAnchor.bringIntoView()
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize().testTag("settings_search_list"),
+        state = listState,
+        contentPadding = PaddingValues(horizontal = BayanDimens.spacingMd, vertical = BayanDimens.spacingMd),
         verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
     ) {
-        BayanSectionHeader(
-            title = pick(isAr, "الإعدادات والملحقات", "Settings & Extensions"),
-            subtitle = pick(isAr, "كل أدوات التطبيق في مكان واحد", "All app tools in one place")
-        )
-        OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(pick(isAr, "ابحث في الإعدادات", "Search settings")) })
-        val aliases = listOf(
-            "ترجمة مزود نموذج مفاتيح API translation model provider",
-            "لوحة ألوان خط حجم صف شريط لغات ثيم ملفات تخصيص theme font toolbar keyboard languages profiles",
-            "داكن فاتح ألوان خلفية dark light colors background",
-            "حماية الحافظة حذف اختصار نصوص مثبتة clipboard privacy shortcuts snippets",
-            "استعادة تصدير تشفير backup restore export",
-            "بصمة قفل خزنة كلمة مرور fingerprint vault password lock",
-            "بوت ترتيب bot group",
-            "صوت إملاء مزود audio voice transcription",
-            "إصدار ترخيص version license"
-        )
-        val tokens = search.trim().split(Regex("\\s+")).filter(String::isNotBlank)
-        val directMatches = if (tokens.isEmpty()) emptyList() else listOf(
-            ExtensionCard(Icons.Rounded.Settings, "إعدادات اللوحة واللغات", "Keyboard layout and languages", { onOpenThemeSection("KEYBOARD") }) to
-                "ارتفاع حجم أرقام تعلم اقتراحات تصحيح صوت اهتزاز height number size suggestions correction sound vibration",
-            ExtensionCard(Icons.Rounded.Settings, "أيقونات الشريط", "Toolbar icons", { onOpenThemeSection("TOOLBAR") }) to
-                "ترتيب حجم إخفاء أدوات إدخال icon size hide quick tools order",
-            ExtensionCard(Icons.Rounded.Palette, "ملفات تخصيص اللوحة والثيمات", "Keyboard profiles and themes", { onOpenThemeSection("MY_THEMES") }) to
-                "ملف عمل شخصي حفظ profile work personal save"
-        ).filter { (card, terms) ->
-            tokens.all { "${card.ar} ${card.en} $terms".contains(it, ignoreCase = true) }
-        }.map { it.first }
-        val matches = directMatches + cards.filterIndexed { index, card ->
-            val terms = "${card.ar} ${card.en} ${aliases[index]}"
-            tokens.all { terms.contains(it, ignoreCase = true) }
+        item {
+            BayanSectionHeader(
+                title = pick(isAr, "الإعدادات والملحقات", "Settings & Extensions"),
+                subtitle = pick(isAr, "كل أدوات التطبيق في مكان واحد", "All app tools in one place")
+            )
         }
-        if (matches.isEmpty()) Text(pick(isAr, "لم يُعثر على إعداد مطابق", "No matching settings"))
-        matches.chunked(2).forEach { rowCards ->
+        stickyHeader {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(pick(isAr, "ابحث في الإعدادات", "Search settings")) })
+            }
+        }
+        if (search.isNotBlank()) {
+            if (results.isEmpty()) item { Text(pick(isAr, "لم يُعثر على إعداد مطابق", "No matching settings")) }
+            items(results, key = { it.id }) { entry ->
+                Surface(
+                    onClick = {
+                        if (entry.destination == SettingsDestination.AUDIO) {
+                            showAudioSettings = true
+                            search = ""
+                        } else {
+                            onOpenSetting(entry.destination.name, entry.section, entry.group, entry.target)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_result_${entry.id}"),
+                    shape = BayanShapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = androidx.compose.foundation.BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(Modifier.padding(BayanDimens.cardPadding)) {
+                        Text(if (isAr) entry.titleAr else entry.titleEn, fontWeight = FontWeight.SemiBold)
+                        Text(entry.destination.label(isAr, entry.section), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        } else {
+        cards.chunked(2).forEach { rowCards ->
+            item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)) {
                 rowCards.forEach { card ->
                     Surface(
@@ -167,8 +205,11 @@ fun ExtensionsScreen(
                 }
                 if (rowCards.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
+            }
             if (showAudioSettings && rowCards.any { it.opensAudioSettings }) {
+                item {
                 AudioProviderSettingsCard(
+                    modifier = Modifier.bringIntoViewRequester(audioAnchor),
                     isAr = isAr,
                     state = transcriptionState,
                     onSaveApiKey = onSaveAudioApiKey,
@@ -180,8 +221,28 @@ fun ExtensionsScreen(
                     onSetParagraphs = onSetAudioParagraphs,
                     onOpenTranscription = onOpenTranscription
                 )
+                }
             }
         }
-        Spacer(modifier = Modifier.height(BayanDimens.spacingMd))
+        }
+        item { Spacer(modifier = Modifier.height(BayanDimens.spacingMd)) }
     }
+}
+
+private fun SettingsDestination.label(isAr: Boolean, section: String): String = when (this) {
+    SettingsDestination.THEME -> when (section) {
+        "APPEARANCE" -> pick(isAr, "المظهر واللوحة ← المظهر", "Appearance & Keyboard → Appearance")
+        "KEYBOARD" -> pick(isAr, "المظهر واللوحة ← اللوحة", "Appearance & Keyboard → Keyboard")
+        "TOOLBAR" -> pick(isAr, "المظهر واللوحة ← الشريط", "Appearance & Keyboard → Toolbar")
+        else -> pick(isAr, "المظهر واللوحة ← موضوعاتي", "Appearance & Keyboard → My themes")
+    }
+    SettingsDestination.AI -> pick(isAr, "الإعدادات والذكاء", "Settings & AI")
+    SettingsDestination.APP_APPEARANCE -> pick(isAr, "مظهر التطبيق", "App appearance")
+    SettingsDestination.AUDIO -> pick(isAr, "إعدادات التفريغ الصوتي", "Audio transcription settings")
+    SettingsDestination.CHAT -> pick(isAr, "إعدادات الدردشة", "Chat settings")
+    SettingsDestination.CLIPBOARD -> pick(isAr, "الحافظة والقاموس", "Clipboard & Dictionary")
+    SettingsDestination.BACKUP -> pick(isAr, "النسخ الاحتياطي", "Backup")
+    SettingsDestination.PASSWORDS -> pick(isAr, "مدير كلمات المرور", "Password manager")
+    SettingsDestination.BOTS -> pick(isAr, "المساعد والروبوتات", "Bots & Assistant")
+    SettingsDestination.ABOUT -> pick(isAr, "حول بيان", "About Bayan")
 }

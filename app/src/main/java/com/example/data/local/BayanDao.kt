@@ -231,6 +231,15 @@ interface BayanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTranscription(entity: TranscriptionHistoryEntity): Long
 
+    @Query("UPDATE transcription_history SET favorite = NOT favorite WHERE id = :id")
+    suspend fun toggleTranscriptionFavorite(id: Long)
+
+    @Query("SELECT COUNT(*) FROM transcription_history WHERE mediaUri = :uri")
+    suspend fun countTranscriptionMediaReferences(uri: String): Int
+
+    @Query("UPDATE transcription_history SET speakerNames = :names, cueTimingEdits = :edits WHERE id = :id")
+    suspend fun updateTranscriptionReview(id: Long, names: String, edits: String)
+
     @Query("DELETE FROM transcription_history WHERE id = :id")
     suspend fun deleteTranscription(id: Long)
 
