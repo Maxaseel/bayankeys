@@ -94,6 +94,8 @@ class AiBubbleService : AccessibilityService() {
     private var dragY = 0
     private var pulse: ObjectAnimator? = null
     private var focusPulse: ObjectAnimator? = null
+    private var dockAnimation: ValueAnimator? = null
+    private var savingDock = false
     private var insideEditor = false
     private val checkEditorFocus = Runnable {
         val focused = runCatching { root()?.hasFocusedBubbleEditor() == true }.getOrDefault(false)
@@ -124,7 +126,9 @@ class AiBubbleService : AccessibilityService() {
     private var connected = false
     private var languageObserver: Job? = null
 
-    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshBubble() }
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (!savingDock) refreshBubble()
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -270,7 +274,10 @@ class AiBubbleService : AccessibilityService() {
         val width = dockedHandleWidth(frame)
         val x = if (right) frame.right - width else frame.left
         val y = bubbleDockY(frame, size, prefs.getFloat(BubblePreferences.POSITION, .44f))
-        if (params.width != width || params.height != size || params.x != x || params.y != y || frame != lastFrame) {
+        val geometryChanged = params.width != width || params.height != size || frame != lastFrame
+        if (dockAnimation?.isRunning == true && !geometryChanged) return
+        if (geometryChanged || params.x != x || params.y != y) {
+            dockAnimation?.cancel()
             lastFrame = frame
             params.width = width
             params.height = size
@@ -289,6 +296,7 @@ class AiBubbleService : AccessibilityService() {
         return View.OnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    dockAnimation?.end()
                     touchingBubble = true
                     stopEditorFocusPulse()
                     downX = event.rawX
@@ -314,6 +322,7 @@ class AiBubbleService : AccessibilityService() {
                     if (draggingBubble && event.getPointerId(0) == pointer) {
                         placeDragIndicator(event.rawX.toInt(), event.rawY.toInt())
                         endDrag()
+                        snapToEdge(dragX, dragY)
                         val picked = read { it.captureAt(dragX, dragY) }
                         if (picked != null) showInline(picked)
                         else notifyUser(wording("لا يوجد نص قابل للقراءة هنا.", "No readable text here."))
@@ -323,7 +332,10 @@ class AiBubbleService : AccessibilityService() {
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
                     pointer = MotionEvent.INVALID_POINTER_ID
                     touchingBubble = false
+                    val wasDragging = draggingBubble
                     endDrag()
+                    // Cancellation may lack valid event coordinates; use the last displayed lens center.
+                    if (wasDragging) snapToEdge(dragX, dragY)
                 }
             }
             true
@@ -385,6 +397,34 @@ class AiBubbleService : AccessibilityService() {
         if (draggingBubble) state = OverlayState.DOCKED
     }
 
+    private fun snapToEdge(centerX: Int, centerY: Int) {
+        val params = bubbleParams ?: return
+        val frame = screen()
+        val snap = bubbleSnap(frame, params.width, params.height, centerX, centerY)
+        val travel = (frame.height() - params.height).coerceAtLeast(1)
+        dockAnimation?.cancel()
+        savingDock = true
+        try {
+            prefs.edit().putBoolean(BubblePreferences.RIGHT, snap.right)
+                .putFloat(BubblePreferences.POSITION, (snap.y - frame.top).toFloat() / travel).apply()
+        } finally {
+            savingDock = false
+        }
+        if (!animationsAllowed() || snap.startX == snap.targetX) {
+            styleBubble()
+            return
+        }
+        // Set the new edge styling without redocking during setup, then animate X only.
+        val animator = ValueAnimator.ofInt(snap.startX, snap.targetX).apply {
+            duration = 140
+            addUpdateListener { move(params, it.animatedValue as Int, snap.y, frame) }
+        }
+        dockAnimation = animator
+        move(params, snap.startX, snap.y, frame)
+        animator.start()
+        styleBubble()
+    }
+
     private fun animationsAllowed(): Boolean =
         if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
         else Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
@@ -434,8 +474,7 @@ class AiBubbleService : AccessibilityService() {
         handler.post(updateGeometry)
     }
 
-    private fun move(params: WindowManager.LayoutParams, x: Int, y: Int) {
-        val frame = screen()
+    private fun move(params: WindowManager.LayoutParams, x: Int, y: Int, frame: Rect = screen()) {
         params.x = x.coerceIn(frame.left, (frame.right - params.width).coerceAtLeast(frame.left))
         params.y = y.coerceIn(frame.top, (frame.bottom - params.height).coerceAtLeast(frame.top))
         bubble?.let { runCatching { wm.updateViewLayout(it, params) } }
@@ -464,6 +503,8 @@ class AiBubbleService : AccessibilityService() {
         runCatching { root()?.let(block) }.getOrNull()
 
     private fun removeBubble() {
+        dockAnimation?.cancel()
+        dockAnimation = null
         handler.removeCallbacks(checkEditorFocus)
         insideEditor = false
         stopEditorFocusPulse()

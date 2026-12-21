@@ -1,6 +1,7 @@
 package com.example.bubble
 
 import android.graphics.Rect
+import kotlin.math.roundToInt
 
 internal const val MAX_BUBBLE_TEXT = 12_000
 
@@ -33,11 +34,23 @@ internal fun bubbleLabelSize(sizeDp: Float): Float = (16f * sizeDp / BubblePrefe
 
 internal fun bubbleDockY(frame: Rect, size: Int, fraction: Float): Int {
     val safeFraction = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else .44f
-    return frame.top + ((frame.height() - size).coerceAtLeast(0) * safeFraction).toInt()
+    return frame.top + ((frame.height() - size).coerceAtLeast(0) * safeFraction).roundToInt()
 }
 
 internal fun bubbleFrameAboveKeyboard(frame: Rect, keyboard: Rect?): Rect = Rect(frame).apply {
     if (keyboard != null && keyboard.top in (top + 1) until bottom &&
         keyboard.bottom >= bottom && keyboard.left <= left && keyboard.right >= right
     ) bottom = keyboard.top
+}
+
+
+internal data class BubbleSnap(val startX: Int, val targetX: Int, val y: Int, val right: Boolean)
+
+internal fun bubbleSnap(frame: Rect, width: Int, height: Int, centerX: Int, centerY: Int): BubbleSnap {
+    val left = frame.left
+    val right = (frame.right - width).coerceAtLeast(left)
+    val startX = (centerX - width / 2).coerceIn(left, right)
+    val y = (centerY - height / 2).coerceIn(frame.top, (frame.bottom - height).coerceAtLeast(frame.top))
+    val toRight = right - startX <= startX - left
+    return BubbleSnap(startX, if (toRight) right else left, y, toRight)
 }

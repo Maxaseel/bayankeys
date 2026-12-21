@@ -135,6 +135,18 @@ class BubbleTextTest {
         assertEquals("label", root.captureAt(120, 25)?.text)
     }
 
+    @Test fun bubbleSnapKeepsReleaseHeightAndReservesInsetAndHandleWidth() {
+        val frame = Rect(32, 28, 948, 744)
+        val left = bubbleSnap(frame, 10, 70, 200, 390)
+        val right = bubbleSnap(frame, 10, 70, 810, 390)
+        assertEquals(32, left.targetX)
+        assertEquals(938, right.targetX)
+        assertEquals(355, left.y)
+        assertEquals(left.y, right.y)
+        assertEquals(28, bubbleSnap(frame, 10, 70, 60, 30).y)
+        assertEquals(674, bubbleSnap(frame, 10, 70, 810, 742).y)
+    }
+
     private fun textNode(value: String) = AccessibilityNodeInfo().apply {
         packageName = "example.editor"
         text = value

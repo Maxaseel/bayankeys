@@ -35,6 +35,7 @@ class BubbleSizeOverlayTest {
     @Before fun reset() { BubblePreferences.get(context).edit().clear().commit() }
     @After fun cleanup() { BubblePreferences.get(context).edit().clear().commit() }
 
+    @Config(qualifiers = "ar-ldrtl")
     @Test fun activeBubbleUpdatesSizeAndStaysOnTheChosenEdge() {
         val prefs = BubblePreferences.get(context)
         prefs.edit().putBoolean(BubblePreferences.ENABLED, true)
@@ -81,7 +82,7 @@ class BubbleSizeOverlayTest {
             val tabBounds = listOf(params.x, params.y, params.width, params.height)
             val y = params.y + params.height / 2f
             val start = params.x + params.width / 2f
-            val end = frame.centerX().toFloat()
+            val end = frame.centerX().toFloat() + 25
             fun touch(action: Int, x: Float) {
                 val event = MotionEvent.obtain(0L, 20L, action, x, y, 0)
                 try { view.dispatchTouchEvent(event) } finally { event.recycle() }
@@ -123,6 +124,8 @@ class BubbleSizeOverlayTest {
             Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
             touch(MotionEvent.ACTION_UP, end)
             assertNull(field("dragLens").get(service))
+            val expectedY = (targetY - tabBounds[3] / 2).coerceIn(frame.top, frame.bottom - tabBounds[3])
+            assertEquals(expectedY, params.y)
             assertEquals("LOADING_INLINE", field("state").get(service).toString())
             val inline = field("inlineView").get(service) as TextView
             val inlineParams = inline.layoutParams as WindowManager.LayoutParams
@@ -132,7 +135,9 @@ class BubbleSizeOverlayTest {
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
             assertEquals("RESULT_INLINE", field("state").get(service).toString())
             assertEquals("Target line", inline.text.toString())
-            assertEquals(tabBounds, listOf(params.x, params.y, params.width, params.height))
+            assertEquals(frame.right - tabWidth, params.x)
+            assertEquals(expectedY, params.y)
+            assertEquals(tabWidth, params.width)
             assertTrue(prefs.getBoolean(BubblePreferences.RIGHT, false))
             assertNull(panelField.get(service))
             val outside = MotionEvent.obtain(0L, 20L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
@@ -140,6 +145,18 @@ class BubbleSizeOverlayTest {
             assertEquals("DOCKED", field("state").get(service).toString())
             assertNull(field("inlineView").get(service))
             assertSame(view, viewField.get(service))
+
+            touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
+            touch(MotionEvent.ACTION_MOVE, frame.left + 30f)
+            val cancelY = (field("dragY").getInt(service) - params.height / 2)
+                .coerceIn(frame.top, frame.bottom - params.height)
+            touch(MotionEvent.ACTION_CANCEL, 0f)
+            assertEquals(cancelY, params.y)
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(160))
+            assertEquals(frame.left, params.x)
+            assertEquals(cancelY, params.y)
+            assertEquals(tabWidth, params.width)
+            assertNull(field("inlineView").get(service))
 
             service.onUnbind(null)
             assertNull(viewField.get(service))
