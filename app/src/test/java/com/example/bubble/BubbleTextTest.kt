@@ -3,11 +3,15 @@ package com.example.bubble
 import android.graphics.Rect
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.EditText
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAccessibilityNodeInfo
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -48,6 +52,55 @@ class BubbleTextTest {
         val screen = Rect(80, 24, 1080, 840)
         assertFalse(snapBubbleRight(579, screen))
         assertTrue(snapBubbleRight(580, screen))
+    }
+
+    @Test fun protectedDescendantCannotFallBackToItsContainerText() {
+        val root = textNode("container text")
+        val password = textNode("synthetic secret").apply { isPassword = true }
+        Shadow.extract<ShadowAccessibilityNodeInfo>(root).addChild(password)
+        assertNull(root.captureAt(25, 25))
+    }
+
+    @Test fun focusedVirtualEditorAppliesOnlyToUnchangedNonPrivateSelection() {
+        val root = textNode("").apply { className = "android.webkit.WebView" }
+        val editor = AccessibilityNodeInfo.obtain(EditText(ApplicationProvider.getApplicationContext()), 7).apply {
+            packageName = "example.editor"
+            text = "hello world"
+            isVisibleToUser = true
+            className = "android.widget.EditText"
+            isEditable = true
+            isEnabled = true
+            isFocused = true
+            setTextSelection(6, 11)
+            addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+        }
+        val rootShadow = Shadow.extract<ShadowAccessibilityNodeInfo>(root)
+        rootShadow.addChild(editor)
+        AccessibilityNodeInfo::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType).invoke(root, true)
+        val editorShadow = Shadow.extract<ShadowAccessibilityNodeInfo>(editor)
+        editorShadow.setOnPerformActionListener { _, _ -> true }
+        val capture = checkNotNull(root.captureEditor())
+        assertEquals("world", capture.text)
+        assertTrue(capture.canApply)
+        assertTrue(capture.isCurrentSource(root))
+        assertTrue(capture.applyTo(root, "there"))
+        assertEquals("hello there", editorShadow.performedActionsWithArgs.single().second
+            .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
+        editor.isPassword = true
+        assertFalse(capture.isCurrentSource(root))
+        assertFalse(capture.applyTo(root, "there"))
+        assertNull(root.captureEditor())
+        assertEquals(1, editorShadow.performedActions.size)
+    }
+
+    @Test fun dockedKeyboardMovesBubbleWithoutRewritingItsAnchor() {
+        val screen = Rect(28, 24, 952, 760)
+        val keyboard = Rect(0, 490, 980, 800)
+        val available = bubbleFrameAboveKeyboard(screen, keyboard)
+        assertEquals(Rect(28, 24, 952, 490), available)
+        assertEquals(370, bubbleDockY(available, 120, 1f))
+        assertEquals(640, bubbleDockY(screen, 120, 1f))
+        assertEquals(screen, bubbleFrameAboveKeyboard(screen, Rect(240, 520, 640, 720)))
     }
 
     private fun textNode(value: String) = AccessibilityNodeInfo().apply {

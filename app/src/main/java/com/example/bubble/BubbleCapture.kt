@@ -11,16 +11,31 @@ internal class BubbleCapture(
     val windowId: Int,
     val packageName: String,
     val text: String,
-    private val editor: Node? = null,
+    private val source: Node,
+    private val fromFocusedEditor: Boolean = false,
     private val original: String = text,
     private val selection: IntRange = text.indices
 ) {
-    val canApply: Boolean get() = editor != null
+    val canApply: Boolean get() = fromFocusedEditor && source.writable()
+
+    fun isCurrentSource(root: Node): Boolean = currentSource(root) != null
+
+    private fun currentSource(root: Node): Node? {
+        if (root.windowId != windowId || root.packageName?.toString() != packageName) return null
+        val current = if (fromFocusedEditor) root.focusedEditor() else source.takeIf { it.refresh() }
+        if (current == null || current != source || current.windowId != windowId ||
+            current.packageName?.toString() != packageName || current.hasPrivateAncestor() ||
+            current.availableText() != original
+        ) return null
+        if (fromFocusedEditor &&
+            bubbleSelection(original, current.textSelectionStart, current.textSelectionEnd) != selection
+        ) return null
+        return current
+    }
 
     fun applyTo(root: Node, result: String): Boolean {
-        if (editor == null || root.windowId != windowId || root.packageName?.toString() != packageName) return false
-        val focus = root.findFocus(Node.FOCUS_INPUT) ?: return false
-        if (focus != editor || focus.packageName?.toString() != packageName || !focus.writable() || focus.hasPrivateAncestor()) return false
+        if (!canApply) return false
+        val focus = currentSource(root)?.takeIf { it.writable() } ?: return false
         val current = focus.availableText() ?: return false
         val updated = bubbleReplacement(
             original, current, selection,
@@ -32,48 +47,71 @@ internal class BubbleCapture(
     }
 }
 
-internal fun Node.captureEditor(): BubbleCapture? {
-    val focus = findFocus(Node.FOCUS_INPUT) ?: return null
-    if (!focus.isEditable || focus.packageName != packageName || focus.hasPrivateAncestor()) return null
-    return focus.captureNode()
+internal fun Node.captureEditor(): BubbleCapture? = focusedEditor()?.captureNode()
+
+private fun Node.focusedEditor(): Node? {
+    val direct = findFocus(Node.FOCUS_INPUT)
+    if (direct != null && (direct.packageName != packageName || direct.hasPrivateAncestor())) return null
+    if (direct?.isEditable == true && direct.isFocused) return direct
+
+    // Some virtual hierarchies report a focused container. Only accept a descendant that
+    // independently reports input focus and editability, and never cross a protected branch.
+    val pending = ArrayDeque<Node>()
+    pending.addLast(direct ?: this)
+    var visited = 0
+    while (pending.isNotEmpty() && visited++ < 700) {
+        val node = pending.removeLast()
+        if (node.packageName != packageName) continue
+        if (node.privateNode()) continue
+        if (node.isFocused && node.isEditable && node.isVisibleToUser) return node
+        for (i in 0 until minOf(node.childCount, (700 - visited - pending.size).coerceAtLeast(0))) {
+            node.getChild(i)?.let(pending::addLast)
+        }
+    }
+    return null
 }
 
 internal fun Node.captureAt(x: Int, y: Int): BubbleCapture? {
     var visited = 0
     var best: BubbleCapture? = null
     var smallest = Long.MAX_VALUE
+    var protectedHit = false
     val bounds = Rect()
 
     fun visit(node: Node, depth: Int) {
-        if (++visited > 700 || depth > 50 || node.packageName != packageName || node.privateNode()) return
+        if (++visited > 700 || depth > 50 || node.packageName != packageName) return
         node.getBoundsInScreen(bounds)
         if (!bounds.contains(x, y)) return
+        if (node.privateNode()) {
+            protectedHit = true
+            return
+        }
         val area = bounds.width().toLong() * bounds.height()
-        if (area <= smallest) {
+        for (i in 0 until node.childCount) {
+            if (visited >= 700 || protectedHit) break
+            node.getChild(i)?.let { visit(it, depth + 1) }
+        }
+        if (!protectedHit && area < smallest) {
             node.captureNode()?.let {
                 smallest = area
                 best = it
             }
         }
-        for (i in 0 until node.childCount) {
-            if (visited >= 700) break
-            node.getChild(i)?.let { visit(it, depth + 1) }
-        }
     }
 
     visit(this, 0)
-    return best
+    return best.takeUnless { protectedHit }
 }
 
 private fun Node.captureNode(): BubbleCapture? {
     val value = availableText()?.takeIf(String::isNotBlank) ?: return null
     val pkg = packageName?.toString() ?: return null
-    return if (writable() && isFocused) {
+    return if (isEditable && isFocused) {
         val selection = bubbleSelection(value, textSelectionStart, textSelectionEnd)
         val selected = value.substring(selection).takeIf(String::isNotBlank) ?: return null
-        BubbleCapture(windowId, pkg, selected, this, value, selection)
+        BubbleCapture(windowId, pkg, selected, this, true, value, selection)
     } else {
-        BubbleCapture(windowId, pkg, value)
+        BubbleCapture(windowId, pkg, value, this)
     }
 }
 

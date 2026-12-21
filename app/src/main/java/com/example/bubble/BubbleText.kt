@@ -30,3 +30,14 @@ internal fun fitBubbleSize(requestedPx: Int, screen: Rect): Int =
     minOf(requestedPx, screen.width(), screen.height()).coerceAtLeast(1)
 
 internal fun bubbleLabelSize(sizeDp: Float): Float = (16f * sizeDp / BubblePreferences.defaultSize).coerceIn(14f, 34f)
+
+internal fun bubbleDockY(frame: Rect, size: Int, fraction: Float): Int {
+    val safeFraction = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else .44f
+    return frame.top + ((frame.height() - size).coerceAtLeast(0) * safeFraction).toInt()
+}
+
+internal fun bubbleFrameAboveKeyboard(frame: Rect, keyboard: Rect?): Rect = Rect(frame).apply {
+    if (keyboard != null && keyboard.top in (top + 1) until bottom &&
+        keyboard.bottom >= bottom && keyboard.left <= left && keyboard.right >= right
+    ) bottom = keyboard.top
+}

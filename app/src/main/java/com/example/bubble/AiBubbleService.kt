@@ -76,6 +76,10 @@ class AiBubbleService : AccessibilityService() {
     private var body: LinearLayout? = null
     private var animation: ValueAnimator? = null
     private var lens = false
+    private var touchingBubble = false
+    private var lastFrame: Rect? = null
+    private var legacyInsets: WindowInsets? = null
+    private val updateGeometry = Runnable { styleBubble() }
     private var capture: BubbleCapture? = null
     private var work: Job? = null
     private var request: AiTranslationService.WritingToolRequest? = null
@@ -118,8 +122,11 @@ class AiBubbleService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        removeBubble()
-        if (connected) refreshBubble()
+        closePanel()
+        if (connected) {
+            refreshBubble()
+            bubble?.requestApplyInsets()
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -131,6 +138,9 @@ class AiBubbleService : AccessibilityService() {
         val source = capture
         if (source != null && focusedApplication()?.id != source.windowId) closePanel()
         if (bubble == null) refreshBubble()
+        else if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) scheduleGeometryUpdate()
     }
 
     override fun onInterrupt() { closePanel() }
@@ -168,18 +178,24 @@ class AiBubbleService : AccessibilityService() {
         val params = windowParams(size, size)
         val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
         params.x = if (right) (frame.right - size).coerceAtLeast(frame.left) else frame.left
-        val yFraction = prefs.getFloat(BubblePreferences.POSITION, .44f).coerceIn(0f, 1f)
-        params.y = frame.top + ((frame.height() - size).coerceAtLeast(0) * yFraction).toInt()
+        params.y = bubbleDockY(frame, size, prefs.getFloat(BubblePreferences.POSITION, .44f))
         val view = TextView(this).apply {
             gravity = Gravity.CENTER
             setTypeface(typeface, Typeface.BOLD)
             elevation = dp(7).toFloat()
+            setOnApplyWindowInsetsListener { _, insets ->
+                legacyInsets = insets
+                scheduleGeometryUpdate()
+                insets
+            }
             setOnClickListener { if (panel == null) openPanel(read { it.captureEditor() }) else closePanel() }
             setOnTouchListener(makeDragListener(params))
         }
         if (runCatching { wm.addView(view, params) }.isFailure) return
         bubble = view
         bubbleParams = params
+        lastFrame = frame
+        view.requestApplyInsets()
         styleBubble()
     }
 
@@ -197,11 +213,18 @@ class AiBubbleService : AccessibilityService() {
         val frame = screen()
         val size = fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
         view.textSize = bubbleLabelSize(size / resources.displayMetrics.density)
-        if (params.width != size) {
+        if (params.width != size || frame != lastFrame) {
+            animation?.cancel()
+            lastFrame = frame
             params.width = size
             params.height = size
-            val x = if (prefs.getBoolean(BubblePreferences.RIGHT, true)) frame.right - size else frame.left
-            move(params, x, params.y)
+            if (touchingBubble) {
+                move(params, params.x, params.y)
+            } else {
+                val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
+                val fraction = prefs.getFloat(BubblePreferences.POSITION, .44f)
+                move(params, if (right) frame.right - size else frame.left, bubbleDockY(frame, size, fraction))
+            }
         }
     }
 
@@ -217,6 +240,7 @@ class AiBubbleService : AccessibilityService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     animation?.cancel()
+                    touchingBubble = true
                     downX = event.rawX
                     downY = event.rawY
                     startX = params.x
@@ -234,6 +258,7 @@ class AiBubbleService : AccessibilityService() {
                     if (dragging) move(params, startX + dx.toInt(), startY + dy.toInt())
                 }
                 MotionEvent.ACTION_UP -> {
+                    touchingBubble = false
                     if (dragging && event.getPointerId(0) == pointer) {
                         move(params, startX + (event.rawX - downX).toInt(), startY + (event.rawY - downY).toInt())
                         val picked = if (lens) read {
@@ -244,16 +269,32 @@ class AiBubbleService : AccessibilityService() {
                         styleBubble()
                         dock(params, animate = true)
                         if (usedLens) openPanel(picked, lensMiss = picked == null)
-                    } else if (!dragging && event.getPointerId(0) == pointer) v.performClick()
+                    } else if (!dragging && event.getPointerId(0) == pointer) {
+                        restoreDock(params)
+                        v.performClick()
+                    }
                     pointer = MotionEvent.INVALID_POINTER_ID
                 }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
                     pointer = MotionEvent.INVALID_POINTER_ID
-                    dock(params, animate = true)
+                    touchingBubble = false
+                    restoreDock(params)
                 }
             }
             true
         }
+    }
+
+    private fun restoreDock(params: WindowManager.LayoutParams) {
+        val frame = screen()
+        val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
+        val fraction = prefs.getFloat(BubblePreferences.POSITION, .44f)
+        move(params, if (right) frame.right - params.width else frame.left, bubbleDockY(frame, params.height, fraction))
+    }
+
+    private fun scheduleGeometryUpdate() {
+        handler.removeCallbacks(updateGeometry)
+        handler.post(updateGeometry)
     }
 
     private fun move(params: WindowManager.LayoutParams, x: Int, y: Int) {
@@ -309,6 +350,10 @@ class AiBubbleService : AccessibilityService() {
         bubble?.let { runCatching { wm.removeViewImmediate(it) } }
         bubble = null
         bubbleParams = null
+        touchingBubble = false
+        lastFrame = null
+        legacyInsets = null
+        handler.removeCallbacks(updateGeometry)
         lens = false
     }
 
@@ -359,20 +404,33 @@ class AiBubbleService : AccessibilityService() {
         panel = null
     }
 
+    @Suppress("DEPRECATION")
     private fun screen(): Rect {
-        if (Build.VERSION.SDK_INT >= 30) {
+        val frame = if (Build.VERSION.SDK_INT >= 30) {
             val metrics = wm.currentWindowMetrics
-            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            return Rect(metrics.bounds).apply {
-                left += insets.left; top += insets.top; right -= insets.right; bottom -= insets.bottom
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.systemGestures()
+            )
+            metrics.bounds.let {
+                Rect(it.left + insets.left, it.top + insets.top, it.right - insets.right, it.bottom - insets.bottom)
             }
+        } else {
+            val metrics = DisplayMetrics().also { wm.defaultDisplay.getRealMetrics(it) }
+            val insets = legacyInsets
+            val gestures = if (Build.VERSION.SDK_INT >= 29) insets?.systemGestureInsets else null
+            val cutout = if (Build.VERSION.SDK_INT >= 28) insets?.displayCutout else null
+            Rect(
+                maxOf(insets?.stableInsetLeft ?: 0, gestures?.left ?: 0, cutout?.safeInsetLeft ?: 0),
+                maxOf(insets?.stableInsetTop ?: dp(24), gestures?.top ?: 0, cutout?.safeInsetTop ?: 0),
+                metrics.widthPixels - maxOf(insets?.stableInsetRight ?: 0, gestures?.right ?: 0, cutout?.safeInsetRight ?: 0),
+                metrics.heightPixels - maxOf(insets?.stableInsetBottom ?: dp(48), gestures?.bottom ?: 0, cutout?.safeInsetBottom ?: 0)
+            )
         }
-        @Suppress("DEPRECATION")
-        val metrics = DisplayMetrics().also { wm.defaultDisplay.getRealMetrics(it) }
-        @Suppress("DiscouragedApi")
-        val statusBarId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        val top = if (statusBarId == 0) dp(24) else resources.getDimensionPixelSize(statusBarId)
-        return Rect(0, top, metrics.widthPixels, metrics.heightPixels - dp(48))
+        // The non-focusable overlay may not receive IME insets. Use only docked keyboard
+        // geometry from accessibility windows, without accessing any keyboard nodes or text.
+        val keyboard = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            ?.let { window -> Rect().also(window::getBoundsInScreen) }
+        return bubbleFrameAboveKeyboard(frame, keyboard)
     }
 
     private fun windowParams(width: Int, height: Int) = WindowManager.LayoutParams(
@@ -516,7 +574,7 @@ class AiBubbleService : AccessibilityService() {
         language: TargetTranslateLanguage?, bot: CustomBotItem?
     ) {
         val sameWindow = runCatching {
-            root()?.let { it.windowId == item.windowId && it.packageName?.toString() == item.packageName } == true
+            root()?.let(item::isCurrentSource) == true
         }.getOrDefault(false)
         if (capture !== item || !sameWindow) {
             closePanel()

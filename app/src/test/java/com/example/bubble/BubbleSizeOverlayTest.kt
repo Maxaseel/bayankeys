@@ -1,6 +1,7 @@
 package com.example.bubble
 
 import android.content.Context
+import android.content.res.Configuration
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -39,12 +40,20 @@ class BubbleSizeOverlayTest {
             val initialSize = params.width
 
             prefs.edit().putInt(BubblePreferences.SIZE, 95).commit()
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            service.onConfigurationChanged(Configuration(service.resources.configuration))
 
             assertTrue(params.width > initialSize)
             assertEquals(params.width, params.height)
             assertEquals(frame.right - params.width, params.x)
             assertSame(view, viewField.get(service))
             assertEquals(95, BubblePreferences.size(prefs))
+
+            service.onUnbind(null)
+            assertNull(viewField.get(service))
+            assertNull(paramField.get(service))
+            prefs.edit().putInt(BubblePreferences.SIZE, 100).commit()
+            assertNull(viewField.get(service))
         } finally {
             controller.destroy()
         }
