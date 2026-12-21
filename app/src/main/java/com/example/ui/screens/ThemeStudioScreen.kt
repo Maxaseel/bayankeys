@@ -307,6 +307,11 @@ fun ThemeStudioScreen(
     isAr: Boolean,
     themeConfig: KeyboardThemeConfig,
     userKeyboardThemes: List<UserKeyboardTheme>,
+    initialSection: String = "APPEARANCE",
+    keyboardProfiles: List<String> = emptyList(),
+    onSaveProfile: (String) -> Unit = {},
+    onApplyProfile: (String) -> Unit = {},
+    onDeleteProfile: (String) -> Unit = {},
     sizeConfig: KeyboardSizeConfig,
     toolbarConfig: ToolbarVisibilityConfig,
     builtinBotOrder: List<BuiltinBotAction>,
@@ -349,11 +354,14 @@ fun ThemeStudioScreen(
     val resolved = themeConfig.resolvePalette(isSystemInDarkTheme())
     var selectedColorTarget by remember { mutableIntStateOf(0) } // 0=bg, 1=key, 2=special, 3=accent, 4=text
     var presetFilter by remember { mutableStateOf("all") }
-    var selectedSection by rememberSaveable { mutableStateOf(ThemeStudioSection.APPEARANCE) }
+    var selectedSection by rememberSaveable(initialSection) {
+        mutableStateOf(ThemeStudioSection.entries.firstOrNull { it.name == initialSection } ?: ThemeStudioSection.APPEARANCE)
+    }
     var expandedGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var previewExpanded by rememberSaveable { mutableStateOf(false) }
     var choosingToolbarIcon by rememberSaveable { mutableStateOf<String?>(null) }
     var newThemeName by rememberSaveable { mutableStateOf("") }
+    var profileName by rememberSaveable { mutableStateOf("") }
     val settingsListState = rememberLazyListState()
     LaunchedEffect(selectedSection) { settingsListState.scrollToItem(0) }
     val context = LocalContext.current
@@ -942,6 +950,13 @@ fun ThemeStudioScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     SettingToggleRow(
+                                        label = pick(isAr, "إظهار الأدوات المحددة في صف ثانٍ", "Show Selected Tools in a Second Row"),
+                                        checked = sizeConfig.quickToolsSecondRow,
+                                        onCheckedChange = { checked ->
+                                            onUpdateSizeConfig { it.copy(quickToolsSecondRow = checked) }
+                                        }
+                                    )
+                                    SettingToggleRow(
                                         label = pick(
                                             isAr,
                                             "إظهار أدوات الإدخال والتحرير المحددة",
@@ -954,22 +969,11 @@ fun ThemeStudioScreen(
                                             }
                                         }
                                     )
-                                    SettingToggleRow(
-                                        label = pick(
-                                            isAr,
-                                            "إظهار الأدوات المحددة في صف ثانٍ",
-                                            "Show Selected Tools in a Second Row"
-                                        ),
-                                        checked = sizeConfig.quickToolsSecondRow,
-                                        onCheckedChange = { checked ->
-                                            onUpdateSizeConfig { it.copy(quickToolsSecondRow = checked) }
-                                        }
-                                    )
                                     Text(
                                         text = pick(
                                             isAr,
-                                            "عند تفعيل الصف الثاني تنتقل الأدوات المحددة إليه.",
-                                            "When the second row is enabled, selected tools move there."
+                                            "يمكن طي الأدوات من لوحة المفاتيح في كلا الوضعين.",
+                                            "Selected tools can be collapsed from the keyboard in either layout."
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1380,6 +1384,28 @@ fun ThemeStudioScreen(
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                        ThemeStudioCollapsible(
+                            id = "keyboard_profiles", title = pick(isAr, "ملفات تخصيص اللوحة", "Keyboard profiles"), isAr = isAr,
+                            expanded = expandedGroup == "keyboard_profiles",
+                            onToggle = { expandedGroup = if (expandedGroup == "keyboard_profiles") null else "keyboard_profiles" }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(pick(isAr, "احفظ إعدادات اللوحة الحالية باسم مثل العمل أو الشخصي.", "Save the current keyboard settings as Work, Personal, or another profile."))
+                                OutlinedTextField(profileName, { profileName = it.take(50) }, singleLine = true,
+                                    label = { Text(pick(isAr, "اسم الملف", "Profile name")) })
+                                TextButton(enabled = profileName.isNotBlank(), onClick = {
+                                    onSaveProfile(profileName)
+                                    profileName = ""
+                                }) { Text(pick(isAr, "حفظ الإعدادات الحالية", "Save current settings")) }
+                                keyboardProfiles.forEach { profile ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(profile, Modifier.weight(1f))
+                                        TextButton(onClick = { onApplyProfile(profile) }) { Text(pick(isAr, "تطبيق", "Apply")) }
+                                        TextButton(onClick = { onDeleteProfile(profile) }) { Text(pick(isAr, "حذف", "Delete")) }
                                     }
                                 }
                             }

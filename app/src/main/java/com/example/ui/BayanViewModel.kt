@@ -1095,6 +1095,10 @@ class BayanViewModel(
         viewModelScope.launch { repository.togglePinClipboard(item) }
     }
 
+    fun setClipboardShortcut(id: Long, shortcut: String) {
+        viewModelScope.launch { repository.updatePinnedShortcut(id, shortcut) }
+    }
+
     fun movePinnedClipboard(item: ClipboardEntity, direction: Int) {
         viewModelScope.launch { repository.movePinnedClipboard(item, direction) }
     }
@@ -1132,7 +1136,21 @@ class BayanViewModel(
 
     suspend fun exportBackup(password: String): String = repository.exportBackup(password)
 
-    suspend fun importBackup(rawJson: String, password: String): Result<Int> = repository.importBackup(rawJson, password)
+    suspend fun importBackup(rawJson: String, password: String, sections: Set<com.example.data.model.BackupSection>): Result<Int> =
+        repository.importBackup(rawJson, password, sections)
+
+    val clipboardPrivacy = settings.clipboardPrivacyFlow.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.example.data.local.ClipboardPrivacy())
+    fun setClipboardPrivacy(minutes: Int, excluded: String) {
+        viewModelScope.launch { settings.setClipboardPrivacy(minutes, excluded) }
+    }
+    val keyboardProfiles = settings.keyboardProfilesFlow
+    fun saveKeyboardProfile(name: String) { viewModelScope.launch { settings.saveKeyboardProfile(name) } }
+    fun applyKeyboardProfile(name: String) { viewModelScope.launch { settings.applyKeyboardProfile(name) } }
+    fun deleteKeyboardProfile(name: String) { viewModelScope.launch { settings.deleteKeyboardProfile(name) } }
+    val vaultLock = settings.vaultLockFlow
+    fun setVaultLock(enabled: Boolean) {
+        viewModelScope.launch { settings.setVaultLock(enabled) }
+    }
 
     // Password Manager
     fun savePasswordEntry(

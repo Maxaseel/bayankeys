@@ -17,7 +17,8 @@ data class ClipboardEntity(
     val pinOrder: Long = 0L,
     @ColumnInfo(defaultValue = "-1.0") val pinXdp: Float = -1f,
     @ColumnInfo(defaultValue = "-1.0") val pinYdp: Float = -1f,
-    @ColumnInfo(defaultValue = "0.0") val pinWidthDp: Float = 0f
+    @ColumnInfo(defaultValue = "0.0") val pinWidthDp: Float = 0f,
+    @ColumnInfo(defaultValue = "''") val shortcut: String = ""
 )
 
 data class PinnedClipboardPlacement(

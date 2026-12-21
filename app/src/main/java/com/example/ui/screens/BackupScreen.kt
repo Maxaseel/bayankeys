@@ -9,6 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.Alignment
+import com.example.data.model.BackupSection
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -47,7 +51,7 @@ import kotlinx.coroutines.withContext
 fun BackupScreen(
     isAr: Boolean,
     onExportBackup: suspend (String) -> String,
-    onImportBackup: suspend (String, String) -> Result<Int>,
+    onImportBackup: suspend (String, String, Set<BackupSection>) -> Result<Int>,
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -58,12 +62,14 @@ fun BackupScreen(
     var confirmation by remember { mutableStateOf("") }
     var pendingBackup by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var backupEncrypted by remember { mutableStateOf(false) }
+    var sections by remember { mutableStateOf(BackupSection.entries.toSet()) }
 
-    suspend fun restore(raw: String, secret: String) {
+    suspend fun restore(raw: String, secret: String, selected: Set<BackupSection>) {
             busy = true
             message = try {
-                val count = onImportBackup(raw, secret).getOrThrow()
-                pick(isAr, "تمت الاستعادة بنجاح ($count كلمة)", "Restore completed ($count words)")
+                onImportBackup(raw, secret, selected).getOrThrow()
+                pick(isAr, "تمت استعادة الأقسام المختارة", "Selected sections restored")
             } catch (_: Exception) {
                 pick(isAr, "تعذرت الاستعادة. تحقق من كلمة المرور وصلاحية الملف.", "Restore failed. Check the password and backup file.")
             } finally { busy = false }
@@ -100,12 +106,10 @@ fun BackupScreen(
                     val contents = BackupFiles.read(context, uri)
                     contents to BackupCrypto.isEncrypted(contents)
                 }
-                if (encrypted) {
-                    pendingBackup = raw
-                    dialog = "import"
-                } else {
-                    restore(raw, "")
-                }
+                pendingBackup = raw
+                backupEncrypted = encrypted
+                sections = BackupSection.entries.toSet()
+                dialog = "import"
             } catch (_: Exception) {
                 message = pick(isAr, "ملف النسخة الاحتياطية غير صالح", "Invalid backup file")
             } finally { busy = false }
@@ -116,20 +120,31 @@ fun BackupScreen(
         val exporting = dialog == "export"
         AlertDialog(
             onDismissRequest = { dialog = null; password = ""; confirmation = ""; pendingBackup = null },
-            title = { Text(if (exporting) pick(isAr, "كلمة مرور النسخة", "Backup password") else pick(isAr, "فتح النسخة المشفرة", "Unlock encrypted backup")) },
+            title = { Text(if (exporting) pick(isAr, "كلمة مرور النسخة", "Backup password") else pick(isAr, "اختر ما تريد استعادته", "Choose what to restore")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)) {
                     if (exporting) Text(pick(isAr, "اختر كلمة مرور من 8 أحرف على الأقل واحتفظ بها؛ ستحتاجها للاستعادة.", "Choose a password of at least 8 characters and keep it; you will need it to restore."))
-                    OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true,
+                    if (exporting || backupEncrypted) OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true,
                         label = { Text(pick(isAr, "كلمة المرور", "Password")) },
                         visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    if (!exporting) {
+                        Text(pick(isAr, "ستُستبدل البيانات في الأقسام المختارة.", "Data in selected sections will be replaced."))
+                        BackupSection.entries.forEach { section ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(section in sections, { checked ->
+                                    sections = if (checked) sections + section else sections - section
+                                })
+                                Text(pick(isAr, section.ar, section.en))
+                            }
+                        }
+                    }
                     if (exporting) OutlinedTextField(value = confirmation, onValueChange = { confirmation = it }, singleLine = true,
                         label = { Text(pick(isAr, "تأكيد كلمة المرور", "Confirm password")) },
                         visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 }
             },
             confirmButton = {
-                TextButton(enabled = if (exporting) password.length >= 8 && password == confirmation else password.isNotEmpty(), onClick = {
+                TextButton(enabled = if (exporting) password.length >= 8 && password == confirmation else sections.isNotEmpty() && (!backupEncrypted || password.isNotEmpty()), onClick = {
                     dialog = null
                     confirmation = ""
                     if (exporting) {
@@ -142,7 +157,8 @@ fun BackupScreen(
                         val secret = password
                         pendingBackup = null
                         password = ""
-                        if (raw != null) scope.launch { restore(raw, secret) }
+                        val selected = sections
+                        if (raw != null) scope.launch { restore(raw, secret, selected) }
                     }
                 }) { Text(pick(isAr, "متابعة", "Continue")) }
             },

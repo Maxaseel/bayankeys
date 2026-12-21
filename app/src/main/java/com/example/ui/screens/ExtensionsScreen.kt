@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +57,7 @@ fun ExtensionsScreen(
     isAr: Boolean,
     onOpenAiSettings: () -> Unit,
     onOpenTheme: () -> Unit,
+    onOpenThemeSection: (String) -> Unit = {},
     onOpenAppAppearance: () -> Unit,
     onOpenClipboard: () -> Unit,
     onOpenBackup: () -> Unit,
@@ -74,6 +76,7 @@ fun ExtensionsScreen(
     modifier: Modifier = Modifier
 ) {
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf("") }
     val cards = listOf(
         ExtensionCard(Icons.Rounded.Settings, "الإعدادات والذكاء", "Settings & AI", onOpenAiSettings),
         ExtensionCard(Icons.Rounded.Palette, "المظهر واللوحة", "Appearance & Keyboard", onOpenTheme),
@@ -93,7 +96,36 @@ fun ExtensionsScreen(
             title = pick(isAr, "الإعدادات والملحقات", "Settings & Extensions"),
             subtitle = pick(isAr, "كل أدوات التطبيق في مكان واحد", "All app tools in one place")
         )
-        cards.chunked(2).forEach { rowCards ->
+        OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text(pick(isAr, "ابحث في الإعدادات", "Search settings")) })
+        val aliases = listOf(
+            "ترجمة مزود نموذج مفاتيح API translation model provider",
+            "لوحة ألوان خط حجم صف شريط لغات ثيم ملفات تخصيص theme font toolbar keyboard languages profiles",
+            "داكن فاتح ألوان خلفية dark light colors background",
+            "حماية الحافظة حذف اختصار نصوص مثبتة clipboard privacy shortcuts snippets",
+            "استعادة تصدير تشفير backup restore export",
+            "بصمة قفل خزنة كلمة مرور fingerprint vault password lock",
+            "بوت ترتيب bot group",
+            "صوت إملاء مزود audio voice transcription",
+            "إصدار ترخيص version license"
+        )
+        val tokens = search.trim().split(Regex("\\s+")).filter(String::isNotBlank)
+        val directMatches = if (tokens.isEmpty()) emptyList() else listOf(
+            ExtensionCard(Icons.Rounded.Settings, "إعدادات اللوحة واللغات", "Keyboard layout and languages", { onOpenThemeSection("KEYBOARD") }) to
+                "ارتفاع حجم أرقام تعلم اقتراحات تصحيح صوت اهتزاز height number size suggestions correction sound vibration",
+            ExtensionCard(Icons.Rounded.Settings, "أيقونات الشريط", "Toolbar icons", { onOpenThemeSection("TOOLBAR") }) to
+                "ترتيب حجم إخفاء أدوات إدخال icon size hide quick tools order",
+            ExtensionCard(Icons.Rounded.Palette, "ملفات تخصيص اللوحة والثيمات", "Keyboard profiles and themes", { onOpenThemeSection("MY_THEMES") }) to
+                "ملف عمل شخصي حفظ profile work personal save"
+        ).filter { (card, terms) ->
+            tokens.all { "${card.ar} ${card.en} $terms".contains(it, ignoreCase = true) }
+        }.map { it.first }
+        val matches = directMatches + cards.filterIndexed { index, card ->
+            val terms = "${card.ar} ${card.en} ${aliases[index]}"
+            tokens.all { terms.contains(it, ignoreCase = true) }
+        }
+        if (matches.isEmpty()) Text(pick(isAr, "لم يُعثر على إعداد مطابق", "No matching settings"))
+        matches.chunked(2).forEach { rowCards ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)) {
                 rowCards.forEach { card ->
                     Surface(

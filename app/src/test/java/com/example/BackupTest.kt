@@ -103,6 +103,7 @@ class BackupTest {
         settings.updateToolbarVisibility { it.withQuickToolsVisibility(visible = false) }
         repository.addManualClip("first", true)
         repository.addManualClip("second", true)
+        repository.updatePinnedShortcut(db.bayanDao().getPinnedClipboardItems().first { it.text == "first" }.id, "عنو")
         repository.movePinnedClipboardTo(db.bayanDao().getPinnedClipboardItems().last(), 0)
         val expectedOrder = db.bayanDao().getPinnedClipboardItems().map { it.text }
         val backup = repository.exportBackup("portable password")
@@ -114,6 +115,7 @@ class BackupTest {
         repository.importBackup(backup, "portable password").getOrThrow()
 
         assertEquals(expectedOrder, db.bayanDao().getPinnedClipboardItems().map { it.text })
+        assertEquals("عنو", db.bayanDao().getPinnedClipboardItems().first { it.text == "first" }.shortcut)
         assertEquals(1.25f, settings.sizeConfigFlow.first().toolbarIconScale, 0.001f)
         assertFalse(settings.toolbarVisibilityFlow.first().showQuickTools)
         val restoredUri = settings.themeConfigFlow.first().backgroundImageUri
@@ -121,6 +123,55 @@ class BackupTest {
         assertEquals(restoredUri, settings.userKeyboardThemesFlow.first().single().config.backgroundImageUri)
         val restored = context.contentResolver.openInputStream(Uri.parse(restoredUri!!))!!.use { it.readBytes() }
         assertArrayEquals(contents, restored)
+    }
+
+    @Test fun selectiveRestoreReplacesOnlyPinnedClipboard() = runBlocking {
+        repository.addManualClip("from backup", true)
+        repository.addCustomWord("old", KeyboardLanguage.ENGLISH)
+        settings.updateSizeConfig { it.copy(toolbarIconScale = 1.2f) }
+        val backup = repository.exportBackup("backup password")
+        db.bayanDao().clearPinnedClipboard()
+        repository.addManualClip("current", true)
+        repository.addManualClip("recent", false)
+        repository.addCustomWord("keep", KeyboardLanguage.ENGLISH)
+        settings.updateSizeConfig { it.copy(toolbarIconScale = 0.9f) }
+        repository.importBackup(backup, "backup password",
+            setOf(com.example.data.model.BackupSection.CLIPBOARD)).getOrThrow()
+        assertEquals(listOf("from backup"), db.bayanDao().getPinnedClipboardItems().map { it.text })
+        assertNotNull(db.bayanDao().findClipboardByText("recent"))
+        assertNotNull(db.bayanDao().getWord("keep", KeyboardLanguage.ENGLISH.code))
+        assertEquals(0.9f, settings.sizeConfigFlow.first().toolbarIconScale, 0.001f)
+    }
+
+    @Test fun profilesRestoreKeyboardSettingsButKeepDevicePrivacy() = runBlocking {
+        settings.updateSizeConfig { it.copy(toolbarIconScale = 1.2f, showNumberRow = false) }
+        settings.saveKeyboardProfile("Work")
+        settings.setVaultLock(true)
+        settings.setClipboardPrivacy(30, "com.example.work")
+        settings.updateSizeConfig { it.copy(toolbarIconScale = 0.9f, showNumberRow = true) }
+        settings.saveKeyboardProfile("Personal")
+        settings.applyKeyboardProfile("Work")
+        assertEquals(1.2f, settings.sizeConfigFlow.first().toolbarIconScale, 0.001f)
+        assertFalse(settings.sizeConfigFlow.first().showNumberRow)
+        assertEquals(true, settings.vaultLockFlow.first())
+        assertEquals(setOf("com.example.work"), settings.clipboardPrivacyFlow.first().excludedEditors)
+        settings.applyKeyboardProfile("Personal")
+        assertTrue(settings.sizeConfigFlow.first().showNumberRow)
+        settings.deleteKeyboardProfile("Work")
+        assertEquals(listOf("Personal"), settings.keyboardProfilesFlow.first())
+    }
+
+    @Test fun retentionHidesExpiredRowsAndPreservesPinnedRows() = runBlocking {
+        val now = System.currentTimeMillis()
+        val dao = db.bayanDao()
+        dao.insertClipboardItem(com.example.data.local.ClipboardEntity(text = "expired", timestamp = now - 120_000))
+        dao.insertClipboardItem(com.example.data.local.ClipboardEntity(text = "pinned", timestamp = now - 120_000, isPinned = true))
+        dao.insertClipboardItem(com.example.data.local.ClipboardEntity(text = "fresh", timestamp = now))
+        settings.setClipboardPrivacy(1, "")
+        assertEquals(setOf("pinned", "fresh"), repository.clipboardItems.first().map { it.text }.toSet())
+        dao.deleteExpiredClipboard(now - 60_000)
+        assertNull(dao.findClipboardByText("expired"))
+        assertNotNull(dao.findClipboardByText("pinned"))
     }
 
     @Test fun wrongPasswordAndTamperingDoNotRestoreAnything() = runBlocking {

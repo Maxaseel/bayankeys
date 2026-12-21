@@ -29,6 +29,9 @@ interface BayanDao {
     @Query("UPDATE clipboard_items SET pinOrder = :pinOrder WHERE id = :id")
     suspend fun updateClipboardPinOrder(id: Long, pinOrder: Long)
 
+    @Query("UPDATE clipboard_items SET shortcut = :shortcut WHERE id = :id AND isPinned = 1")
+    suspend fun updatePinnedShortcut(id: Long, shortcut: String)
+
     @Query("UPDATE clipboard_items SET pinXdp = :xDp, pinYdp = :yDp, pinWidthDp = :widthDp, pinOrder = :order WHERE id = :id AND isPinned = 1")
     suspend fun updatePinnedClipboardPlacement(id: Long, xDp: Float, yDp: Float, widthDp: Float, order: Long)
 
@@ -53,6 +56,9 @@ interface BayanDao {
 
     @Query("DELETE FROM clipboard_items WHERE isPinned = 0")
     suspend fun clearUnpinnedClipboard()
+
+    @Query("DELETE FROM clipboard_items WHERE isPinned = 0 AND timestamp <= :cutoff")
+    suspend fun deleteExpiredClipboard(cutoff: Long)
 
     @Query("SELECT * FROM clipboard_items WHERE isPinned = 1 ORDER BY pinOrder ASC, timestamp DESC")
     suspend fun getPinnedClipboardItems(): List<ClipboardEntity>
@@ -157,24 +163,30 @@ interface BayanDao {
 
     @Transaction
     suspend fun restoreBackupRows(
-        words: List<LearnedWordEntity>,
-        bigrams: List<WordBigramEntity>,
-        pinned: List<ClipboardEntity>,
-        passwords: List<PasswordEntryEntity>,
+        words: List<LearnedWordEntity>?,
+        bigrams: List<WordBigramEntity>?,
+        pinned: List<ClipboardEntity>?,
+        passwords: List<PasswordEntryEntity>?,
         providers: List<CustomProviderEntity>?
     ) {
         if (providers != null) {
             clearCustomProviders()
             providers.forEach { insertCustomProvider(it) }
         }
-        clearAllLearnedWords()
-        if (words.isNotEmpty()) insertWordsIgnore(words)
-        clearAllBigrams()
-        if (bigrams.isNotEmpty()) insertBigrams(bigrams)
-        clearPinnedClipboard()
-        pinned.forEach { insertClipboardItem(it) }
-        clearAllPasswordEntries()
-        passwords.forEach { insertPasswordEntry(it) }
+        if (words != null) {
+            clearAllLearnedWords()
+            if (words.isNotEmpty()) insertWordsIgnore(words)
+            clearAllBigrams()
+            if (!bigrams.isNullOrEmpty()) insertBigrams(bigrams)
+        }
+        if (pinned != null) {
+            clearPinnedClipboard()
+            pinned.forEach { insertClipboardItem(it) }
+        }
+        if (passwords != null) {
+            clearAllPasswordEntries()
+            passwords.forEach { insertPasswordEntry(it) }
+        }
     }
 
     // --- Saved Custom AI Providers ---

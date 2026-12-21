@@ -116,6 +116,15 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `prioritizes a learned two word Arabic context over the generic next word`() = runBlocking {
+        val ar = KeyboardLanguage.ARABIC
+        repeat(8) { repository.learnCommittedWord("المنزل", "إلى", ar, listOf(ar)) }
+        repository.learnCommittedWord("العمل", "إلى", ar, listOf(ar), previousPreviousWord = "أذهب")
+        val predictions = repository.getSuggestions("", "إلى", ar, listOf(ar), false, "أذهب")
+        assertEquals("العمل", predictions.first().text)
+    }
+
+    @Test
     fun `matches Arabic yaa maqsura and taa marbuta variants`() = runBlocking {
         repository.learnCommittedWord(
             rawWord = "يحيى",

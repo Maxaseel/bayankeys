@@ -393,7 +393,13 @@ fun BayanKeyboardView(
     onClipboardSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
     onDecorationStyleSelected: (Int) -> Unit = {},
-    onToggleDecorationEnabled: (Boolean) -> Unit = {}
+    onToggleDecorationEnabled: (Boolean) -> Unit = {},
+    onCommitEmoji: (String) -> Unit = onKeyText,
+    vaultLock: Boolean? = false,
+    vaultAuthenticating: Boolean = false,
+    vaultAuthFailed: Boolean = false,
+    onUnlockVault: () -> Unit = {},
+    onPasswordInserted: () -> Unit = {}
 ) {
     val palette = themeConfig.resolvePalette(isSystemInDarkTheme())
     val appLanguage = LocalConfiguration.current.locales[0]?.language.orEmpty()
@@ -488,6 +494,9 @@ fun BayanKeyboardView(
                     onQuickToolClick = { tool ->
                         performHaptic()
                         onQuickToolClick(tool)
+                    },
+                    onQuickToolsExpandedChange = { expanded ->
+                        onUpdateSizeConfig { it.copy(quickToolsExpanded = expanded) }
                     },
                     onProofreadClick = {
                         performHaptic()
@@ -821,21 +830,29 @@ fun BayanKeyboardView(
                     CompositionLocalProvider(
                         LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr
                     ) {
-                        KeyboardPasswordsPanel(
-                            entries = passwordEntries,
-                            isArabicUi = isArabicUi,
-                            palette = palette,
-                            height = panelHeight,
-                            onInsertCredential = { value ->
-                                performHaptic()
-                                onInsertPasswordCredential(value)
-                            },
-                            onOpenVaultManager = {
-                                performHaptic()
-                                onOpenPasswordVault()
-                            },
-                            onClose = { onPanelChange(KeyboardPanel.KEYS) }
-                        )
+                        if (vaultLock != false) {
+                            com.example.ui.components.common.VaultUnlockControls(
+                                vaultLock == true && !vaultAuthenticating, vaultAuthFailed, isArabicUi,
+                                { onPanelChange(KeyboardPanel.KEYS) }, onUnlockVault
+                            )
+                        } else {
+                            KeyboardPasswordsPanel(
+                                entries = passwordEntries,
+                                isArabicUi = isArabicUi,
+                                palette = palette,
+                                height = panelHeight,
+                                onInsertCredential = { value ->
+                                    performHaptic()
+                                    onInsertPasswordCredential(value)
+                                },
+                                onPasswordInserted = onPasswordInserted,
+                                onOpenVaultManager = {
+                                    performHaptic()
+                                    onOpenPasswordVault()
+                                },
+                                onClose = { onPanelChange(KeyboardPanel.KEYS) }
+                            )
+                        }
                     }
                 }
 
@@ -846,7 +863,7 @@ fun BayanKeyboardView(
                         isArabicUi = isArabicUi,
                         onEmojiClick = { emoji ->
                             performHaptic()
-                            onKeyText(emoji)
+                            onCommitEmoji(emoji)
                         },
                         onBackspace = {
                             performHaptic()
@@ -1138,6 +1155,7 @@ private fun KeyboardToolbar(
     isArabicUi: Boolean,
     isPreviewMode: Boolean,
     onQuickToolClick: (QuickInputTool) -> Unit,
+    onQuickToolsExpandedChange: (Boolean) -> Unit,
     onProofreadClick: () -> Unit,
     onRunCustomBot: (CustomBotItem) -> Unit,
     onVoiceClick: () -> Unit,
@@ -1151,18 +1169,15 @@ private fun KeyboardToolbar(
     val visibleActions = remember(toolbarConfig) {
         toolbarConfig.visibleToolbarActions()
     }
-    // Keep the original toolbar actions in their saved order. Quick input tools
-    // are removed into the second row only when that option is enabled.
     val originalToolbarActions = visibleActions.filterNot { it.isQuickInputTool }
     val selectedQuickTools = visibleActions.filter { it.isQuickInputTool }
-    val secondaryQuickTools = selectedQuickTools
-    // The dedicated-row option moves selected tools
-    // below the main toolbar; otherwise they appear alongside the main icons.
-    val inlineQuickToolsEnabled = toolbarConfig.showQuickTools
-    val inlineActions = if (inlineQuickToolsEnabled) visibleActions else originalToolbarActions
-    val primaryActions = (if (sizeConfig.quickToolsSecondRow) originalToolbarActions else inlineActions)
+    val primaryActions = (if (!sizeConfig.quickToolsSecondRow && sizeConfig.quickToolsExpanded) {
+        visibleActions
+    } else {
+        originalToolbarActions
+    })
         .let { if (isArabicUi) it.asReversed() else it }
-    val secondaryActions = (if (sizeConfig.quickToolsSecondRow) secondaryQuickTools else emptyList())
+    val secondaryActions = (if (sizeConfig.quickToolsSecondRow) selectedQuickTools else emptyList())
         .let { if (isArabicUi) it.asReversed() else it }
     val pinnedBots = remember(customBots) {
         customBots.filter { it.isPinnedToToolbar && it.isVisible }
@@ -1178,6 +1193,7 @@ private fun KeyboardToolbar(
     var toolbarBounds by remember { mutableStateOf<Rect?>(null) }
     val toolbarScroll = rememberScrollState()
     val toolbarScope = rememberCoroutineScope()
+    val quickToolbarScroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1631,18 +1647,60 @@ private fun KeyboardToolbar(
                 }
             }
         }
-
+        if (!sizeConfig.quickToolsSecondRow && selectedQuickTools.isNotEmpty()) {
+            QuickToolsExpandButton(sizeConfig.quickToolsExpanded, isArabicUi, palette) {
+                onQuickToolsExpandedChange(!sizeConfig.quickToolsExpanded)
+            }
+        }
         }
         if (secondaryActions.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.weight(1f).height(1.dp).background(palette.text.copy(alpha = 0.25f)).testTag("quick_tools_separator"))
+                QuickToolsExpandButton(sizeConfig.quickToolsExpanded, isArabicUi, palette) {
+                    onQuickToolsExpandedChange(!sizeConfig.quickToolsExpanded)
+                }
+            }
+            if (sizeConfig.quickToolsExpanded) {
             KeyboardQuickToolbarRow(
                 actions = secondaryActions,
                 isPreviewMode = isPreviewMode,
                 iconScale = sizeConfig.toolbarIconScale,
                 style = sizeConfig.toolbarButtonStyle,
                 palette = palette,
-                onQuickToolClick = onQuickToolClick
+                onQuickToolClick = onQuickToolClick,
+                onMoveToolbarEntry = onMoveToolbarEntry,
+                isArabicUi = isArabicUi,
+                scrollState = quickToolbarScroll
             )
+            }
         }
+    }
+}
+
+@Composable
+private fun QuickToolsExpandButton(
+    expanded: Boolean,
+    isArabicUi: Boolean,
+    palette: ResolvedKeyboardPalette,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier.size(28.dp).clip(CircleShape)
+            .clickable(onClick = onClick).testTag("quick_tools_expand_toggle"),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+            contentDescription = if (expanded) {
+                if (isArabicUi) "طي أدوات الإدخال السريعة" else "Collapse quick input tools"
+            } else {
+                if (isArabicUi) "إظهار أدوات الإدخال السريعة" else "Expand quick input tools"
+            },
+            tint = palette.text, modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -1653,16 +1711,78 @@ private fun KeyboardQuickToolbarRow(
     iconScale: Float,
     style: KeyboardToolbarButtonStyle,
     palette: ResolvedKeyboardPalette,
-    onQuickToolClick: (QuickInputTool) -> Unit
+    onQuickToolClick: (QuickInputTool) -> Unit,
+    onMoveToolbarEntry: (String, List<String>, Int, Boolean) -> Unit,
+    isArabicUi: Boolean,
+    scrollState: androidx.compose.foundation.ScrollState
 ) {
+    val keys = actions.map { "action:${it.id}" }
+    val bounds = remember { mutableMapOf<String, Rect>() }
+    var rowBounds by remember { mutableStateOf<Rect?>(null) }
+    val scope = rememberCoroutineScope()
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp).testTag("keyboard_quick_tools_row"),
+        modifier = Modifier.fillMaxWidth().onGloballyPositioned { rowBounds = it.boundsInWindow() }
+            .horizontalScroll(scrollState).padding(horizontal = 6.dp, vertical = 2.dp).testTag("keyboard_quick_tools_row"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        actions.forEach { action ->
+        actions.forEachIndexed { index, action ->
             action.quickInputTool()?.let { tool ->
+                val key = "action:${action.id}"
+                var offset by remember(key) { mutableFloatStateOf(0f) }
+                var distance by remember(key) { mutableFloatStateOf(0f) }
+                var startCenter by remember(key) { mutableFloatStateOf(0f) }
+                var startScroll by remember(key) { mutableIntStateOf(0) }
+                Box(
+                    modifier = Modifier.onGloballyPositioned { bounds[key] = it.boundsInWindow() }
+                        .testTag("keyboard_quick_tool_${action.id}")
+                        .pointerInput(key, keys, isArabicUi) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    distance = 0f
+                                    offset = 0f
+                                    startScroll = scrollState.value
+                                    startCenter = bounds[key]?.center?.x ?: 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    distance += amount.x
+                                    offset = distance + scrollState.value - startScroll
+                                    val fingerX = startCenter + distance
+                                    rowBounds?.let { viewport ->
+                                        val delta = when {
+                                            fingerX < viewport.left + 28.dp.toPx() -> -18.dp.toPx()
+                                            fingerX > viewport.right - 28.dp.toPx() -> 18.dp.toPx()
+                                            else -> 0f
+                                        }
+                                        if (delta != 0f) scope.launch { scrollState.scrollBy(delta) }
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (kotlin.math.abs(distance) > 4.dp.toPx()) {
+                                        val target = keys.filter { it != key }.count {
+                                            bounds[it]?.center?.x?.let { x -> x < startCenter + distance } == true
+                                        }
+                                        onMoveToolbarEntry(key, keys, target, isArabicUi)
+                                    }
+                                    offset = 0f
+                                    distance = 0f
+                                },
+                                onDragCancel = { offset = 0f; distance = 0f }
+                            )
+                        }.semantics {
+                            customActions = listOfNotNull(
+                                if (index > 0) CustomAccessibilityAction(if (isArabicUi) "نقل لليسار" else "Move left") {
+                                    onMoveToolbarEntry(key, keys, index - 1, isArabicUi); true
+                                } else null,
+                                if (index < keys.lastIndex) CustomAccessibilityAction(if (isArabicUi) "نقل لليمين" else "Move right") {
+                                    onMoveToolbarEntry(key, keys, index + 1, isArabicUi); true
+                                } else null
+                            )
+                        }.zIndex(if (offset != 0f) 1f else 0f).graphicsLayer { translationX = offset }
+                ) {
                 ToolbarQuickToolButton(tool, isPreviewMode, iconScale, style, palette) { onQuickToolClick(tool) }
+                }
             }
         }
     }
@@ -3193,6 +3313,7 @@ private fun KeyboardPasswordsPanel(
     palette: ResolvedKeyboardPalette,
     height: Dp,
     onInsertCredential: (String) -> Boolean,
+    onPasswordInserted: () -> Unit,
     onOpenVaultManager: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -3489,7 +3610,10 @@ private fun KeyboardPasswordsPanel(
                                 .background(palette.specialKey.copy(alpha = 0.6f))
                                 .clickable {
                                     insertionFailed = !onInsertCredential(activeEntry.password)
-                                    if (!insertionFailed) selectedEntryId = null
+                                    if (!insertionFailed) {
+                                        selectedEntryId = null
+                                        onPasswordInserted()
+                                    }
                                 }
                                 .padding(horizontal = 10.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -4677,7 +4801,7 @@ private fun KeyboardToolbarCustomizePanel(
                                     fontFamily = LocalBayanFontFamily.current
                                 )
                                 Text(
-                                    text = "عند التفعيل تظهر الأدوات المختارة في صف مستقل أسفل الشريط الرئيسي",
+                                    text = "يمكن طي الأدوات من الشريط في كلا الوضعين؛ عند التفعيل تظهر في صف مستقل",
                                     color = palette.text.copy(alpha = 0.65f),
                                     fontSize = 10.sp,
                                     fontFamily = LocalBayanFontFamily.current

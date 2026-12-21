@@ -26,6 +26,30 @@ import java.util.Locale
 class EmojiSearchBackspaceTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun emojiTapSendsCompleteSequenceThroughCommitCallback() {
+        val inserted = mutableListOf<String>()
+        val typed = mutableListOf<String>()
+        compose.setContent {
+            MaterialTheme {
+                BayanKeyboardView(
+                    state = KeyboardUiState(panel = KeyboardPanel.EMOJI, decorationStyleIndex = 41, decorationEnabled = true),
+                    themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                    clipboardItems = emptyList(), isPreviewMode = true,
+                    onKeyText = { typed.add(it) }, onCommitEmoji = { inserted.add(it) },
+                    onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {}, onSwitchLanguage = {},
+                    onEnter = {}, onSuggestionClick = {}, onProofreadClick = {}, onTranslateClick = {},
+                    onSelectTranslateTarget = {}, onUndoAiClick = {}, onPanelChange = {},
+                    onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
+                )
+            }
+        }
+        compose.onNodeWithText("\u2764\uFE0F").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("\u2764\uFE0F"), inserted)
+            assertEquals(emptyList<String>(), typed)
+        }
+    }
+
     @Test fun panelDeleteEditsSearchUntilSearchCloses() {
         var editorDeletes = 0
         compose.setContent {

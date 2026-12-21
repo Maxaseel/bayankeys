@@ -83,6 +83,9 @@ fun ClipboardDictionaryScreen(
     learnedWords: List<LearnedWordEntity>,
     onAddManualClip: (String, Boolean) -> Unit,
     onTogglePinClip: (ClipboardEntity) -> Unit,
+    onSetShortcut: (Long, String) -> Unit = { _, _ -> },
+    privacy: com.example.data.local.ClipboardPrivacy = com.example.data.local.ClipboardPrivacy(),
+    onSavePrivacy: (Int, String) -> Unit = { _, _ -> },
     onDeleteClip: (Long) -> Unit,
     onMovePinnedClip: (ClipboardEntity, Int) -> Unit = { _, _ -> },
     onMovePinnedClipTo: (ClipboardEntity, Int) -> Unit = { _, _ -> },
@@ -100,6 +103,54 @@ fun ClipboardDictionaryScreen(
     var newClipText by remember { mutableStateOf("") }
     var newWordText by remember { mutableStateOf("") }
     var newWordLang by remember { mutableStateOf(KeyboardLanguage.ARABIC) }
+    var editingShortcut by remember { mutableStateOf<ClipboardEntity?>(null) }
+    var shortcutText by remember { mutableStateOf("") }
+
+    editingShortcut?.let { clip ->
+        val trimmed = shortcutText.trim()
+        val valid = trimmed.isEmpty() || (trimmed.all { it.isLetterOrDigit() || Character.getType(it) == Character.NON_SPACING_MARK.toInt() } &&
+            clipboardItems.none { it.id != clip.id && it.isPinned && it.shortcut == trimmed })
+        AlertDialog(
+            onDismissRequest = { editingShortcut = null },
+            title = { Text(pick(isAr, "اختصار النص", "Text shortcut")) },
+            text = {
+                Column {
+                    OutlinedTextField(value = shortcutText, onValueChange = { shortcutText = it }, singleLine = true,
+                        label = { Text(pick(isAr, "الاختصار", "Shortcut")) }, isError = !valid)
+                    Text(pick(isAr, "حروف وأرقام فقط. اتركه فارغاً لإزالة الاختصار.", "Letters and numbers only. Leave empty to remove."))
+                    if (!valid) Text(pick(isAr, "الاختصار غير صالح أو مستخدم مسبقاً.", "Invalid or already used."), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = { TextButton(enabled = valid, onClick = { onSetShortcut(clip.id, trimmed); editingShortcut = null }) { Text(pick(isAr, "حفظ", "Save")) } },
+            dismissButton = { TextButton(onClick = { editingShortcut = null }) { Text(pick(isAr, "إلغاء", "Cancel")) } }
+        )
+    }
+
+    if (dialog == "privacy") {
+        var minutes by remember { mutableStateOf(privacy.retentionMinutes.toString()) }
+        var packages by remember { mutableStateOf(privacy.excludedEditors.joinToString(", ")) }
+        val validMinutes = minutes.toIntOrNull()?.takeIf { it in 0..10080 }
+        AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text(pick(isAr, "حماية الحافظة", "Clipboard privacy")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(minutes, { minutes = it }, singleLine = true,
+                        label = { Text(pick(isAr, "مدة الاحتفاظ بالدقائق (0 للتعطيل)", "Keep for minutes (0 to disable)")) })
+                    OutlinedTextField(packages, { packages = it },
+                        label = { Text(pick(isAr, "معرّفات التطبيقات المستثناة", "Excluded app package names")) },
+                        placeholder = { Text("com.example.app, com.example.other") })
+                    Text(pick(isAr, "التنظيف يشمل السجل غير المثبت فقط. تُوقَف إضافة النصوص للسجل أثناء استخدام لوحة المفاتيح في التطبيقات المستثناة.",
+                        "Only unpinned history expires. Clipboard capture is paused while using the keyboard in excluded apps."))
+                }
+            },
+            confirmButton = { TextButton(enabled = validMinutes != null, onClick = {
+                validMinutes?.let { onSavePrivacy(it, packages) }
+                dialog = ""
+            }) { Text(pick(isAr, "حفظ", "Save")) } },
+            dismissButton = { TextButton(onClick = { dialog = "" }) { Text(pick(isAr, "إلغاء", "Cancel")) } }
+        )
+    }
 
     if (dialog == "search") {
         AlertDialog(
@@ -265,6 +316,9 @@ fun ClipboardDictionaryScreen(
             )
         }
         item {
+            TextButton(onClick = { dialog = "privacy" }) { Text(pick(isAr, "حماية الحافظة", "Clipboard privacy")) }
+        }
+        item {
             if (current.isEmpty()) EmptyStateCard(pick(isAr, "لا توجد عناصر حالية.", "No current items."))
             else LazyRow(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
@@ -306,6 +360,7 @@ fun ClipboardDictionaryScreen(
                 onPin = { onTogglePinClip(clip) },
                 onCopy = { clipboard.setText(AnnotatedString(clip.text)) },
                 onDelete = { onDeleteClip(clip.id) },
+                onShortcut = { editingShortcut = clip; shortcutText = clip.shortcut },
                 onMove = { direction -> onMovePinnedClip(clip, direction) },
                 onMoveTo = { target -> onMovePinnedClipTo(clip, target) },
                 startIndex = index,
@@ -351,6 +406,7 @@ private fun ClipCard(
     onPin: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit,
+    onShortcut: () -> Unit = {},
     onMove: (Int) -> Unit = {},
     onMoveTo: (Int) -> Unit = {},
     startIndex: Int = -1,
@@ -409,6 +465,9 @@ private fun ClipCard(
         }
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (pinned && clip.shortcut.isNotEmpty()) {
+                Text(pick(isAr, "الاختصار: ", "Shortcut: ") + clip.shortcut, style = MaterialTheme.typography.labelSmall)
+            }
             Text(
                 text = clip.text,
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, lineHeight = 17.sp),
@@ -433,6 +492,7 @@ private fun ClipCard(
                     Icon(Icons.Rounded.PushPin, contentDescription = pick(isAr, if (pinned) "إلغاء التثبيت" else "تثبيت", if (pinned) "Unpin" else "Pin"), tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
                 if (pinned) {
+                    TextButton(onClick = onShortcut) { Text(pick(isAr, "اختصار", "Shortcut")) }
                     IconButton(onClick = { onMove(-1) }, enabled = startIndex > 0, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up", modifier = Modifier.size(18.dp)) }
                     IconButton(onClick = { onMove(1) }, enabled = startIndex in 0 until itemCount - 1, modifier = Modifier.size(34.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down", modifier = Modifier.size(18.dp)) }
                 }

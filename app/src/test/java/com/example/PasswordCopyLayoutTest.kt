@@ -36,6 +36,7 @@ class PasswordCopyLayoutTest {
 
     @Test fun copyButtonsFollowLayoutDirectionAndCopyTheirOwnValues() {
         var language by mutableStateOf("ar")
+        var locked by mutableStateOf(true)
         val inserted = mutableListOf<String>()
         val entry = PasswordEntryItem(id = 1, siteName = "Example site", username = "sample-user", password = "sample-password")
         val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -51,11 +52,14 @@ class PasswordCopyLayoutTest {
                         onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
                         onTranslateClick = {}, onUndoAiClick = {}, onSelectTranslateTarget = {}, onPanelChange = {},
                         onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {},
+                        vaultLock = locked, onUnlockVault = { locked = false },
                         onInsertPasswordCredential = { inserted.add(it); true }
                     )
                 }
             }
         }
+        compose.onNodeWithText("Example site").assertDoesNotExist()
+        compose.onNodeWithText("فتح الخزنة").performClick()
         compose.onNodeWithText("Example site").performClick()
 
         fun assertCopySide(rtl: Boolean) {

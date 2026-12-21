@@ -804,6 +804,7 @@ data class KeyboardSizeConfig(
     val fontScale: Float = 1.0f,
     val toolbarIconScale: Float = 1.0f,
     val quickToolsSecondRow: Boolean = false,
+    val quickToolsExpanded: Boolean = true,
     val bottomPaddingDp: Float = 6f,
     val showNumberRow: Boolean = true,
     val numberRowStyle: NumberRowStyle = NumberRowStyle.WESTERN,

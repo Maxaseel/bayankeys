@@ -269,6 +269,7 @@ private fun BayanAppShell(
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
     var editingBot by remember { mutableStateOf<CustomBotItem?>(null) }
     var newBotGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var themeSection by rememberSaveable { mutableStateOf("APPEARANCE") }
 
     val micLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -310,7 +311,6 @@ private fun BayanAppShell(
     val gradualPasteConfig by viewModel.gradualPasteConfig.collectAsStateWithLifecycle()
     val enabledLanguages by viewModel.enabledLanguages.collectAsStateWithLifecycle()
     val clipboardItems by viewModel.clipboardItems.collectAsStateWithLifecycle()
-    val passwordEntries by viewModel.passwordEntries.collectAsStateWithLifecycle()
     val customBots by viewModel.customBots.collectAsStateWithLifecycle()
     val botGroups by viewModel.botGroups.collectAsStateWithLifecycle()
     val botTestBusy by viewModel.botTestBusy.collectAsStateWithLifecycle()
@@ -654,7 +654,8 @@ private fun BayanAppShell(
                         ExtensionsScreen(
                             isAr = isAr,
                             onOpenAiSettings = { navigateToChild(Routes.AI_API) },
-                            onOpenTheme = { navigateToChild(Routes.THEME) },
+                            onOpenTheme = { themeSection = "APPEARANCE"; navigateToChild(Routes.THEME) },
+                            onOpenThemeSection = { themeSection = it; navigateToChild(Routes.THEME) },
                             onOpenAppAppearance = { navigateToChild(Routes.APP_APPEARANCE) },
                             onOpenClipboard = { navigateToChild(Routes.CLIPBOARD) },
                             onOpenBackup = { navigateToChild(Routes.BACKUP) },
@@ -709,9 +710,14 @@ private fun BayanAppShell(
                     composable(Routes.THEME) {
                         ThemeStudioScreen(
                             isAr = isAr,
+                            initialSection = themeSection,
                             onOpenAppAppearance = { navigateToChild(Routes.APP_APPEARANCE) },
                             themeConfig = themeConfig,
                             userKeyboardThemes = userKeyboardThemes,
+                            keyboardProfiles = viewModel.keyboardProfiles.collectAsStateWithLifecycle(initialValue = emptyList()).value,
+                            onSaveProfile = viewModel::saveKeyboardProfile,
+                            onApplyProfile = viewModel::applyKeyboardProfile,
+                            onDeleteProfile = viewModel::deleteKeyboardProfile,
                             sizeConfig = sizeConfig,
                             toolbarConfig = toolbarConfig,
                             builtinBotOrder = builtinBotOrder,
@@ -720,7 +726,7 @@ private fun BayanAppShell(
                             enabledLanguages = enabledLanguages,
                             previewState = previewState,
                             clipboardItems = clipboardItems,
-                            passwordEntries = passwordEntries,
+                            passwordEntries = emptyList(),
                             onSetThemeMode = viewModel::setThemeMode,
                             onApplyPreset = viewModel::applyThemePreset,
                             onUpdateKeyboardBackground = viewModel::updateKeyboardBackground,
@@ -743,16 +749,19 @@ private fun BayanAppShell(
                         )
                     }
                     composable(Routes.BACKUP) {
-                        BackupScreen(
-                            isAr = isAr,
-                            onExportBackup = viewModel::exportBackup,
-                            onImportBackup = { raw, password ->
-                                viewModel.importBackup(raw, password).also { result ->
-                                    if (result.isSuccess) transcriptionViewModel.refreshApiKey()
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)
+                        com.example.ui.components.common.VaultAccess(lock, isAr, { navController.popBackStack() }) {
+                            BackupScreen(
+                                isAr = isAr,
+                                onExportBackup = viewModel::exportBackup,
+                                onImportBackup = { raw, password, sections ->
+                                    viewModel.importBackup(raw, password, sections).also { result ->
+                                        if (result.isSuccess) transcriptionViewModel.refreshApiKey()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                     composable(Routes.CLIPBOARD) {
                         ClipboardDictionaryScreen(
@@ -761,6 +770,9 @@ private fun BayanAppShell(
                             learnedWords = learnedWords,
                             onAddManualClip = viewModel::addManualClip,
                             onTogglePinClip = viewModel::togglePinClipboard,
+                            onSetShortcut = viewModel::setClipboardShortcut,
+                            privacy = viewModel.clipboardPrivacy.collectAsStateWithLifecycle().value,
+                            onSavePrivacy = viewModel::setClipboardPrivacy,
                             onDeleteClip = viewModel::deleteClipboard,
                             onMovePinnedClip = viewModel::movePinnedClipboard,
                             onMovePinnedClipTo = viewModel::movePinnedClipboardTo,
@@ -773,21 +785,26 @@ private fun BayanAppShell(
                         )
                     }
                     composable(Routes.PASSWORDS) {
-                        PasswordManagerScreen(
-                            isAr = isAr,
-                            entries = passwordEntries,
-                            onSaveEntry = { id, site, url, user, pass, brand ->
-                                viewModel.savePasswordEntry(id, site, url, user, pass, brand)
-                            },
-                            onSaveEntryWithIcon = { id, site, url, user, pass, brand, localIconPath ->
-                                viewModel.savePasswordEntry(id, site, url, user, pass, brand, localIconPath)
-                            },
-                            onSaveEntryWithNotes = { id, site, url, user, pass, brand, localIconPath, notes ->
-                                viewModel.savePasswordEntry(id, site, url, user, pass, brand, localIconPath, notes)
-                            },
-                            onBack = { navController.popBackStack() },
-                            onDeleteEntry = viewModel::deletePasswordEntry
-                        )
+                        val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)
+                        com.example.ui.components.common.VaultAccess(lock, isAr, { navController.popBackStack() }) {
+                            val passwordEntries by viewModel.passwordEntries.collectAsStateWithLifecycle()
+                            PasswordManagerScreen(
+                                lockSettings = { com.example.ui.components.common.VaultLockSetting(lock == true, isAr, viewModel::setVaultLock) },
+                                isAr = isAr,
+                                entries = passwordEntries,
+                                onSaveEntry = { id, site, url, user, pass, brand ->
+                                    viewModel.savePasswordEntry(id, site, url, user, pass, brand)
+                                },
+                                onSaveEntryWithIcon = { id, site, url, user, pass, brand, localIconPath ->
+                                    viewModel.savePasswordEntry(id, site, url, user, pass, brand, localIconPath)
+                                },
+                                onSaveEntryWithNotes = { id, site, url, user, pass, brand, localIconPath, notes ->
+                                    viewModel.savePasswordEntry(id, site, url, user, pass, brand, localIconPath, notes)
+                                },
+                                onBack = { navController.popBackStack() },
+                                onDeleteEntry = viewModel::deletePasswordEntry
+                            )
+                        }
                     }
                     composable(Routes.ABOUT) {
                         AboutScreen(

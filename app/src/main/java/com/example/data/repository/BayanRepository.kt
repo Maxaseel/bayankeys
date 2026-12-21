@@ -12,6 +12,7 @@ import com.example.data.local.LearnedWordEntity
 import com.example.data.local.PasswordEntryEntity
 import com.example.data.local.SettingsRepository
 import com.example.data.local.WordBigramEntity
+import com.example.data.model.BackupSection
 import com.example.data.model.BotIconOption
 import com.example.data.model.BotKnowledgeSource
 import com.example.data.model.CustomBotItem
@@ -21,6 +22,10 @@ import com.example.data.model.PasswordEntryItem
 import com.example.data.model.PasswordServiceBrand
 import com.example.util.VaultCryptoHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -43,7 +48,27 @@ class BayanRepository(
     private val settings: SettingsRepository,
     private val deepgramKeys: BackupApiKeyStore? = null
 ) {
-    val clipboardItems: Flow<List<ClipboardEntity>> = dao.observeClipboardItems()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val clipboardItems: Flow<List<ClipboardEntity>> = combine(dao.observeClipboardItems(), settings.clipboardPrivacyFlow) { rows, privacy ->
+        rows to privacy.retentionMinutes * 60_000L
+    }.transformLatest { (rows, ttl) ->
+        if (ttl <= 0L) {
+            emit(rows)
+        } else {
+            val now = System.currentTimeMillis()
+            val visible = rows.filter { it.isPinned || it.timestamp > now - ttl }
+            emit(visible)
+            if (visible.size != rows.size) {
+                dao.deleteExpiredClipboard(now - ttl)
+            } else {
+                val next = visible.filterNot { it.isPinned }.minOfOrNull { it.timestamp }
+                if (next != null) {
+                    delay((next + ttl - now).coerceAtLeast(1L))
+                    dao.deleteExpiredClipboard(System.currentTimeMillis() - ttl)
+                }
+            }
+        }
+    }
     val learnedWords: Flow<List<LearnedWordEntity>> = dao.observeLearnedWords()
     val learnedWordsCount: Flow<Int> = dao.observeLearnedWordsCount()
     val customProviders: Flow<List<CustomProviderEntity>> = dao.observeCustomProviders()
@@ -120,6 +145,10 @@ class BayanRepository(
         dao.updateClipboardPinned(item.id, !item.isPinned, nextOrder)
     }
 
+    suspend fun updatePinnedShortcut(id: Long, shortcut: String) = withContext(Dispatchers.IO) {
+        dao.updatePinnedShortcut(id, shortcut)
+    }
+
     suspend fun movePinnedClipboard(item: ClipboardEntity, direction: Int) = withContext(Dispatchers.IO) {
         if (!item.isPinned) return@withContext
         val pinned = dao.getClipboardItemsOnce(200).filter { it.isPinned }
@@ -193,6 +222,7 @@ class BayanRepository(
                     put("pinXdp", clip.pinXdp)
                     put("pinYdp", clip.pinYdp)
                     put("pinWidthDp", clip.pinWidthDp)
+                    put("shortcut", clip.shortcut)
                 })
             }
         }
@@ -236,8 +266,14 @@ class BayanRepository(
         BackupCrypto.encrypt(payload, password)
     }
 
-    suspend fun importBackup(rawJson: String, password: String = ""): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun importBackup(rawJson: String, password: String = "",
+        sections: Set<BackupSection> = BackupSection.entries.toSet()): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
+            require(sections.isNotEmpty())
+            val restoreSettings = BackupSection.SETTINGS in sections
+            val restoreThemes = BackupSection.THEMES in sections
+            val restorePasswords = BackupSection.PASSWORDS in sections
+            val restoreDictionary = BackupSection.DICTIONARY in sections
             val envelope = JSONObject(rawJson)
             val encrypted = envelope.has("format")
             val root = if (encrypted) JSONObject(BackupCrypto.decrypt(rawJson, password)) else envelope
@@ -285,15 +321,16 @@ class BayanRepository(
                                 pinOrder = index.toLong(),
                                 pinXdp = item.optDouble("pinXdp", -1.0).toFloat(),
                                 pinYdp = item.optDouble("pinYdp", -1.0).toFloat(),
-                                pinWidthDp = item.optDouble("pinWidthDp", 0.0).toFloat()
+                                pinWidthDp = item.optDouble("pinWidthDp", 0.0).toFloat(),
+                                shortcut = item.optString("shortcut", "")
                             )
                         )
                     }
                 }
             }
-            val portableIcons = if (encrypted) root.optJSONObject("passwordIcons") else null
+            val portableIcons = if (encrypted && restorePasswords) root.optJSONObject("passwordIcons") else null
             val restoredIcons = portableIcons?.let(settings::restorePasswordIcons)
-            val passwordsJson = root.optJSONArray("passwords") ?: JSONArray()
+            val passwordsJson = (if (restorePasswords) root.optJSONArray("passwords") else null) ?: JSONArray()
             val passwords = buildList {
                 for (index in 0 until passwordsJson.length()) {
                     val item = passwordsJson.optJSONObject(index) ?: continue
@@ -305,8 +342,8 @@ class BayanRepository(
                     }, notes = item.optString("notes"), updatedAt = item.optLong("updatedAt", System.currentTimeMillis())))
                 }
             }
-            val themeImages = if (encrypted && root.getInt("backupVersion") == 7) root.getJSONObject("themeImages") else null
-            val providers = if (encrypted && root.has("customProviders")) {
+            val themeImages = if (encrypted && restoreThemes && root.getInt("backupVersion") == 7) root.getJSONObject("themeImages") else null
+            val providers = if (encrypted && restoreSettings && root.has("customProviders")) {
                 val items = root.getJSONArray("customProviders")
                 (0 until items.length()).map { index ->
                     val item = items.getJSONObject(index)
@@ -317,13 +354,19 @@ class BayanRepository(
                 }
             } else null
             // Older backups omit this field and leave the existing key untouched.
-            if (encrypted && root.has("deepgramApiKey") && deepgramKeys != null) {
+            if (encrypted && restoreSettings && root.has("deepgramApiKey") && deepgramKeys != null) {
                 if (root.isNull("deepgramApiKey")) deepgramKeys.delete()
                 else deepgramKeys.save(root.getString("deepgramApiKey"))
             }
-            settings.importSettingsJson(settingsJson, themeImages)
-            dao.restoreBackupRows(restored, restoredBigrams, pinned, passwords, providers)
-            restored.size
+            if (restoreThemes || restoreSettings) settings.importSettingsJson(
+                settingsJson, themeImages, restoreThemes, restoreSettings,
+                replace = encrypted && root.optInt("backupVersion") == 7
+            )
+            dao.restoreBackupRows(
+                restored.takeIf { restoreDictionary }, restoredBigrams.takeIf { restoreDictionary },
+                pinned.takeIf { BackupSection.CLIPBOARD in sections }, passwords.takeIf { restorePasswords }, providers
+            )
+            if (restoreDictionary) restored.size else 0
         }
     }
 
@@ -382,6 +425,7 @@ class BayanRepository(
         val nextWord: String,
         val frequency: Int,
         val lastUsedAt: Long,
+        val directContext: Boolean,
     )
 
     private suspend fun getSequencePredictions(
@@ -389,16 +433,11 @@ class BayanRepository(
         previousPreviousWord: String?,
         language: KeyboardLanguage,
     ): List<SequencePrediction> {
-        val rows = buildList {
-            if (!previousPreviousWord.isNullOrBlank()) {
-                addAll(dao.getNextWordPredictions(
-                    sequenceContextKey(previousPreviousWord, previousWord),
-                    language.code,
-                    16,
-                ))
-            }
-            addAll(dao.getNextWordPredictions(previousWord, language.code, 16))
+        val directContext = previousPreviousWord?.takeIf(String::isNotBlank)?.let {
+            sequenceContextKey(it, previousWord)
         }
+        val rows = (directContext?.let { dao.getNextWordPredictions(it, language.code, 16) }.orEmpty() +
+            dao.getNextWordPredictions(previousWord, language.code, 16))
         return rows
             .groupBy { normalizeForMatch(it.nextWord, language) }
             .values
@@ -408,9 +447,11 @@ class BayanRepository(
                     nextWord = representative.nextWord,
                     frequency = matches.sumOf { it.frequency },
                     lastUsedAt = matches.maxOf { it.lastUsedAt },
+                    directContext = language == KeyboardLanguage.ARABIC && matches.any { it.prevWord == directContext },
                 )
             }
-            .sortedWith(compareByDescending<SequencePrediction> { it.frequency }.thenByDescending { it.lastUsedAt })
+            .sortedWith(compareByDescending<SequencePrediction> { it.directContext }
+                .thenByDescending { it.frequency }.thenByDescending { it.lastUsedAt })
     }
 
     private fun cleanLearningToken(raw: String): String =
@@ -656,7 +697,11 @@ class BayanRepository(
                 .asSequence()
                 .map { it to normalizeForMatch(it.word, activeLanguage) }
                 .filter { (_, norm) -> abs(norm.length - normalizedQuery.length) <= 2 }
-                .map { (entity, norm) -> entity to levenshtein(normalizedQuery, norm) }
+                .map { (entity, norm) ->
+                    val distance = if (activeLanguage == KeyboardLanguage.ARABIC && adjacentTransposition(normalizedQuery, norm)) 1
+                        else levenshtein(normalizedQuery, norm)
+                    entity to distance
+                }
                 .filter { (_, dist) -> dist in 1..2 }
                 .sortedWith(compareBy<Pair<LearnedWordEntity, Int>> { it.second }.thenByDescending { it.first.frequency }.thenByDescending { it.first.lastUsedAt })
                 .take(3 - results.size)
@@ -710,6 +755,14 @@ class BayanRepository(
             return enabledLanguages.firstOrNull { !it.isRtl } ?: KeyboardLanguage.ENGLISH
         }
         return activeLanguage
+    }
+
+    private fun adjacentTransposition(a: String, b: String): Boolean {
+        if (a.length != b.length) return false
+        val first = a.indices.firstOrNull { a[it] != b[it] } ?: return false
+        val second = first + 1
+        return second < a.length && a[first] == b[second] && a[second] == b[first] &&
+            (second + 1 until a.length).all { a[it] == b[it] }
     }
 
     private fun levenshtein(a: String, b: String): Int {

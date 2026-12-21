@@ -101,6 +101,78 @@ class BayanInputMethodService :
     private var sizeConfig = KeyboardSizeConfig()
     private var aiConfig = AiProviderConfig()
     private var gradualPasteConfig = GradualPasteConfig()
+    private var clipboardPrivacy = com.example.data.local.ClipboardPrivacy()
+    private var clipboardPrivacyLoaded = false
+    private var sizeConfigLoaded = false
+    private var recentClipExpiry: Job? = null
+    private val vaultRequired = MutableStateFlow<Boolean?>(null)
+    private val vaultAuthenticating = MutableStateFlow(false)
+    private val vaultAuthFailed = MutableStateFlow(false)
+    private val vaultUnlocked = MutableStateFlow(false)
+    private var vaultSignal: android.os.CancellationSignal? = null
+    private var vaultRequest: VaultRequest? = null
+    private var editorVisible = false
+
+    private data class VaultTarget(val uid: Int, val packageName: String, val fieldId: Int,
+        val fieldName: String?, val inputType: Int)
+    private class VaultRequest(val target: VaultTarget) {
+        var approved = false
+        var approvedUntil = 0L
+        var timeout: Job? = null
+    }
+
+    private fun vaultTarget(info: EditorInfo? = currentInputEditorInfo): VaultTarget? {
+        val uid = currentInputBinding?.uid ?: return null
+        return info?.let { VaultTarget(uid, it.packageName ?: return null, it.fieldId, it.fieldName, it.inputType) }
+    }
+
+    private fun cancelVaultRequest() {
+        val request = vaultRequest
+        vaultRequest = null
+        request?.timeout?.cancel()
+        vaultSignal?.cancel()
+        vaultSignal = null
+        vaultAuthenticating.value = false
+    }
+
+    private fun returnToVaultIfApproved() {
+        val request = vaultRequest ?: return
+        if (!editorVisible || !request.approved || vaultTarget() != request.target) return
+        if (SystemClock.elapsedRealtime() <= request.approvedUntil && currentInputConnection != null) {
+            vaultUnlocked.value = true
+            keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.PASSWORDS)
+        }
+        cancelVaultRequest()
+    }
+
+    private fun unlockVault() {
+        if (vaultRequired.value != true || vaultRequest != null || !editorVisible ||
+            keyboardState.value.panel != KeyboardPanel.PASSWORDS
+        ) return
+        val target = vaultTarget() ?: return
+        val request = VaultRequest(target)
+        vaultRequest = request
+        vaultAuthFailed.value = false
+        vaultAuthenticating.value = true
+        request.timeout = serviceScope.launch {
+            delay(60_000)
+            if (vaultRequest === request) cancelVaultRequest()
+        }
+        val signal = com.example.util.requestVaultAuthentication(this, resources.configuration.locales[0].language == "ar") { success ->
+            if (vaultRequest === request) {
+                if (success) {
+                    request.approved = true
+                    request.approvedUntil = SystemClock.elapsedRealtime() + 8_000
+                    returnToVaultIfApproved()
+                } else {
+                    vaultAuthFailed.value = true
+                    cancelVaultRequest()
+                }
+            }
+        }
+        if (vaultRequest === request) vaultSignal = signal
+    }
+    private var shortcutItems: List<ClipboardEntity> = emptyList()
     private val decorationStyles: List<String> by lazy {
         resources.getStringArray(com.example.R.array.arabic_decoration_list).toList()
     }
@@ -142,15 +214,37 @@ class BayanInputMethodService :
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
+        serviceScope.launch {
+            settings.vaultLockFlow.collectLatest {
+                if (vaultRequired.value != it) {
+                    vaultUnlocked.value = false
+                    cancelVaultRequest()
+                }
+                vaultRequired.value = it
+            }
+        }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.addPrimaryClipChangedListener(clipboardListener)
-        captureSystemClipboard()
+        serviceScope.launch {
+            settings.clipboardPrivacyFlow.collectLatest {
+                clipboardPrivacy = it
+                clipboardPrivacyLoaded = true
+                dismissRecentClipSuggestion()
+            }
+        }
 
         serviceScope.launch {
             settings.enabledLanguagesFlow.collectLatest { enabledLanguages = it }
         }
         serviceScope.launch {
-            settings.sizeConfigFlow.collectLatest { sizeConfig = it }
+            repository.clipboardItems.collectLatest { shortcutItems = it }
+        }
+        serviceScope.launch {
+            settings.sizeConfigFlow.collectLatest {
+                sizeConfig = it
+                sizeConfigLoaded = true
+                if (it.incognitoMode) dismissRecentClipSuggestion()
+            }
         }
         serviceScope.launch {
             settings.aiConfigFlow.collectLatest { cfg ->
@@ -212,7 +306,12 @@ class BayanInputMethodService :
                 val builtinBotHidden by settings.builtinBotHiddenFlow.collectAsState(initial = emptySet())
                 val currentGradualConfig by settings.gradualPasteConfigFlow.collectAsState(initial = GradualPasteConfig())
                 val clips by repository.clipboardItems.collectAsState(initial = emptyList())
-                val passwordEntries by repository.passwordEntries.collectAsState(initial = emptyList())
+                val vaultLock by vaultRequired.collectAsState()
+                val unlocked by vaultUnlocked.collectAsState()
+                val passwordEntries = if (state.panel == KeyboardPanel.PASSWORDS && (vaultLock == false || unlocked))
+                    repository.passwordEntries.collectAsState(initial = emptyList()).value else emptyList()
+                val authenticating by vaultAuthenticating.collectAsState()
+                val authFailed by vaultAuthFailed.collectAsState()
                 val customBots by repository.customBots.collectAsState(initial = emptyList())
                 val botGroups by repository.botGroups.collectAsState(initial = emptyList())
 
@@ -237,10 +336,22 @@ class BayanInputMethodService :
                     gradualPasteConfig = currentGradualConfig,
                     clipboardItems = clips,
                     passwordEntries = passwordEntries,
+                    vaultLock = if (unlocked) false else vaultLock,
+                    vaultAuthenticating = authenticating,
+                    vaultAuthFailed = authFailed,
+                    onUnlockVault = ::unlockVault,
+                    onPasswordInserted = {
+                        vaultUnlocked.value = false
+                        if (vaultRequired.value == true) keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.KEYS)
+                    },
                     customBots = com.example.data.model.visibleKeyboardBots(customBots, botGroups),
                     botGroups = botGroups.filter { it.isVisible },
                     isPreviewMode = false,
                     onKeyText = ::handleTextInput,
+                    onCommitEmoji = { emoji ->
+                        recordEditorUndoSnapshot()
+                        commitAndResetComposing(emoji)
+                    },
                     onDecorationStyleSelected = { styleIndex ->
                         val selectedStyle = styleIndex.coerceIn(0, decorationStyles.lastIndex)
                         keyboardState.value = keyboardState.value.copy(
@@ -313,6 +424,10 @@ class BayanInputMethodService :
                     onSelectTranslateTarget = ::selectTranslateTarget,
                     onUndoAiClick = ::handleUndoAi,
                     onPanelChange = { panel ->
+                        if (panel != KeyboardPanel.PASSWORDS) {
+                            vaultUnlocked.value = false
+                            cancelVaultRequest()
+                        }
                         if (panel == KeyboardPanel.TEXT_EDIT) {
                             commitCurrentWordToDictionary()
                             composingWord.clear()
@@ -355,6 +470,13 @@ class BayanInputMethodService :
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        editorVisible = true
+        vaultUnlocked.value = false
+        val request = vaultRequest
+        // The system credential dialog can temporarily start its own text editor.
+        if (request != null && vaultTarget(info) != request.target &&
+            info?.packageName != "com.android.systemui"
+        ) cancelVaultRequest()
         stopGradualPaste()
         val sameEditorPackage = lastEditorPackage == info?.packageName
         if (!sameEditorPackage) {
@@ -364,14 +486,15 @@ class BayanInputMethodService :
         }
         composingWord.clear()
         previousWord = null
-        captureSystemClipboard()
+        if (clipboardPrivacy.excludedEditors.isEmpty()) captureSystemClipboard()
+        else dismissRecentClipSuggestion()
         val editorAction = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
         val isSearchField = editorAction == EditorInfo.IME_ACTION_SEARCH
         val inputClass = info?.inputType?.and(InputType.TYPE_MASK_CLASS)
         val isNumericOnlyField = inputClass == InputType.TYPE_CLASS_NUMBER ||
             inputClass == InputType.TYPE_CLASS_PHONE
         val panelBeforeRestart = keyboardState.value.panel
-        val keepPanelOnRestart = (restarting && panelBeforeRestart == KeyboardPanel.PASSWORDS) ||
+        val keepPanelOnRestart = (restarting && sameEditorPackage && panelBeforeRestart == KeyboardPanel.PASSWORDS) ||
             (panelBeforeRestart == KeyboardPanel.QUICK_TOOLS && sameEditorPackage) ||
             (restarting && sameEditorPackage && panelBeforeRestart == KeyboardPanel.TEXT_EDIT)
         keyboardState.value = keyboardState.value.copy(
@@ -410,6 +533,7 @@ class BayanInputMethodService :
                 }
             }
         }
+        returnToVaultIfApproved()
         updateAutoCapitalizeState(info)
         refreshSuggestions()
     }
@@ -442,6 +566,8 @@ class BayanInputMethodService :
     }
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        editorVisible = false
+        vaultUnlocked.value = false
         stopVoiceListening()
         stopGradualPaste()
         commitCurrentWordToDictionary()
@@ -449,6 +575,7 @@ class BayanInputMethodService :
     }
 
     override fun onDestroy() {
+        cancelVaultRequest()
         stopVoiceListening()
         stopGradualPaste()
         speechRecognizer?.destroy()
@@ -463,7 +590,18 @@ class BayanInputMethodService :
         super.onDestroy()
     }
 
+    private fun isProtectedEditor(): Boolean =
+        isCredentialEditor(currentInputEditorInfo?.inputType) ||
+            (vaultRequest != null && currentInputEditorInfo?.packageName == "com.android.systemui")
+
     private fun captureSystemClipboard() {
+        val editor = currentInputEditorInfo
+        if (!clipboardPrivacyLoaded || !sizeConfigLoaded || editor == null || sizeConfig.incognitoMode || isProtectedEditor() ||
+            editor.packageName in clipboardPrivacy.excludedEditors
+        ) {
+            dismissRecentClipSuggestion()
+            return
+        }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val clip = clipboard.primaryClip ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
@@ -484,17 +622,22 @@ class BayanInputMethodService :
                 if (signature != lastSeenClipSignature) {
                     lastSeenClipSignature = signature
                     keyboardState.value = keyboardState.value.copy(recentClipSuggestion = text)
-                    if (!sizeConfig.incognitoMode) {
-                        serviceScope.launch {
-                            repository.captureClipboardText(text)
+                    recentClipExpiry?.cancel()
+                    if (clipboardPrivacy.retentionMinutes > 0) {
+                        recentClipExpiry = serviceScope.launch {
+                            delay(clipboardPrivacy.retentionMinutes * 60_000L)
+                            keyboardState.value = keyboardState.value.copy(recentClipSuggestion = null)
                         }
                     }
+                    serviceScope.launch { repository.captureClipboardText(text) }
                 }
             }
         }
     }
 
     private fun dismissRecentClipSuggestion() {
+        recentClipExpiry?.cancel()
+        recentClipExpiry = null
         if (keyboardState.value.recentClipSuggestion != null) {
             keyboardState.value = keyboardState.value.copy(recentClipSuggestion = null)
         }
@@ -539,10 +682,20 @@ class BayanInputMethodService :
 
         val isBoundary = text.length == 1 && (text[0].isWhitespace() || text[0] in ".,!?;:،؛؟")
         if (isBoundary) {
+            val expansion = shortcutExpansion(composingWord.toString(), shortcutItems,
+                currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL, sizeConfig.incognitoMode)
+            if (expansion != null && ic.commitShortcutExpansion(expansion, text)) {
+                composingWord.clear()
+                updateAutoCapitalizeState(currentInputEditorInfo)
+                refreshSuggestions()
+                return
+            }
+            val suggestions = keyboardState.value.suggestions
             if (text[0] == ' ' && !isDecorationActive() &&
-                sizeConfig.autoCorrectEnabled && composingWord.isNotEmpty()
+                sizeConfig.autoCorrectEnabled && composingWord.isNotEmpty() &&
+                suggestions.none { it.text.equals(composingWord.toString(), ignoreCase = true) }
             ) {
-                val autoCandidate = keyboardState.value.suggestions.firstOrNull {
+                val autoCandidate = suggestions.firstOrNull {
                     it.isSpellCorrection && !it.text.equals(composingWord.toString(), ignoreCase = true)
                 }
                 if (autoCandidate != null) {
@@ -742,7 +895,8 @@ class BayanInputMethodService :
     ) {
         val word = rawWord.trim().trim { it in ".,!?;:\"'()[]{}،؛؟" }
         if (word.isEmpty() || (word.length < 2 && !word.all(Char::isDigit)) ||
-            !sizeConfig.learningEnabled || sizeConfig.incognitoMode
+            !sizeConfig.learningEnabled || sizeConfig.incognitoMode ||
+            isProtectedEditor()
         ) return
 
         // Derive the sequence from the editor cursor, not just from the keyboard's prior session.
@@ -764,6 +918,7 @@ class BayanInputMethodService :
     }
 
     private fun insertPasswordCredential(value: String): Boolean {
+        if (vaultRequired.value != false && !vaultUnlocked.value) return false
         val connection = currentInputConnection ?: return false
         dismissRecentClipSuggestion()
         composingWord.clear()
@@ -810,7 +965,7 @@ class BayanInputMethodService :
     private fun refreshSuggestions() {
         suggestionJob?.cancel()
         if (isDecorationActive() || keyboardState.value.panel == KeyboardPanel.PASSWORDS ||
-            isCredentialEditor(currentInputEditorInfo?.inputType)
+            isProtectedEditor()
         ) {
             keyboardState.value = keyboardState.value.copy(suggestions = emptyList())
             return
@@ -878,6 +1033,7 @@ class BayanInputMethodService :
     }
 
     private fun handleAiProofread() {
+        if (isProtectedEditor()) return
         val ic = currentInputConnection ?: return
         val selectedTextAtTrigger = ic.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }
         composingWord.clear()
@@ -1087,6 +1243,7 @@ class BayanInputMethodService :
     }
 
     private fun handleRunCustomBot(bot: CustomBotItem) {
+        if (isProtectedEditor()) return
         if (keyboardState.value.isAiBusy) return
         val ic = currentInputConnection
         commitCurrentWordToDictionary()
@@ -1136,6 +1293,7 @@ class BayanInputMethodService :
     }
 
     private fun handleGenerateReply() {
+        if (isProtectedEditor()) return
         if (keyboardState.value.isAiBusy) return
         val replyState = keyboardState.value
         val source = replyState.replyDraft.trim()
@@ -1184,6 +1342,7 @@ class BayanInputMethodService :
     }
 
     private fun handleRunBuiltinBotAction(action: BuiltinBotAction) {
+        if (isProtectedEditor()) return
         if (keyboardState.value.isAiBusy) return
         if (action == BuiltinBotAction.REPLY) {
             val ic = currentInputConnection ?: return
@@ -1300,6 +1459,7 @@ class BayanInputMethodService :
     }
 
     private fun handleVoiceClick() {
+        if (isProtectedEditor()) return
         if (keyboardState.value.isVoiceListening) {
             stopVoiceListening()
             return
@@ -1401,6 +1561,7 @@ class BayanInputMethodService :
     }
 
     private fun handleAiTranslate() {
+        if (isProtectedEditor()) return
         val ic = currentInputConnection ?: return
         val selectedTextAtTrigger = ic.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }
         composingWord.clear()
@@ -1505,6 +1666,7 @@ class BayanInputMethodService :
             ic.getTextAfterCursor(100_000, 0)?.toString().orEmpty())
     }
     private fun recordEditorUndoSnapshot() {
+        if (isProtectedEditor()) return
         // InputConnection text extraction can be expensive in terminal editors
         // (notably Termux). While composing a word, the editor text is already
         // managed through setComposingText; keep the pre-word snapshot instead

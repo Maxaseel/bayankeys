@@ -57,6 +57,11 @@ class SettingsRepository(private val context: Context) {
     }
 
     private object Keys {
+        val CLIPBOARD_RETENTION = intPreferencesKey("clipboard_retention_minutes")
+        val CLIPBOARD_EXCLUDED = stringPreferencesKey("clipboard_excluded_editors")
+        val KEYBOARD_PROFILES = stringPreferencesKey("keyboard_profiles")
+        val VAULT_LOCK = booleanPreferencesKey("vault_lock")
+
         val APP_UI_LANG = stringPreferencesKey("app_ui_lang")
         val DICT_SEEDED = booleanPreferencesKey("dict_seeded_v1")
 
@@ -98,6 +103,7 @@ class SettingsRepository(private val context: Context) {
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val TOOLBAR_ICON_SCALE = floatPreferencesKey("toolbar_icon_scale")
         val QUICK_TOOLS_SECOND_ROW = booleanPreferencesKey("quick_tools_second_row")
+        val QUICK_TOOLS_EXPANDED = booleanPreferencesKey("quick_tools_expanded")
         val BOTTOM_PADDING = floatPreferencesKey("bottom_padding")
         val SHOW_NUMBER_ROW = booleanPreferencesKey("show_number_row")
         val NUMBER_ROW_STYLE = stringPreferencesKey("number_row_style")
@@ -205,6 +211,26 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
+    val clipboardPrivacyFlow = context.bayanDataStore.data.map { prefs ->
+        ClipboardPrivacy(
+            prefs[Keys.CLIPBOARD_RETENTION]?.coerceIn(0, 10080) ?: 0,
+            prefs[Keys.CLIPBOARD_EXCLUDED].orEmpty().split(',').filter(String::isNotBlank).toSet()
+        )
+    }
+
+    suspend fun setClipboardPrivacy(minutes: Int, excluded: String) {
+        val packages = excluded.split(Regex("[,\\s]+")).filter { it.matches(Regex("[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+")) }.distinct()
+        context.bayanDataStore.edit {
+            it[Keys.CLIPBOARD_RETENTION] = minutes.coerceIn(0, 10080)
+            it[Keys.CLIPBOARD_EXCLUDED] = packages.joinToString(",")
+        }
+    }
+
+    val vaultLockFlow: Flow<Boolean?> = context.bayanDataStore.data.map { it[Keys.VAULT_LOCK] ?: false }
+    suspend fun setVaultLock(enabled: Boolean) {
+        context.bayanDataStore.edit { it[Keys.VAULT_LOCK] = enabled }
+    }
+
     val userKeyboardThemesFlow: Flow<List<UserKeyboardTheme>> = context.bayanDataStore.data.map { prefs ->
         decodeUserKeyboardThemes(prefs[Keys.USER_KEYBOARD_THEMES].orEmpty())
     }
@@ -231,6 +257,7 @@ class SettingsRepository(private val context: Context) {
             fontScale = prefs[Keys.FONT_SCALE] ?: 1.0f,
             toolbarIconScale = (prefs[Keys.TOOLBAR_ICON_SCALE] ?: 1.0f).coerceIn(0.75f, 1.5f),
             quickToolsSecondRow = prefs[Keys.QUICK_TOOLS_SECOND_ROW] ?: false,
+            quickToolsExpanded = prefs[Keys.QUICK_TOOLS_EXPANDED] ?: true,
             bottomPaddingDp = prefs[Keys.BOTTOM_PADDING] ?: 6f,
             showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
             numberRowStyle = NumberRowStyle.fromId(prefs[Keys.NUMBER_ROW_STYLE]),
@@ -659,6 +686,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.FONT_SCALE] = next.fontScale.coerceIn(0.85f, 1.30f)
             prefs[Keys.TOOLBAR_ICON_SCALE] = next.toolbarIconScale.coerceIn(0.75f, 1.5f)
             prefs[Keys.QUICK_TOOLS_SECOND_ROW] = next.quickToolsSecondRow
+            prefs[Keys.QUICK_TOOLS_EXPANDED] = next.quickToolsExpanded
             prefs[Keys.BOTTOM_PADDING] = next.bottomPaddingDp.coerceIn(0f, 32f)
             prefs[Keys.SHOW_NUMBER_ROW] = next.showNumberRow
             prefs[Keys.NUMBER_ROW_STYLE] = next.numberRowStyle.id
@@ -949,7 +977,13 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun exportSettingsJson(themeImages: JSONObject): JSONArray {
         val snapshot = context.bayanDataStore.data.first()
-        val paths = listOfNotNull(snapshot[Keys.BACKGROUND_IMAGE_URI]) +
+        val profileImages = readProfiles(snapshot[Keys.KEYBOARD_PROFILES]).flatMap { profile ->
+            val values = profile.optJSONArray("values") ?: JSONArray()
+            (0 until values.length()).mapNotNull { values.optJSONObject(it)?.takeIf { value ->
+                value.optString("name") == Keys.BACKGROUND_IMAGE_URI.name
+            }?.optString("value") }
+        }
+        val paths = listOfNotNull(snapshot[Keys.BACKGROUND_IMAGE_URI]) + profileImages +
             decodeUserKeyboardThemes(snapshot[Keys.USER_KEYBOARD_THEMES].orEmpty())
                 .mapNotNull { it.config.backgroundImageUri }
         var remaining = MAX_BACKUP_IMAGE_BYTES
@@ -962,6 +996,7 @@ class SettingsRepository(private val context: Context) {
         }
         return JSONArray().apply {
             snapshot.asMap().forEach { (key, value) ->
+                if (key == Keys.VAULT_LOCK) return@forEach
                 val item = JSONObject().put("name", key.name)
                 when (value) {
                     is Boolean -> item.put("type", "boolean").put("value", value)
@@ -1009,23 +1044,109 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    suspend fun importSettingsJson(settingsJson: JSONArray, themeImages: JSONObject? = null) {
+    private val themeKeys = setOf(Keys.THEME_MODE, Keys.APP_THEME_MODE, Keys.APP_ACCENT_COLOR,
+        Keys.APP_BACKGROUND_STYLE, Keys.PRESET_ID, Keys.BG_ARGB, Keys.KEY_ARGB, Keys.SPECIAL_KEY_ARGB,
+        Keys.ACCENT_ARGB, Keys.TEXT_ARGB, Keys.KEY_CORNER_RADIUS, Keys.SHOW_KEY_BORDERS, Keys.KEY_SHAPE,
+        Keys.FONT_STYLE, Keys.BACKGROUND_MODE, Keys.GRADIENT_END_ARGB, Keys.BACKGROUND_IMAGE_URI,
+        Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES)
+
+    private val profileKeys get() = (themeKeys - setOf(Keys.APP_THEME_MODE, Keys.APP_ACCENT_COLOR, Keys.APP_BACKGROUND_STYLE,
+        Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES)) + setOf(
+        Keys.HEIGHT_SCALE, Keys.FONT_SCALE, Keys.BOTTOM_PADDING, Keys.TOOLBAR_ICON_SCALE, Keys.TOOLBAR_BUTTON_STYLE,
+        Keys.QUICK_TOOLS_SECOND_ROW, Keys.QUICK_TOOLS_EXPANDED, Keys.SHOW_NUMBER_ROW, Keys.NUMBER_ROW_STYLE,
+        Keys.SHOW_SUGGESTIONS, Keys.AUTO_CORRECT_ENABLED, Keys.HAPTIC_FEEDBACK, Keys.SOUND_FEEDBACK,
+        Keys.AUTO_CAPITALIZE, Keys.AUTO_SWITCH_LANG, Keys.LEARNING_ENABLED, Keys.ONE_HANDED_MODE, Keys.SPLIT_KEYBOARD,
+        Keys.ENABLED_LANGUAGES, Keys.ACTIVE_LANGUAGE, Keys.TB_ORDER, Keys.TB_HIDDEN, Keys.TB_VISIBILITY_V2,
+        Keys.TB_HIDDEN_CONTROLS, Keys.TB_ICON_OVERRIDES, Keys.TB_SHOW_PROOFREAD, Keys.TB_SHOW_BOTS,
+        Keys.TB_SHOW_CLIPBOARD, Keys.TB_SHOW_QUICK_TOOLS, Keys.TB_SHOW_VOICE, Keys.TB_SHOW_PASSWORDS,
+        Keys.TB_SHOW_TRANSLATE, Keys.TB_SHOW_EMOJI, Keys.TB_SHOW_SETTINGS, Keys.BOT_TOOLBAR_ORDER,
+        Keys.BOT_ACTION_ORDER, Keys.BOT_ACTION_HIDDEN, Keys.DECORATION_ENABLED, Keys.DECORATION_STYLE_INDEX,
+        Keys.GP_ENABLED, Keys.GP_MODE, Keys.GP_CHAR_SPEED, Keys.GP_WORD_SPEED, Keys.GP_SPACE_RHYTHM,
+        Keys.GP_ARROW_SPEED, Keys.GP_NATURAL_PULSE, Keys.GP_BREATH_INTENSITY, Keys.GP_CHARS_BEFORE_BREATH,
+        Keys.GP_BREATH_DURATION, Keys.GP_START_DELAY
+    )
+
+    private fun readProfiles(raw: String?): List<JSONObject> = runCatching {
+        val array = JSONArray(raw ?: "[]")
+        (0 until array.length()).mapNotNull(array::optJSONObject)
+    }.getOrDefault(emptyList())
+
+    val keyboardProfilesFlow get() = context.bayanDataStore.data.map { prefs ->
+        readProfiles(prefs[Keys.KEYBOARD_PROFILES]).map { it.getString("name") }
+    }
+
+    suspend fun saveKeyboardProfile(name: String) {
+        val label = name.trim().take(50)
+        if (label.isEmpty()) return
+        context.bayanDataStore.edit { prefs ->
+            val values = JSONArray()
+            prefs.asMap().filterKeys { it in profileKeys }.forEach { (key, value) ->
+                val type = when (value) {
+                    is Boolean -> "boolean"
+                    is Int -> "int"
+                    is Long -> "long"
+                    is Float -> "float"
+                    is String -> "string"
+                    else -> return@forEach
+                }
+                values.put(JSONObject().put("name", key.name).put("type", type)
+                    .put("value", if (value is Float) value.toDouble() else value))
+            }
+            val profiles = readProfiles(prefs[Keys.KEYBOARD_PROFILES]).filterNot { it.optString("name") == label }
+            prefs[Keys.KEYBOARD_PROFILES] = JSONArray(listOf(JSONObject().put("name", label).put("values", values)) + profiles).toString()
+        }
+    }
+
+    suspend fun deleteKeyboardProfile(name: String) {
+        context.bayanDataStore.edit { prefs ->
+            prefs[Keys.KEYBOARD_PROFILES] = JSONArray(readProfiles(prefs[Keys.KEYBOARD_PROFILES])
+                .filterNot { it.optString("name") == name }).toString()
+        }
+    }
+
+    suspend fun applyKeyboardProfile(name: String) {
+        context.bayanDataStore.edit { prefs ->
+            val values = readProfiles(prefs[Keys.KEYBOARD_PROFILES]).find { it.optString("name") == name }
+                ?.optJSONArray("values") ?: return@edit
+            val allowed = profileKeys.mapTo(mutableSetOf()) { it.name }
+            profileKeys.forEach { prefs.remove(it) }
+            for (i in 0 until values.length()) {
+                val row = values.optJSONObject(i) ?: continue
+                val key = row.optString("name").takeIf { it in allowed } ?: continue
+                when (row.optString("type")) {
+                    "string" -> prefs[stringPreferencesKey(key)] = row.optString("value")
+                    "int" -> prefs[intPreferencesKey(key)] = row.optInt("value")
+                    "long" -> prefs[longPreferencesKey(key)] = row.optLong("value")
+                    "float" -> prefs[floatPreferencesKey(key)] = row.optDouble("value").toFloat()
+                    "boolean" -> prefs[booleanPreferencesKey(key)] = row.optBoolean("value")
+                }
+            }
+        }
+    }
+
+    suspend fun importSettingsJson(settingsJson: JSONArray, themeImages: JSONObject? = null,
+        themes: Boolean = true, settings: Boolean = true, replace: Boolean = themeImages != null) {
+        val themeNames = themeKeys.mapTo(mutableSetOf()) { it.name }
+        fun included(name: String) = name != Keys.VAULT_LOCK.name && (if (name in themeNames) themes else settings)
         val localImages = themeImages?.let { images ->
             restoreBackupImages(images, File(context.filesDir, "restored-keyboard-backgrounds"))
                 .mapValues { (_, file) -> Uri.fromFile(file).toString() }
         }
         context.bayanDataStore.edit { prefs ->
-            if (localImages != null) prefs.clear()
+            if (replace) {
+                prefs.asMap().keys.filter { included(it.name) }.forEach { prefs.remove(it) }
+            }
             val importedNames = (0 until settingsJson.length()).mapNotNull {
                 settingsJson.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank)
             }.toSet()
-            if (Keys.TB_HIDDEN.name in importedNames && Keys.TB_VISIBILITY_V2.name !in importedNames) {
+            if (settings && Keys.TB_HIDDEN.name in importedNames && Keys.TB_VISIBILITY_V2.name !in importedNames) {
                 prefs.remove(Keys.TB_VISIBILITY_V2)
                 prefs.remove(Keys.TB_HIDDEN_CONTROLS)
             }
             for (index in 0 until settingsJson.length()) {
                 val item = settingsJson.optJSONObject(index) ?: continue
                 val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
+                if (!included(name)) continue
                 val type = item.optString("type")
                 when (type) {
                     "boolean" -> prefs[booleanPreferencesKey(name)] = item.optBoolean("value")
@@ -1038,6 +1159,20 @@ class SettingsRepository(private val context: Context) {
                             localImages == null -> prefs[stringPreferencesKey(name)] = value
                             name == Keys.BACKGROUND_IMAGE_URI.name ->
                                 localImages[value]?.let { prefs[Keys.BACKGROUND_IMAGE_URI] = it }
+                            name == Keys.KEYBOARD_PROFILES.name -> {
+                                val profiles = readProfiles(value)
+                                profiles.forEach { profile ->
+                                    val values = profile.optJSONArray("values") ?: JSONArray()
+                                    for (i in values.length() - 1 downTo 0) {
+                                        val entry = values.optJSONObject(i) ?: continue
+                                        if (entry.optString("name") == Keys.BACKGROUND_IMAGE_URI.name) {
+                                            val local = localImages[entry.optString("value")]
+                                            if (local != null) entry.put("value", local) else values.remove(i)
+                                        }
+                                    }
+                                }
+                                prefs[Keys.KEYBOARD_PROFILES] = JSONArray(profiles).toString()
+                            }
                             name == Keys.USER_KEYBOARD_THEMES.name ->
                                 prefs[Keys.USER_KEYBOARD_THEMES] = encodeUserKeyboardThemes(
                                     decodeUserKeyboardThemes(value).map { theme ->

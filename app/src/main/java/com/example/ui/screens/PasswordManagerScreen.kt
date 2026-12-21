@@ -106,6 +106,7 @@ import com.example.ui.components.ServiceBrandIcon
 @Composable
 fun PasswordManagerScreen(
     isAr: Boolean,
+    lockSettings: @Composable () -> Unit = {},
     entries: List<PasswordEntryItem>,
     onSaveEntry: (
         id: Long,
@@ -132,7 +133,13 @@ fun PasswordManagerScreen(
 
     val copyToSystemClipboard: (String, String) -> Unit = { label, secret ->
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText(label, secret))
+        val clip = ClipData.newPlainText(label, secret)
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean(com.example.ime.SENSITIVE_CLIP_KEY, true)
+            }
+        }
+        clipboard?.setPrimaryClip(clip)
         copiedNotice = if (isAr) "تم نسخ $label" else "$label copied"
     }
 
@@ -199,6 +206,7 @@ fun PasswordManagerScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        item { lockSettings() }
         item {
             Column(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
