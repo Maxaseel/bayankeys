@@ -41,7 +41,21 @@ jobs:
       - name: Run unit and Robolectric tests
         env:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
-        run: gradle --no-daemon :app:testDebugUnitTest
+        shell: bash
+        run: |
+          test_log="$(mktemp)"
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee "$test_log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] ||
+               ! grep -q 'MavenArtifactFetcher' "$test_log" ||
+               ! grep -q 'Caused by: java.io.IOException' "$test_log"; then
+              exit 1
+            fi
+            # Retry the whole suite when the Robolectric SDK download fails.
+            sleep "$((attempt * 10))"
+          done
 
       - name: Generate temporary debug keystore
         run: >-
