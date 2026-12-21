@@ -46,11 +46,9 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.example.BayanApplication
-import com.example.data.model.AiProviderConfig
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
 import com.example.data.model.TargetTranslateLanguage
-import com.example.data.model.TranslationProviderType
 import com.example.data.model.visibleKeyboardBots
 import com.example.data.remote.AiTranslationService
 import com.example.ime.SENSITIVE_CLIP_KEY
@@ -85,7 +83,7 @@ class AiBubbleService : AccessibilityService() {
     private var state = OverlayState.DOCKED
     private val draggingBubble get() = state == OverlayState.DRAG_LENS
     private var dragLens: TextView? = null
-    private var inlineView: TextView? = null
+    private var inlineView: View? = null
     private var inlineSource: BubbleCapture? = null
     private var revealInline: Runnable? = null
     private var shimmer: ValueAnimator? = null
@@ -118,6 +116,8 @@ class AiBubbleService : AccessibilityService() {
     private val updateGeometry = Runnable { styleBubble() }
     private var capture: BubbleCapture? = null
     private var work: Job? = null
+    private var toolWork: Job? = null
+    private val expireInline = Runnable { closeInline() }
     private var request: AiTranslationService.WritingToolRequest? = null
     private var connected = false
     private var languageObserver: Job? = null
@@ -475,7 +475,7 @@ class AiBubbleService : AccessibilityService() {
         handler.removeCallbacks(updateGeometry)
     }
 
-    private fun showInline(source: BubbleCapture) {
+    private fun showInline(source: BubbleCapture, toolLoading: Boolean = false): Boolean {
         closeInline()
         val frame = screen()
         val target = source.boundsInScreen
@@ -497,15 +497,18 @@ class AiBubbleService : AccessibilityService() {
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             maxLines = if (multiline) 4 else 1
             ellipsize = TextUtils.TruncateAt.END
-            contentDescription = wording("جارٍ قراءة النص", "Reading text")
+            contentDescription = if (toolLoading) wording("جارٍ تجهيز النتيجة، اضغط للإلغاء", "Preparing the result, tap to cancel")
+            else wording("جارٍ قراءة النص", "Reading text")
+            if (toolLoading) text = wording("جارٍ التحميل… ✕", "Loading… ✕")
             setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) { closeInline(); true } else false
             }
             setOnClickListener {
-                if (state == OverlayState.RESULT_INLINE) openPanel(source)
+                if (toolLoading) closeInline()
+                else if (state == OverlayState.RESULT_INLINE) openPanel(source)
             }
         }
-        if (runCatching { wm.addView(view, params) }.isFailure) return
+        if (runCatching { wm.addView(view, params) }.isFailure) return false
         inlineView = view
         inlineSource = source
         state = OverlayState.LOADING_INLINE
@@ -520,18 +523,26 @@ class AiBubbleService : AccessibilityService() {
                 revealInline = null
             }
         }
-        revealInline = reveal
+        if (!toolLoading) revealInline = reveal
+        handler.postDelayed(expireInline, 120_000)
         if (animationsAllowed()) {
             shimmer = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 180
+                duration = if (toolLoading) 360 else 180
+                if (toolLoading) repeatCount = ValueAnimator.INFINITE
                 addUpdateListener { view.shimmerPosition = it.animatedValue as Float }
                 start()
             }
-            handler.postDelayed(reveal, 180)
-        } else handler.post(reveal)
+            if (!toolLoading) handler.postDelayed(reveal, 180)
+        } else if (!toolLoading) handler.post(reveal)
+        return true
     }
 
     private fun closeInline() {
+        handler.removeCallbacks(expireInline)
+        request?.cancel()
+        request = null
+        toolWork?.cancel()
+        toolWork = null
         revealInline?.let(handler::removeCallbacks)
         revealInline = null
         shimmer?.cancel()
@@ -596,8 +607,6 @@ class AiBubbleService : AccessibilityService() {
 
     private fun closePanel() {
         handler.removeCallbacks(expire)
-        request?.cancel()
-        request = null
         work?.cancel()
         work = null
         capture = null
@@ -699,13 +708,15 @@ class AiBubbleService : AccessibilityService() {
         val buttons = BuiltinBotAction.entries.filter { it.id in selected }.map { action ->
             val name = wording(action.labelAr, action.labelEn)
             name to {
-                if (action == BuiltinBotAction.TRANSLATE) showLanguages()
-                else prepare(name, action = action)
+                runTool(action = action)
             }
         }.toMutableList()
+        if (BuiltinBotAction.TRANSLATE.id in selected) {
+            buttons += wording("لغة أخرى", "Other language") to { showLanguages() }
+        }
         BubbleExtraTool.entries.filter { it.id in selected }.forEach { tool ->
             val name = wording(tool.ar, tool.en)
-            buttons += name to { prepare(name, bot = CustomBotItem(name = name, prompt = tool.prompt)) }
+            buttons += name to { runTool(bot = CustomBotItem(name = name, prompt = tool.prompt)) }
         }
         actions(buttons)
         val selectedBots = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()
@@ -715,7 +726,7 @@ class AiBubbleService : AccessibilityService() {
                 val bots = visibleKeyboardBots(repo.customBots.first(), repo.botGroups.first())
                 if (capture !== item || panel == null) return@loadPanel
                 actions(bots.filter { it.id.toString() in selectedBots }.map { bot ->
-                    bot.name to { prepare(bot.name, bot = bot) }
+                    bot.name to { runTool(bot = bot) }
                 })
             }
         }
@@ -735,100 +746,123 @@ class AiBubbleService : AccessibilityService() {
                 custom + TargetTranslateLanguage.entries).distinctBy { it.code }
             actions(languages.map { language ->
                 "${language.flagEmoji} ${wording(language.labelAr, language.labelEn)}" to {
-                    prepare(wording("ترجمة", "Translate"), BuiltinBotAction.TRANSLATE, language)
+                    runTool(action = BuiltinBotAction.TRANSLATE, target = language)
                 }
             })
         }
     }
 
-    private fun prepare(
-        title: String,
+    private fun isCurrent(item: BubbleCapture): Boolean =
+        item.text.isNotBlank() && runCatching { root()?.let(item::isCurrentSource) == true }.getOrDefault(false)
+
+    private fun runTool(
         action: BuiltinBotAction? = null,
         target: TargetTranslateLanguage? = null,
         bot: CustomBotItem? = null
     ) {
         val item = capture ?: return
-        work?.cancel()
-        resetBody(title)
-        loadPanel {
-            val config = app.settingsRepository.aiConfigFlow.first()
-            if (capture !== item || panel == null) return@loadPanel
-            val provider = if (action == BuiltinBotAction.TRANSLATE && config.translationProvider != TranslationProviderType.USE_AI) {
-                wording(config.translationProvider.displayNameAr, config.translationProvider.displayNameEn)
-            } else config.activeDisplayName
-            message(wording("سيُرسل النص المعروض إلى: $provider", "The displayed text will be sent to: $provider"))
-            if (target != null) message(wording(target.labelAr, target.labelEn))
-            if (bot?.knowledgeSources?.isNotEmpty() == true) message(wording(
-                "تُرسل أيضًا المراجع التي أضفتها إلى هذا البوت.",
-                "The references you added to this bot will also be sent."
-            ))
-            actions(listOf(
-                wording("إرسال إلى المزوّد", "Send to provider") to { runTool(title, item, config, action, target, bot) },
-                wording("رجوع", "Back") to { showTools() }
-            ))
-            preview(item.text, wording("النص المراد إرساله", "Text to send"))
-        }
-    }
-
-    private fun runTool(
-        title: String, item: BubbleCapture, config: AiProviderConfig, action: BuiltinBotAction?,
-        language: TargetTranslateLanguage?, bot: CustomBotItem?
-    ) {
-        val sameWindow = runCatching {
-            root()?.let(item::isCurrentSource) == true
-        }.getOrDefault(false)
-        if (capture !== item || !sameWindow) {
-            closePanel()
+        closePanel()
+        if (!isCurrent(item)) {
+            closeInline()
+            notifyUser(wording("لم يعد النص متاحًا.", "The source text is no longer available."))
             return
         }
-        work?.cancel()
-        request?.cancel()
+        if (!showInline(item, toolLoading = true)) return
         val currentRequest = app.aiTranslationService.newWritingToolRequest()
         request = currentRequest
-        resetBody(title)
-        message(wording("جارٍ تجهيز النتيجة…", "Preparing the result…"))
-        actions(listOf(wording("إلغاء الطلب", "Cancel request") to {
-            currentRequest.cancel()
-            work?.cancel()
-            request = null
-            showTools()
-        }))
-        work = scope.launch {
+        toolWork = scope.launch {
             try {
+                val config = app.settingsRepository.aiConfigFlow.first()
+                if (request !== currentRequest || inlineSource !== item) return@launch
+                if (!isCurrent(item)) {
+                    finishToolError(wording("لم يعد النص متاحًا.", "The source text is no longer available."))
+                    return@launch
+                }
                 val result = if (bot != null) currentRequest.run(item.text, bot, config)
-                else currentRequest.run(item.text, checkNotNull(action), language ?: config.defaultTargetLanguage, config)
-                if (request !== currentRequest || capture !== item || panel == null) return@launch
+                else currentRequest.run(item.text, checkNotNull(action), target ?: config.defaultTargetLanguage, config)
+                if (request !== currentRequest || inlineSource !== item) return@launch
                 request = null
+                toolWork = null
                 if (result.isBlank() || result.length > MAX_BUBBLE_TEXT) {
-                    showError(wording("النتيجة فارغة أو طويلة جدًا.", "The result is empty or too long."))
-                } else showResult(title, item, result)
+                    finishToolError(wording("النتيجة فارغة أو طويلة جدًا.", "The result is empty or too long."))
+                } else showToolResult(item, result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (request === currentRequest && capture === item && panel != null) {
-                    request = null
-                    showError(wording("تعذّر إكمال العملية. تحقّق من اتصالك وإعدادات المزوّد.", "Could not finish. Check your connection and provider settings."))
+                if (request === currentRequest && inlineSource === item) {
+                    finishToolError(wording("تعذّر إكمال العملية. تحقّق من الاتصال وإعدادات المزوّد.", "Could not finish. Check your connection and provider settings."))
                 }
             }
         }
     }
 
-    private fun showResult(title: String, item: BubbleCapture, result: String) {
-        resetBody(title)
-        val buttons = mutableListOf<Pair<String, () -> Unit>>()
-        if (item.canApply) buttons += wording("تطبيق", "Apply") to {
-            val applied = runCatching { root()?.let { item.applyTo(it, result) } == true }.getOrDefault(false)
-            if (applied) {
-                closePanel()
-                notifyUser(wording("تم تطبيق النص", "Text applied"))
-            } else notifyUser(wording("تغيّر الحقل أو لا يسمح بالاستبدال. يمكنك نسخ النتيجة.", "The field changed or does not allow replacement. You can copy the result."))
+    private fun finishToolError(message: String) {
+        closeInline()
+        notifyUser(message)
+    }
+
+    private fun showToolResult(item: BubbleCapture, result: String) {
+        closeInline()
+        val frame = screen()
+        val width = item.boundsInScreen.width().coerceAtLeast(dp(240)).coerceAtMost(frame.width().coerceAtLeast(1))
+        val height = minOf(dp(200), frame.height().coerceAtLeast(1))
+        val params = windowParams(width, height).apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            x = item.boundsInScreen.left.coerceIn(frame.left, (frame.right - width).coerceAtLeast(frame.left))
+            y = item.boundsInScreen.top.coerceIn(frame.top, (frame.bottom - height).coerceAtLeast(frame.top))
         }
-        buttons += wording("نسخ النتيجة", "Copy result") to { copy(result) }
-        buttons += wording("نسخ الأصل", "Copy original") to { copy(item.text) }
-        buttons += wording("رجوع", "Back") to { showTools() }
-        preview(result, wording("النتيجة", "Result"))
-        actions(buttons)
-        preview(item.text, wording("الأصل", "Original"))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }
+        val card = object : ScrollView(this) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    closeInline()
+                    return true
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }.apply {
+            background = shape(cardColor, 14)
+            clipToOutline = true
+            addView(content)
+        }
+        val controls = LinearLayout(this)
+        fun addControl(view: View) {
+            controls.addView(view, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        addControl(button(wording("نسخ", "Copy")) { copy(result) })
+        if (item.canApply) {
+            var undo: ((AccessibilityNodeInfo) -> Boolean)? = null
+            val undoButton = button(wording("تراجع", "Undo")) {
+                val restored = runCatching { root()?.let { undo?.invoke(it) } == true }.getOrDefault(false)
+                if (restored) closeInline()
+                else notifyUser(wording("تغيّر الحقل؛ تعذّر التراجع.", "The field changed; could not undo."))
+            }.apply { isEnabled = false }
+            val applyButton = button(wording("تطبيق", "Apply")) {}.apply {
+                setOnClickListener {
+                    undo = runCatching { root()?.let { item.applyWithUndo(it, result) } }.getOrNull()
+                    if (undo != null) {
+                        isEnabled = false
+                        undoButton.isEnabled = true
+                    } else notifyUser(wording("تغيّر الحقل. يمكنك نسخ النتيجة.", "The field changed. You can copy the result."))
+                }
+            }
+            addControl(applyButton)
+            addControl(undoButton)
+        }
+        content.addView(controls)
+        content.addView(textView(result, 16).apply {
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+        })
+        if (runCatching { wm.addView(card, params) }.isFailure) return
+        inlineView = card
+        inlineSource = item
+        state = OverlayState.RESULT_INLINE
+        handler.postDelayed(expireInline, 120_000)
     }
 
     private fun loadPanel(load: suspend () -> Unit) {
@@ -838,7 +872,10 @@ class AiBubbleService : AccessibilityService() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (panel != null) showError(wording("تعذّر تحميل إعدادات الأدوات.", "Could not load tool settings."))
+                if (panel != null) {
+                    closePanel()
+                    finishToolError(wording("تعذّر تحميل إعدادات الأدوات.", "Could not load tool settings."))
+                }
             }
         }
     }

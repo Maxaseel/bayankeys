@@ -83,14 +83,24 @@ class BubbleTextTest {
         assertEquals("world", capture.text)
         assertTrue(capture.canApply)
         assertTrue(capture.isCurrentSource(root))
-        assertTrue(capture.applyTo(root, "there"))
+        val undo = checkNotNull(capture.applyWithUndo(root, "there"))
         assertEquals("hello there", editorShadow.performedActionsWithArgs.single().second
             .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
+        editor.text = "user edited"
+        assertFalse(undo(root))
+        editor.text = "hello there"
+        editor.isPassword = true
+        assertFalse(undo(root))
+        editor.isPassword = false
+        assertTrue(undo(root))
+        assertEquals("hello world", editorShadow.performedActionsWithArgs.last().second
+            .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
+        editor.text = "hello world"
         editor.isPassword = true
         assertFalse(capture.isCurrentSource(root))
         assertFalse(capture.applyTo(root, "there"))
         assertNull(root.captureEditor())
-        assertEquals(1, editorShadow.performedActions.size)
+        assertEquals(2, editorShadow.performedActions.size)
     }
 
     @Test fun dockedKeyboardMovesBubbleWithoutRewritingItsAnchor() {

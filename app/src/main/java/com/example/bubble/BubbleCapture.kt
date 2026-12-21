@@ -34,19 +34,30 @@ internal class BubbleCapture(
         return current
     }
 
-    fun applyTo(root: Node, result: String): Boolean {
-        if (!canApply) return false
-        val focus = currentSource(root)?.takeIf { it.writable() } ?: return false
-        val current = focus.availableText() ?: return false
+    fun applyTo(root: Node, result: String): Boolean = applyWithUndo(root, result) != null
+
+    fun applyWithUndo(root: Node, result: String): ((Node) -> Boolean)? {
+        if (!canApply) return null
+        val focus = currentSource(root)?.takeIf { it.writable() } ?: return null
+        val current = focus.availableText() ?: return null
         val updated = bubbleReplacement(
             original, current, selection,
             bubbleSelection(current, focus.textSelectionStart, focus.textSelectionEnd), result
-        ) ?: return false
-        return focus.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated)
-        })
+        ) ?: return null
+        if (updated.length > MAX_BUBBLE_TEXT || !focus.setBubbleText(updated)) return null
+        return { activeRoot ->
+            val active = if (activeRoot.windowId == windowId &&
+                activeRoot.packageName?.toString() == packageName
+            ) activeRoot.focusedEditor() else null
+            active != null && active == source && active.writable() && !active.hasPrivateAncestor() &&
+                active.availableText() == updated && active.setBubbleText(original)
+        }
     }
 }
+
+private fun Node.setBubbleText(value: String): Boolean = performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+    putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+})
 
 internal fun Node.hasFocusedBubbleEditor(): Boolean = focusedEditor() != null
 
