@@ -56,6 +56,7 @@ internal fun VaultChallenge(
     externalBusy: Boolean = false, externalFailed: Boolean = false,
     onSystemPrompt: ((disable: Boolean) -> Unit)? = null,
     onDisable: (() -> Unit)? = null,
+    scrollContent: Boolean = true,
     onApproved: () -> Unit
 ) {
     var disabling by remember(lock) { mutableStateOf(false) }
@@ -68,7 +69,7 @@ internal fun VaultChallenge(
     fun approved() {
         if (disabling && onDisable != null) onDisable() else onApproved()
     }
-    Column(Modifier.padding(8.dp).verticalScroll(rememberScrollState())) {
+    VaultForm(scrollContent) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(pick(isAr, "خزنة كلمات المرور مقفلة", "Password vault is locked"), Modifier.weight(1f))
             IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
@@ -131,21 +132,21 @@ internal fun VaultLockSetting(
     var changing by remember(lock) { mutableStateOf(false) }
     var addingFallback by remember(lock) { mutableStateOf(false) }
     var durations by remember { mutableStateOf(false) }
+    // The host owns vertical scrolling so the forms receive bounded constraints.
     when {
         addingFallback -> VaultSetup(
             isAr, { addingFallback = false; action = 0 }, initialMethod = VaultMethod.PASSWORD,
-            isBiometricFallback = true, onSaved = { onChange(true, "BIOMETRIC:$it") }
+            isBiometricFallback = true, scrollContent = false, onSaved = { onChange(true, "BIOMETRIC:$it") }
         )
-        changing -> VaultSetup(isAr, { changing = false; action = 0 }, onSaved = { onChange(true, it) })
-        action != 0 -> VaultChallenge(lock, isAr, { action = 0 }, onApproved = {
+        changing -> VaultSetup(isAr, { changing = false; action = 0 }, scrollContent = false, onSaved = { onChange(true, it) })
+        action != 0 -> VaultChallenge(lock, isAr, { action = 0 }, scrollContent = false, onApproved = {
             when (action) {
                 1 -> changing = true
                 3 -> addingFallback = true
                 else -> onChange(false, null)
             }
         })
-        else -> Column {
-            Text(pick(isAr, "إعدادات قفل الخزنة", "Vault lock settings"))
+        else -> Column(modifier = Modifier.fillMaxWidth()) {
             if (lock.enabled) {
                 Text(when (lock.method) {
                     VaultMethod.BIOMETRIC -> pick(isAr, "البصمة", "Biometrics")
@@ -181,6 +182,7 @@ internal fun VaultSetup(
     onBiometric: (() -> Unit)? = null,
     initialMethod: VaultMethod? = null,
     isBiometricFallback: Boolean = false,
+    scrollContent: Boolean = true,
     onSaved: (String) -> Unit
 ) {
     var method by remember { mutableStateOf(initialMethod) }
@@ -192,7 +194,7 @@ internal fun VaultSetup(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { signal?.cancel() } }
-    Column(Modifier.padding(8.dp).verticalScroll(rememberScrollState())) {
+    VaultForm(scrollContent) {
         Text(pick(isAr, "اختر قفل خزنة كلمات المرور", "Choose a vault lock"))
         if (failed) Text(pick(isAr, "تعذر التحقق أو الإدخال غير مطابق.", "Verification failed or entries don't match."))
         when (val selected = method) {
@@ -250,6 +252,12 @@ internal fun VaultSetup(
             Text(pick(isAr, "رجوع", "Back"))
         }
     }
+}
+
+@Composable
+private fun VaultForm(scrollContent: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val scrollModifier = if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier
+    Column(Modifier.padding(8.dp).then(scrollModifier), content = content)
 }
 
 @Composable

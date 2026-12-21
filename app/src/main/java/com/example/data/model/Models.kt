@@ -713,7 +713,15 @@ enum class OneHandedMode(val id: String, val labelAr: String, val labelEn: Strin
     }
 }
 
-enum class KeyboardToolbarButtonStyle(val id: String, val labelAr: String) {
+enum class ToolbarStyleFamily { CIRCLE, SQUARE, CAPSULE, OUTLINE_CIRCLE, OUTLINE_ROUNDED, SOFT, DARK, LIGHT, VINTAGE, CHAMFER }
+enum class ToolbarStyleCategory { CLASSIC, SOFT, MODERN }
+data class ToolbarStyleAppearance(val colorArgb: Long, val family: ToolbarStyleFamily, val category: ToolbarStyleCategory)
+
+enum class KeyboardToolbarButtonStyle(
+    val id: String,
+    val labelAr: String,
+    val appearance: ToolbarStyleAppearance? = null
+) {
     CLASSIC("classic", "التصميم السابق"),
     BLUE_CIRCLES("blue_circles", "دوائر زرقاء"),
     THEME_CIRCLES("theme_circles", "دوائر بلون السمة"),
@@ -733,7 +741,57 @@ enum class KeyboardToolbarButtonStyle(val id: String, val labelAr: String) {
     SOFT_MORPH("soft_morph", "مورف ناعم"),
     INDUSTRIAL_CONTROL("industrial_control", "لوحة تحكم صناعية"),
     AURORA_FLOW("aurora_flow", "تدفق الشفق"),
-    NEO_TERMINAL("neo_terminal", "نيو ترمينال");
+    NEO_TERMINAL("neo_terminal", "نيو ترمينال"),
+    INK_ROYAL("ink_royal", "حبر ملكي", ToolbarStyleAppearance(0xFF4058A5, ToolbarStyleFamily.CIRCLE, ToolbarStyleCategory.MODERN)),
+    INK_OCEAN("ink_ocean", "حبر بحري", ToolbarStyleAppearance(0xFF007C91, ToolbarStyleFamily.CIRCLE, ToolbarStyleCategory.MODERN)),
+    INK_MOSS("ink_moss", "حبر زمردي", ToolbarStyleAppearance(0xFF39755A, ToolbarStyleFamily.CIRCLE, ToolbarStyleCategory.MODERN)),
+    INK_BERRY("ink_berry", "حبر توتي", ToolbarStyleAppearance(0xFF9B3E68, ToolbarStyleFamily.CIRCLE, ToolbarStyleCategory.MODERN)),
+    INK_COPPER("ink_copper", "حبر نحاسي", ToolbarStyleAppearance(0xFFA05837, ToolbarStyleFamily.CIRCLE, ToolbarStyleCategory.MODERN)),
+    SQUARE_CHARCOAL("square_charcoal", "مربع فحمي", ToolbarStyleAppearance(0xFF414850, ToolbarStyleFamily.SQUARE, ToolbarStyleCategory.CLASSIC)),
+    SQUARE_NAVY("square_navy", "مربع كحلي", ToolbarStyleAppearance(0xFF35486D, ToolbarStyleFamily.SQUARE, ToolbarStyleCategory.CLASSIC)),
+    SQUARE_OLIVE("square_olive", "مربع زيتوني", ToolbarStyleAppearance(0xFF647346, ToolbarStyleFamily.SQUARE, ToolbarStyleCategory.CLASSIC)),
+    SQUARE_PLUM("square_plum", "مربع برقوقي", ToolbarStyleAppearance(0xFF70496B, ToolbarStyleFamily.SQUARE, ToolbarStyleCategory.CLASSIC)),
+    SQUARE_RUST("square_rust", "مربع صدئي", ToolbarStyleAppearance(0xFF99503E, ToolbarStyleFamily.SQUARE, ToolbarStyleCategory.CLASSIC)),
+    CAPSULE_SAPPHIRE("capsule_sapphire", "كبسولة ياقوتية", ToolbarStyleAppearance(0xFF245EA2, ToolbarStyleFamily.CAPSULE, ToolbarStyleCategory.CLASSIC)),
+    CAPSULE_FOREST("capsule_forest", "كبسولة غابة", ToolbarStyleAppearance(0xFF376D55, ToolbarStyleFamily.CAPSULE, ToolbarStyleCategory.CLASSIC)),
+    CAPSULE_CLARET("capsule_claret", "كبسولة عنابية", ToolbarStyleAppearance(0xFF853B52, ToolbarStyleFamily.CAPSULE, ToolbarStyleCategory.CLASSIC)),
+    CAPSULE_SLATE("capsule_slate", "كبسولة أردوازية", ToolbarStyleAppearance(0xFF566676, ToolbarStyleFamily.CAPSULE, ToolbarStyleCategory.CLASSIC)),
+    CAPSULE_WOOD("capsule_wood", "كبسولة خشبية", ToolbarStyleAppearance(0xFF805545, ToolbarStyleFamily.CAPSULE, ToolbarStyleCategory.CLASSIC)),
+    RING_BLUE("ring_blue", "دائرة بإطار أزرق", ToolbarStyleAppearance(0xFF3976BD, ToolbarStyleFamily.OUTLINE_CIRCLE, ToolbarStyleCategory.MODERN)),
+    RING_MINT("ring_mint", "دائرة بإطار نعناعي", ToolbarStyleAppearance(0xFF168476, ToolbarStyleFamily.OUTLINE_CIRCLE, ToolbarStyleCategory.MODERN)),
+    RING_GOLD("ring_gold", "دائرة بإطار ذهبي", ToolbarStyleAppearance(0xFFA36D19, ToolbarStyleFamily.OUTLINE_CIRCLE, ToolbarStyleCategory.MODERN)),
+    RING_ROSE("ring_rose", "دائرة بإطار وردي", ToolbarStyleAppearance(0xFFB44765, ToolbarStyleFamily.OUTLINE_CIRCLE, ToolbarStyleCategory.MODERN)),
+    RING_LILAC("ring_lilac", "دائرة بإطار بنفسجي", ToolbarStyleAppearance(0xFF7656A8, ToolbarStyleFamily.OUTLINE_CIRCLE, ToolbarStyleCategory.MODERN)),
+    FRAME_STEEL("frame_steel", "إطار فولاذي", ToolbarStyleAppearance(0xFF526E85, ToolbarStyleFamily.OUTLINE_ROUNDED, ToolbarStyleCategory.CLASSIC)),
+    FRAME_SEA("frame_sea", "إطار بحري", ToolbarStyleAppearance(0xFF087987, ToolbarStyleFamily.OUTLINE_ROUNDED, ToolbarStyleCategory.CLASSIC)),
+    FRAME_BRONZE("frame_bronze", "إطار برونزي", ToolbarStyleAppearance(0xFF9C6539, ToolbarStyleFamily.OUTLINE_ROUNDED, ToolbarStyleCategory.CLASSIC)),
+    FRAME_PURPLE("frame_purple", "إطار أرجواني", ToolbarStyleAppearance(0xFF78499C, ToolbarStyleFamily.OUTLINE_ROUNDED, ToolbarStyleCategory.CLASSIC)),
+    FRAME_BRICK("frame_brick", "إطار قرميدي", ToolbarStyleAppearance(0xFFA44C40, ToolbarStyleFamily.OUTLINE_ROUNDED, ToolbarStyleCategory.CLASSIC)),
+    SOFT_SKY("soft_sky", "ناعم سماوي", ToolbarStyleAppearance(0xFF62A7D5, ToolbarStyleFamily.SOFT, ToolbarStyleCategory.SOFT)),
+    SOFT_SAGE("soft_sage", "ناعم مريمي", ToolbarStyleAppearance(0xFF82A887, ToolbarStyleFamily.SOFT, ToolbarStyleCategory.SOFT)),
+    SOFT_PEACH("soft_peach", "ناعم خوخي", ToolbarStyleAppearance(0xFFD99378, ToolbarStyleFamily.SOFT, ToolbarStyleCategory.SOFT)),
+    SOFT_LAVENDER("soft_lavender", "ناعم لافندر", ToolbarStyleAppearance(0xFFA68AC9, ToolbarStyleFamily.SOFT, ToolbarStyleCategory.SOFT)),
+    SOFT_SAND("soft_sand", "ناعم رملي", ToolbarStyleAppearance(0xFFC6A56D, ToolbarStyleFamily.SOFT, ToolbarStyleCategory.SOFT)),
+    NIGHT_MIDNIGHT("night_midnight", "ليلي منتصف الليل", ToolbarStyleAppearance(0xFF405D9A, ToolbarStyleFamily.DARK, ToolbarStyleCategory.MODERN)),
+    NIGHT_DEEP_SEA("night_deep_sea", "ليلي أعماق البحر", ToolbarStyleAppearance(0xFF168396, ToolbarStyleFamily.DARK, ToolbarStyleCategory.MODERN)),
+    NIGHT_PINE("night_pine", "ليلي صنوبري", ToolbarStyleAppearance(0xFF3B8A65, ToolbarStyleFamily.DARK, ToolbarStyleCategory.MODERN)),
+    NIGHT_WINE("night_wine", "ليلي خمري", ToolbarStyleAppearance(0xFFA74E74, ToolbarStyleFamily.DARK, ToolbarStyleCategory.MODERN)),
+    NIGHT_GRAPHITE("night_graphite", "ليلي غرافيت", ToolbarStyleAppearance(0xFF75828E, ToolbarStyleFamily.DARK, ToolbarStyleCategory.MODERN)),
+    PEARL_IVORY("pearl_ivory", "لؤلؤي عاجي", ToolbarStyleAppearance(0xFFD4AF7A, ToolbarStyleFamily.LIGHT, ToolbarStyleCategory.SOFT)),
+    PEARL_ICE("pearl_ice", "لؤلؤي جليدي", ToolbarStyleAppearance(0xFF72A7C6, ToolbarStyleFamily.LIGHT, ToolbarStyleCategory.SOFT)),
+    PEARL_MINT("pearl_mint", "لؤلؤي نعناعي", ToolbarStyleAppearance(0xFF78AD9B, ToolbarStyleFamily.LIGHT, ToolbarStyleCategory.SOFT)),
+    PEARL_BLUSH("pearl_blush", "لؤلؤي وردي", ToolbarStyleAppearance(0xFFC88893, ToolbarStyleFamily.LIGHT, ToolbarStyleCategory.SOFT)),
+    PEARL_LILAC("pearl_lilac", "لؤلؤي ليلكي", ToolbarStyleAppearance(0xFFA392C7, ToolbarStyleFamily.LIGHT, ToolbarStyleCategory.SOFT)),
+    HERITAGE_BRASS("heritage_brass", "تراثي نحاسي", ToolbarStyleAppearance(0xFFB58A44, ToolbarStyleFamily.VINTAGE, ToolbarStyleCategory.CLASSIC)),
+    HERITAGE_SEPIA("heritage_sepia", "تراثي بني", ToolbarStyleAppearance(0xFF8E684D, ToolbarStyleFamily.VINTAGE, ToolbarStyleCategory.CLASSIC)),
+    HERITAGE_MAROON("heritage_maroon", "تراثي عنابي", ToolbarStyleAppearance(0xFF8F4A51, ToolbarStyleFamily.VINTAGE, ToolbarStyleCategory.CLASSIC)),
+    HERITAGE_OLIVE("heritage_olive", "تراثي زيتوني", ToolbarStyleAppearance(0xFF7B8250, ToolbarStyleFamily.VINTAGE, ToolbarStyleCategory.CLASSIC)),
+    HERITAGE_INDIGO("heritage_indigo", "تراثي نيلي", ToolbarStyleAppearance(0xFF5F658E, ToolbarStyleFamily.VINTAGE, ToolbarStyleCategory.CLASSIC)),
+    FACET_STEEL("facet_steel", "هندسي فولاذي", ToolbarStyleAppearance(0xFF4E7188, ToolbarStyleFamily.CHAMFER, ToolbarStyleCategory.MODERN)),
+    FACET_CYAN("facet_cyan", "هندسي سماوي", ToolbarStyleAppearance(0xFF158C9C, ToolbarStyleFamily.CHAMFER, ToolbarStyleCategory.MODERN)),
+    FACET_AMBER("facet_amber", "هندسي كهرماني", ToolbarStyleAppearance(0xFFBE7A2D, ToolbarStyleFamily.CHAMFER, ToolbarStyleCategory.MODERN)),
+    FACET_VIOLET("facet_violet", "هندسي بنفسجي", ToolbarStyleAppearance(0xFF7752A2, ToolbarStyleFamily.CHAMFER, ToolbarStyleCategory.MODERN)),
+    FACET_EMERALD("facet_emerald", "هندسي زمردي", ToolbarStyleAppearance(0xFF27836B, ToolbarStyleFamily.CHAMFER, ToolbarStyleCategory.MODERN));
 
     companion object {
         fun fromId(id: String?): KeyboardToolbarButtonStyle = entries.firstOrNull { it.id == id } ?: BLUE_CIRCLES

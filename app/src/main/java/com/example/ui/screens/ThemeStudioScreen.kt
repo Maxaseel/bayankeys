@@ -1119,7 +1119,7 @@ fun ThemeStudioScreen(
                                                         Icon(
                                                             imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                                             contentDescription = if (visible) "إخفاء" else "إظهار",
-                                                            tint = Color.White,
+                                                            tint = MaterialTheme.colorScheme.onPrimary,
                                                             modifier = Modifier.size(20.dp)
                                                         )
                                                     }
@@ -1199,8 +1199,8 @@ fun ThemeStudioScreen(
                                                             }
                                                         }
                                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index - 1, list.removeAt(index)) } } }, enabled = index > 0, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = Color.White) }
-                                                            IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index + 1, list.removeAt(index)) } } }, enabled = index < builtinBotOrder.lastIndex, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = Color.White) }
+                                                            IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index - 1, list.removeAt(index)) } } }, enabled = index > 0, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = MaterialTheme.colorScheme.onPrimary) }
+                                                            IconButton(onClick = { onUpdateBuiltinBotOrder { current -> current.toMutableList().also { list -> list.add(index + 1, list.removeAt(index)) } } }, enabled = index < builtinBotOrder.lastIndex, modifier = Modifier.size(32.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(7.dp))) { Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = MaterialTheme.colorScheme.onPrimary) }
                                                         }
                                                     }
                                                 }

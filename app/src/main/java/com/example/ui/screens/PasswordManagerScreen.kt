@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +44,9 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -75,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalTextToolbar
@@ -130,6 +135,11 @@ fun PasswordManagerScreen(
     var showEditorDialog by remember { mutableStateOf(false) }
     var inspectingEntryId by remember { mutableStateOf<Long?>(null) }
     var copiedNotice by remember { mutableStateOf<String?>(null) }
+    var showLockSettings by remember { mutableStateOf(false) }
+
+    if (showLockSettings) {
+        PasswordLockSettingsDialog(isAr = isAr, onDismiss = { showLockSettings = false }, content = lockSettings)
+    }
 
     val copyToSystemClipboard: (String, String) -> Unit = { label, secret ->
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -200,155 +210,180 @@ fun PasswordManagerScreen(
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        item { lockSettings() }
-        item {
-            Column(
-                modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = onBack, modifier = Modifier.testTag("password_back_button")) {
-                            Icon(Icons.Rounded.ArrowBack, contentDescription = pick(isAr, "رجوع", "Back"))
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.widthIn(max = 716.dp).fillMaxSize().testTag("password_grid"),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "password_header") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = onBack, modifier = Modifier.testTag("password_back_button")) {
+                                Icon(Icons.Rounded.ArrowBack, contentDescription = pick(isAr, "رجوع", "Back"))
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text(pick(isAr, "مدير كلمات المرور", "Password Manager"), fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(4f, fill = false))
+                            IconButton(
+                                onClick = {
+                                    textToolbar.hide()
+                                    focusManager.clearFocus(force = true)
+                                    showLockSettings = true
+                                },
+                                modifier = Modifier.testTag("vault_settings_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = pick(isAr, "إعدادات قفل الخزنة", "Vault lock settings"),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(21.dp))
+                                    Icon(Icons.Rounded.Settings, contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).size(14.dp)
+                                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape).padding(1.dp))
+                                }
+                            }
                         }
-                        Spacer(Modifier.weight(1f))
-                        Text(pick(isAr, "مدير كلمات المرور", "Password Manager"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        placeholder = { Text(pick(isAr, "بحث", "Search"), fontSize = 14.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("password_search")
+                    )
+                    BayanPrimaryButton(
+                        text = pick(isAr, "حساب جديد", "New Account"),
+                        onClick = {
+                            textToolbar.hide()
+                            focusManager.clearFocus(force = true)
+                            editingEntry = null
+                            showEditorDialog = true
+                        },
+                        icon = Icons.Rounded.Add,
+                        modifier = Modifier.fillMaxWidth().height(44.dp).testTag("add_password_button")
+                    )
+                    copiedNotice?.let { notice ->
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+                            Text(notice, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                        }
                     }
                 }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    placeholder = { Text(pick(isAr, "بحث", "Search"), fontSize = 14.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                BayanPrimaryButton(
-                    text = pick(isAr, "حساب جديد", "New Account"),
-                    onClick = {
-                        textToolbar.hide()
-                        focusManager.clearFocus(force = true)
-                        editingEntry = null
-                        showEditorDialog = true
-                    },
-                    icon = Icons.Rounded.Add,
-                    modifier = Modifier.fillMaxWidth().height(44.dp).testTag("add_password_button")
-                )
-                copiedNotice?.let { notice ->
-                    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Text(notice, color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            }
+
+            if (filtered.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "password_empty") {
+                    BayanCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(painter = painterResource(com.example.R.drawable.ic_password_manager), contentDescription = null,
+                                tint = Color.Unspecified, modifier = Modifier.size(40.dp))
+                            Text(
+                                text = if (searchQuery.isBlank()) pick(isAr, "خزنة كلمات المرور فارغة", "Your Password Vault is Empty")
+                                    else pick(isAr, "لا توجد نتائج", "No results"),
+                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold
+                            )
+                            if (searchQuery.isBlank()) {
+                                Text(pick(isAr,
+                                    "احفظ مواقعك وحساباتك هنا لإدراج اسم المستخدم وكلمة المرور بضغطة واحدة من لوحة المفاتيح.",
+                                    "Save your accounts here to insert usernames and passwords in one tap from the keyboard."),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Button(onClick = { editingEntry = null; showEditorDialog = true }, shape = RoundedCornerShape(12.dp)) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(pick(isAr, "إضافة أول حساب", "Add First Account"))
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(filtered, key = { "pw_${it.id}" }) { entry ->
+                    Surface(
+                        onClick = {
+                            textToolbar.hide()
+                            focusManager.clearFocus(force = true)
+                            inspectingEntryId = entry.id
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 124.dp).testTag("password_card_${entry.id}")
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    ServiceBrandIcon(brand = entry.brand, localIconPath = entry.localIconPath, size = 36.dp)
+                                    Spacer(Modifier.weight(1f))
+                                    Icon(Icons.Rounded.KeyboardArrowDown,
+                                        contentDescription = pick(isAr, "عرض الحساب", "Inspect credentials"),
+                                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                }
+                                Text(entry.siteName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (entry.siteUrl.isNotBlank()) {
+                                    Text(entry.siteUrl, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (entry.username.isNotBlank() && entry.username != entry.siteName) {
+                                    Text(entry.username, style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
 
-        if (filtered.isEmpty()) {
-            item {
-                BayanCard(
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(com.example.R.drawable.ic_password_manager),
-                            contentDescription = null,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Text(
-                            text = pick(isAr, "خزنة كلمات المرور فارغة", "Your Password Vault is Empty"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = pick(
-                                isAr,
-                                "احفظ مواقعك وحساباتك هنا لإدراج اسم المستخدم وكلمة المرور بضغطة واحدة من لوحة المفاتيح.",
-                                "Save your accounts here to insert usernames and passwords in one tap from the keyboard."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Button(
-                            onClick = {
-                                editingEntry = null
-                                showEditorDialog = true
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(pick(isAr, "إضافة أول حساب", "Add First Account"))
-                        }
+@Composable
+private fun PasswordLockSettingsDialog(isAr: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * .82f).dp
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 4.dp,
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(.92f).heightIn(max = maxHeight).testTag("vault_settings_dialog")
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp))
+                    Text(pick(isAr, "إعدادات قفل الخزنة", "Vault lock settings"),
+                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("vault_settings_close")) {
+                        Icon(Icons.Rounded.Close, contentDescription = pick(isAr, "إغلاق", "Close"))
                     }
                 }
-            }
-        } else {
-            items(filtered.size, key = { "pw_${filtered[it].id}" }) { entryIndex ->
-                val entry = filtered[entryIndex]
-                Surface(
-                            onClick = {
-                                textToolbar.hide()
-                                focusManager.clearFocus(force = true)
-                                inspectingEntryId = entry.id
-                            },
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier
-                                .widthIn(max = 680.dp)
-                                .fillMaxWidth()
-                                .testTag("password_card_${entry.id}")
-                        ) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    ServiceBrandIcon(brand = entry.brand, localIconPath = entry.localIconPath, size = 38.dp)
-                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = entry.siteName,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.End,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (entry.siteUrl.isNotBlank()) {
-                                        Text(
-                                            text = entry.siteUrl,
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.End,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                        if (entry.username.isNotBlank() && entry.username != entry.siteName) {
-                                            Text(entry.username, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Inspect credentials", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    content()
+                }
             }
         }
     }

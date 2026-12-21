@@ -44,7 +44,7 @@ private val BayanDarkColorScheme = darkColorScheme(
 )
 
 private val BayanLightColorScheme = lightColorScheme(
-    primary = Color(0xFF659BF5),
+    primary = Color(0xFF386BC2),
     onPrimary = CrispWhite,
     primaryContainer = Color(0xFF659BF5).copy(alpha = 0.16f),
     onPrimaryContainer = LightOnPrimaryContainer,

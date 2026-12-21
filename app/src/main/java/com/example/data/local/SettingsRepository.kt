@@ -16,6 +16,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AiProviderConfig
+import com.example.data.model.normalizeDecorationOrder
+import com.example.data.model.moveDecorationStyle as reorderedDecorationStyle
 import com.example.data.model.AiProviderType
 import com.example.data.model.AppBackgroundStyle
 import com.example.data.model.BuiltinBotAction
@@ -202,6 +204,7 @@ class SettingsRepository(private val context: Context) {
         val TB_SHOW_EMOJI = booleanPreferencesKey("tb_show_emoji")
         val TB_SHOW_SETTINGS = booleanPreferencesKey("tb_show_settings")
         val DECORATION_STYLE_INDEX = intPreferencesKey("decoration_style_index")
+        val DECORATION_ORDER = stringPreferencesKey("decoration_order")
         val DECORATION_ENABLED = booleanPreferencesKey("decoration_enabled")
         val CHAT_SESSIONS = stringPreferencesKey("chat_sessions")
         val CHAT_SHOW_REASONING = booleanPreferencesKey("chat_show_reasoning")
@@ -519,6 +522,25 @@ class SettingsRepository(private val context: Context) {
                 }.toMap()
             }.getOrDefault(emptyMap())
         )
+    }
+
+    private val decorationStyleCount: Int by lazy {
+        context.resources.getStringArray(com.example.R.array.arabic_decoration_list).size
+    }
+
+    private fun readDecorationOrder(raw: String?): List<Int> = normalizeDecorationOrder(
+        raw.orEmpty().split(",").mapNotNull { it.trim().toIntOrNull() }, decorationStyleCount
+    )
+
+    val decorationOrderFlow: Flow<List<Int>> = context.bayanDataStore.data.map { prefs ->
+        readDecorationOrder(prefs[Keys.DECORATION_ORDER])
+    }
+
+    suspend fun moveDecorationStyle(styleId: Int, position: Int) {
+        context.bayanDataStore.edit { prefs ->
+            val current = readDecorationOrder(prefs[Keys.DECORATION_ORDER])
+            prefs[Keys.DECORATION_ORDER] = reorderedDecorationStyle(current, styleId, position).joinToString(",")
+        }
     }
 
     val decorationStyleIndexFlow: Flow<Int> = context.bayanDataStore.data.map { prefs ->
@@ -1165,7 +1187,7 @@ class SettingsRepository(private val context: Context) {
         Keys.TB_HIDDEN_CONTROLS, Keys.TB_ICON_OVERRIDES, Keys.TB_SHOW_PROOFREAD, Keys.TB_SHOW_BOTS,
         Keys.TB_SHOW_CLIPBOARD, Keys.TB_SHOW_QUICK_TOOLS, Keys.TB_SHOW_VOICE, Keys.TB_SHOW_PASSWORDS,
         Keys.TB_SHOW_TRANSLATE, Keys.TB_SHOW_EMOJI, Keys.TB_SHOW_SETTINGS, Keys.BOT_TOOLBAR_ORDER,
-        Keys.BOT_ACTION_ORDER, Keys.BOT_ACTION_HIDDEN, Keys.DECORATION_ENABLED, Keys.DECORATION_STYLE_INDEX,
+        Keys.BOT_ACTION_ORDER, Keys.BOT_ACTION_HIDDEN, Keys.DECORATION_ENABLED, Keys.DECORATION_STYLE_INDEX, Keys.DECORATION_ORDER,
         Keys.GP_ENABLED, Keys.GP_MODE, Keys.GP_CHAR_SPEED, Keys.GP_WORD_SPEED, Keys.GP_SPACE_RHYTHM,
         Keys.GP_ARROW_SPEED, Keys.GP_NATURAL_PULSE, Keys.GP_BREATH_INTENSITY, Keys.GP_CHARS_BEFORE_BREATH,
         Keys.GP_BREATH_DURATION, Keys.GP_START_DELAY

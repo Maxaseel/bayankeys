@@ -109,6 +109,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import com.example.ui.theme.keyboardColorScheme
+import com.example.ui.theme.readableColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -125,6 +129,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Rect
@@ -209,6 +216,8 @@ import com.example.data.model.KeyButtonShape
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardSizeConfig
 import com.example.data.model.KeyboardToolbarButtonStyle
+import com.example.data.model.ToolbarStyleFamily
+import com.example.data.model.ToolbarStyleCategory
 import com.example.data.model.KeyboardThemeConfig
 import com.example.data.model.NumberRowStyle
 import com.example.data.model.OneHandedMode
@@ -287,6 +296,7 @@ data class KeyboardUiState(
     val isCapsLocked: Boolean = false,
     val panel: KeyboardPanel = KeyboardPanel.KEYS,
     val decorationStyleIndex: Int = 0,
+    val decorationOrder: List<Int> = emptyList(),
     val decorationEnabled: Boolean = true,
     val customizeTabIndex: Int = 0,
     val suggestions: List<SuggestionCandidate> = emptyList(),
@@ -394,6 +404,7 @@ fun BayanKeyboardView(
     onClipboardSearchQueryChange: (String) -> Unit = {},
     onOpenSettings: () -> Unit,
     onDecorationStyleSelected: (Int) -> Unit = {},
+    onMoveDecorationStyle: (Int, Int) -> Unit = { _, _ -> },
     onToggleDecorationEnabled: (Boolean) -> Unit = {},
     onCommitEmoji: (String) -> Unit = onKeyText,
     vaultLock: Boolean? = false,
@@ -437,6 +448,9 @@ fun BayanKeyboardView(
         if (state.panel != KeyboardPanel.KEYS) commaQuickActionsOpen = false
     }
 
+    val keyboardColors = remember(palette) { keyboardColorScheme(palette) }
+    MaterialTheme(colorScheme = keyboardColors) {
+    CompositionLocalProvider(LocalContentColor provides keyboardColors.onBackground) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -899,6 +913,8 @@ fun BayanKeyboardView(
                     ArabicDecorationPanel(
                         styles = decorationStyles,
                         selectedIndex = state.decorationStyleIndex,
+                        order = state.decorationOrder,
+                        onMove = onMoveDecorationStyle,
                         decorationEnabled = state.decorationEnabled,
                         onToggleDecorationEnabled = onToggleDecorationEnabled,
                         palette = palette,
@@ -1035,7 +1051,8 @@ fun BayanKeyboardView(
             ) {
                 Text(
                     text = msg,
-                    color = if (state.isErrorStatus) Color.White else palette.text,
+                    color = readableColor(if (state.isErrorStatus) Color.White else palette.text,
+                        if (state.isErrorStatus) Color(0xFFEF4444).copy(alpha = 0.94f) else palette.accent.copy(alpha = 0.94f), palette.background),
                     fontSize = 11.sp,
                     fontFamily = LocalBayanFontFamily.current,
                     maxLines = 2,
@@ -1147,6 +1164,8 @@ fun BayanKeyboardView(
                 }
             }
         }
+    }
+    }
     }
 }
 
@@ -1314,7 +1333,8 @@ private fun KeyboardToolbar(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Undo,
                             contentDescription = if (state.activeLanguage == KeyboardLanguage.ARABIC) "تراجع" else "Undo",
-                            tint = Color.White, modifier = Modifier.size(18.dp * sizeConfig.toolbarIconScale))
+                            tint = toolbarStyleContentColor(sizeConfig.toolbarButtonStyle, palette),
+                            modifier = Modifier.size(18.dp * sizeConfig.toolbarIconScale))
                     }
                 }
                 is BotToolbarEntry.Group -> {
@@ -1415,19 +1435,16 @@ private fun KeyboardToolbar(
                     }
 
                     ToolbarAction.BOTS -> {
-                        val btnSize = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
                         val active = state.panel == KeyboardPanel.BOTS
-                        ToolbarBotIconButton(
+                        ToolbarIconButton(
                             icon = customIcon ?: Icons.Rounded.SmartToy,
                             contentDescription = "AI Bots Assistant",
-                            iconColor = if (active) Color.White else Color(0xFF4F8FF7),
                             active = active,
-                            enabled = true,
-                            size = btnSize,
-                            iconSize = (if (isPreviewMode) 15f else 18f).dp * sizeConfig.toolbarIconScale,
-                            style = sizeConfig.toolbarButtonStyle,
                             palette = palette,
-                            transparentBackground = true,
+                            isPreviewMode = isPreviewMode,
+                            iconScale = sizeConfig.toolbarIconScale,
+                            style = sizeConfig.toolbarButtonStyle,
+                            showActiveIndicator = true,
                             onClick = {
                                 onPanelChange(
                                     if (active) KeyboardPanel.KEYS else KeyboardPanel.BOTS
@@ -1796,6 +1813,45 @@ private fun KeyboardQuickToolbarRow(
     }
 }
 
+private fun extraToolbarShape(style: KeyboardToolbarButtonStyle): androidx.compose.ui.graphics.Shape =
+    when (style.appearance?.family) {
+        ToolbarStyleFamily.CIRCLE, ToolbarStyleFamily.OUTLINE_CIRCLE -> CircleShape
+        ToolbarStyleFamily.SQUARE, ToolbarStyleFamily.VINTAGE -> RoundedCornerShape(3.dp)
+        ToolbarStyleFamily.CAPSULE -> RoundedCornerShape(percent = 50)
+        ToolbarStyleFamily.OUTLINE_ROUNDED -> RoundedCornerShape(11.dp)
+        ToolbarStyleFamily.SOFT -> RoundedCornerShape(16.dp)
+        ToolbarStyleFamily.DARK -> RoundedCornerShape(7.dp)
+        ToolbarStyleFamily.LIGHT -> RoundedCornerShape(topStart = 16.dp, topEnd = 6.dp, bottomEnd = 16.dp, bottomStart = 6.dp)
+        ToolbarStyleFamily.CHAMFER -> DoubleChamferKeyShape
+        null -> RoundedCornerShape(9.dp)
+    }
+
+internal fun extraToolbarFill(style: KeyboardToolbarButtonStyle, palette: ResolvedKeyboardPalette?, active: Boolean = false): Color {
+    val spec = requireNotNull(style.appearance)
+    val tone = Color(spec.colorArgb)
+    val key = palette?.key ?: Color(0xFF252A34)
+    val base = when (spec.family) {
+        ToolbarStyleFamily.CIRCLE, ToolbarStyleFamily.SQUARE, ToolbarStyleFamily.CAPSULE, ToolbarStyleFamily.CHAMFER -> tone
+        ToolbarStyleFamily.OUTLINE_CIRCLE, ToolbarStyleFamily.OUTLINE_ROUNDED -> key
+        ToolbarStyleFamily.SOFT -> lerp(key, tone, .30f)
+        ToolbarStyleFamily.DARK -> lerp(Color(0xFF111923), tone, .32f)
+        ToolbarStyleFamily.LIGHT -> lerp(Color(0xFFFFFAF2), tone, .20f)
+        ToolbarStyleFamily.VINTAGE -> lerp(key, tone, .35f)
+    }
+    return if (active) lerp(base, if (base.luminance() > .45f) Color.Black else Color.White, .14f) else base
+}
+
+private fun extraToolbarBorder(style: KeyboardToolbarButtonStyle, palette: ResolvedKeyboardPalette?): BorderStroke? {
+    val spec = style.appearance ?: return null
+    val base = extraToolbarFill(style, palette)
+    val tone = readableColor(Color(spec.colorArgb), base, palette?.background ?: Color(0xFF151922))
+    return when (spec.family) {
+        ToolbarStyleFamily.OUTLINE_CIRCLE, ToolbarStyleFamily.OUTLINE_ROUNDED -> BorderStroke(1.5.dp, tone)
+        ToolbarStyleFamily.VINTAGE, ToolbarStyleFamily.LIGHT, ToolbarStyleFamily.CHAMFER -> BorderStroke(1.dp, tone.copy(alpha = .8f))
+        else -> null
+    }
+}
+
 private fun toolbarStyleShape(style: KeyboardToolbarButtonStyle): androidx.compose.ui.graphics.Shape = when (style) {
     KeyboardToolbarButtonStyle.BLUE_CIRCLES, KeyboardToolbarButtonStyle.THEME_CIRCLES -> CircleShape
     KeyboardToolbarButtonStyle.CLASSIC -> RoundedCornerShape(9.dp)
@@ -1816,6 +1872,7 @@ private fun toolbarStyleShape(style: KeyboardToolbarButtonStyle): androidx.compo
     KeyboardToolbarButtonStyle.INDUSTRIAL_CONTROL -> DoubleChamferKeyShape
     KeyboardToolbarButtonStyle.AURORA_FLOW -> RoundedCornerShape(16.dp)
     KeyboardToolbarButtonStyle.NEO_TERMINAL -> RoundedCornerShape(4.dp)
+    else -> extraToolbarShape(style)
 }
 
 private fun toolbarStyleColor(
@@ -1851,6 +1908,7 @@ private fun toolbarStyleColor(
         else if (palette?.isDark == true) Color(0xFF24364A) else Color(0xFFE3EDF5)
     KeyboardToolbarButtonStyle.NEO_TERMINAL -> if (active) Color(0xFF00FF88).copy(alpha = .18f)
         else if (palette?.isDark == true) Color(0xFF07120E) else Color(0xFFE8F4EC)
+    else -> extraToolbarFill(style, palette, active)
 }
 
 private fun toolbarGoldColor(style: KeyboardToolbarButtonStyle, palette: ResolvedKeyboardPalette?): Color {
@@ -1865,19 +1923,19 @@ private fun toolbarGoldColor(style: KeyboardToolbarButtonStyle, palette: Resolve
     }
 }
 
-private fun toolbarStyleContentColor(
+internal fun toolbarStyleContentColor(
     style: KeyboardToolbarButtonStyle,
     palette: ResolvedKeyboardPalette,
     neonColor: Color = Color(0xFF39DCCB),
     active: Boolean = false
-): Color =
-    when (style) {
+): Color {
+    val preferred = when (style) {
         KeyboardToolbarButtonStyle.CLASSIC,
         KeyboardToolbarButtonStyle.SOFT_KEYS,
         KeyboardToolbarButtonStyle.GLASS,
         KeyboardToolbarButtonStyle.OUTLINE -> palette.text
-        KeyboardToolbarButtonStyle.BLUE_CIRCLES,
-        KeyboardToolbarButtonStyle.THEME_CIRCLES -> Color.White
+        KeyboardToolbarButtonStyle.BLUE_CIRCLES -> readableColor(Color.White, KeyboardToolbarButtonColor, palette.background)
+        KeyboardToolbarButtonStyle.THEME_CIRCLES -> readableColor(Color.White, palette.accent, palette.background)
         KeyboardToolbarButtonStyle.NEON -> neonColor
         KeyboardToolbarButtonStyle.GOLD_CHAMPAGNE,
         KeyboardToolbarButtonStyle.GOLD_OUTLINE,
@@ -1892,7 +1950,20 @@ private fun toolbarStyleContentColor(
         KeyboardToolbarButtonStyle.INDUSTRIAL_CONTROL -> if (active) Color(0xFF86EFAC) else palette.text
         KeyboardToolbarButtonStyle.AURORA_FLOW -> if (active) Color(0xFFECFEFF) else palette.text
         KeyboardToolbarButtonStyle.NEO_TERMINAL -> if (active) Color(0xFF00FF88) else palette.text
+        else -> when (style.appearance?.family) {
+            ToolbarStyleFamily.OUTLINE_CIRCLE, ToolbarStyleFamily.OUTLINE_ROUNDED,
+            ToolbarStyleFamily.SOFT, ToolbarStyleFamily.VINTAGE -> Color(requireNotNull(style.appearance).colorArgb)
+            else -> Color.White
+        }
     }
+    // Gradient styles have their own backgrounds; retain their existing color choices.
+    return when (style) {
+        KeyboardToolbarButtonStyle.CYBER_GLASS, KeyboardToolbarButtonStyle.TITANIUM_DECK,
+        KeyboardToolbarButtonStyle.HOLOGRAPHIC, KeyboardToolbarButtonStyle.SOFT_MORPH,
+        KeyboardToolbarButtonStyle.AURORA_FLOW -> preferred
+        else -> readableColor(preferred, toolbarStyleColor(style, palette, active), palette.background)
+    }
+}
 
 private fun toolbarStyleBorder(
     style: KeyboardToolbarButtonStyle,
@@ -1915,7 +1986,7 @@ private fun toolbarStyleBorder(
     KeyboardToolbarButtonStyle.INDUSTRIAL_CONTROL -> BorderStroke(1.5.dp, if (palette.isDark) Color(0xFF64748B) else Color(0xFF475569))
     KeyboardToolbarButtonStyle.AURORA_FLOW -> BorderStroke(1.dp, if (palette.isDark) Color(0xFF67E8F9).copy(alpha = .52f) else Color(0xFF7C3AED).copy(alpha = .40f))
     KeyboardToolbarButtonStyle.NEO_TERMINAL -> BorderStroke(1.dp, if (palette.isDark) Color(0xFF00FF88).copy(alpha = .82f) else Color(0xFF087F5B).copy(alpha = .80f))
-    else -> null
+    else -> extraToolbarBorder(style, palette)
 }
 
 private fun Modifier.toolbarStyleBorder(
@@ -1939,7 +2010,7 @@ private fun Modifier.toolbarStyleBorder(
     KeyboardToolbarButtonStyle.INDUSTRIAL_CONTROL -> border(1.5.dp, if (palette?.isDark == true) Color(0xFF64748B) else Color(0xFF475569), toolbarStyleShape(style))
     KeyboardToolbarButtonStyle.AURORA_FLOW -> border(1.dp, if (palette?.isDark == true) Color(0xFF67E8F9).copy(alpha = .52f) else Color(0xFF7C3AED).copy(alpha = .40f), toolbarStyleShape(style))
     KeyboardToolbarButtonStyle.NEO_TERMINAL -> border(1.dp, if (palette?.isDark == true) Color(0xFF00FF88).copy(alpha = .82f) else Color(0xFF087F5B).copy(alpha = .80f), toolbarStyleShape(style))
-    else -> this
+    else -> extraToolbarBorder(style, palette)?.let { border(it, toolbarStyleShape(style)) } ?: this
 }
 
 private fun toolbarStyleElevation(style: KeyboardToolbarButtonStyle): Dp = when (style) {
@@ -1961,7 +2032,6 @@ private fun ToolbarBotIconButton(
     iconSize: Dp,
     style: KeyboardToolbarButtonStyle,
     palette: ResolvedKeyboardPalette,
-    transparentBackground: Boolean = false,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1979,9 +2049,9 @@ private fun ToolbarBotIconButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.52f
             }
-            .then(if (transparentBackground) Modifier else Modifier.toolbarStyleBackground(style, palette, active))
+            .toolbarStyleBackground(style, palette, active)
             .toolbarStyleBorder(style, palette)
-            .then(if (transparentBackground) Modifier else Modifier.toolbarBotAccentBorder(style, iconColor))
+            .toolbarBotAccentBorder(style, iconColor)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -1993,7 +2063,7 @@ private fun ToolbarBotIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = iconColor,
+            tint = readableColor(iconColor, toolbarStyleColor(style, palette, active), palette.background),
             modifier = Modifier.size(iconSize)
         )
         if (
@@ -2142,6 +2212,7 @@ private fun ToolbarIconButton(
     iconScale: Float,
     fixedBlueCircle: Boolean = false,
     style: KeyboardToolbarButtonStyle = KeyboardToolbarButtonStyle.BLUE_CIRCLES,
+    showActiveIndicator: Boolean = false,
     onClick: () -> Unit
 ) {
     val size = if (isPreviewMode) 28.dp else KeyboardToolbarButtonSize
@@ -2178,15 +2249,7 @@ private fun ToolbarIconButton(
                     KeyboardToolbarButtonStyle.SOFT_KEYS,
                     KeyboardToolbarButtonStyle.GLASS,
                     KeyboardToolbarButtonStyle.OUTLINE -> Color.Unspecified
-                    KeyboardToolbarButtonStyle.GOLD_CHAMPAGNE,
-                    KeyboardToolbarButtonStyle.GOLD_OUTLINE,
-                    KeyboardToolbarButtonStyle.GOLD_CAPSULE,
-                    KeyboardToolbarButtonStyle.GOLD_BRONZE,
-                    KeyboardToolbarButtonStyle.GOLD_MINIMAL -> toolbarGoldColor(buttonStyle, palette)
-                    KeyboardToolbarButtonStyle.CYBER_GLASS,
-                    KeyboardToolbarButtonStyle.HOLOGRAPHIC,
-                    KeyboardToolbarButtonStyle.AURORA_FLOW -> toolbarStyleContentColor(buttonStyle, palette)
-                    else -> Color.White
+                    else -> toolbarStyleContentColor(buttonStyle, palette, active = active)
                 },
                 modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
             )
@@ -2198,11 +2261,19 @@ private fun ToolbarIconButton(
                     KeyboardToolbarButtonStyle.CLASSIC,
                     KeyboardToolbarButtonStyle.SOFT_KEYS,
                     KeyboardToolbarButtonStyle.GLASS,
-                    KeyboardToolbarButtonStyle.OUTLINE -> if (active) palette.accent else palette.text.copy(alpha = 0.85f)
+                    KeyboardToolbarButtonStyle.OUTLINE -> readableColor(
+                        if (active) palette.accent else palette.text.copy(alpha = 0.85f),
+                        toolbarStyleColor(buttonStyle, palette, active), palette.background
+                    )
                     else -> toolbarStyleContentColor(buttonStyle, palette, active = active)
                 },
                 modifier = Modifier.size((if (isPreviewMode) 15f else 18f).dp * iconScale)
             )
+        }
+        if (active && showActiveIndicator) {
+            Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(4.dp).clip(CircleShape)
+                .background(toolbarStyleContentColor(buttonStyle, palette, active = true))
+                .testTag("bot_assistant_active_indicator"))
         }
     }
 }
@@ -2504,6 +2575,36 @@ private class CommaQuickActionsPositionProvider(
     }
 }
 
+internal data class KeyboardKeyColors(val background: Color, val foreground: Color)
+
+/** Match the glyph to the key itself, including translucent pressed and shift states. */
+internal fun resolveKeyboardKeyColors(
+    spec: KeySpec, palette: ResolvedKeyboardPalette,
+    isShifted: Boolean, isCapsLocked: Boolean, isPressed: Boolean
+): KeyboardKeyColors {
+    val noBg = palette.keyShape == KeyButtonShape.NO_BACKGROUND
+    val base = when (spec.kind) {
+        KeyKind.ENTER -> palette.accent
+        KeyKind.SHIFT -> when {
+            isShifted || isCapsLocked -> palette.accent.copy(alpha = 0.35f)
+            noBg -> Color.Transparent
+            else -> palette.specialKey
+        }
+        KeyKind.BACKSPACE, KeyKind.SYMBOLS_TOGGLE, KeyKind.NUMBER_PAD_TOGGLE,
+        KeyKind.LANGUAGE_SWITCH, KeyKind.EMOJI, KeyKind.EMOJI_COMMA, KeyKind.OPERATOR ->
+            if (noBg) Color.Transparent else palette.accent
+        KeyKind.CHARACTER -> if (noBg) Color.Transparent else palette.keyColorFor(spec.label)
+        KeyKind.SPACE -> if (noBg) Color.Transparent else palette.key
+    }
+    val background = if (isPressed) palette.accent.copy(alpha = 0.35f) else base
+    val desired = when {
+        spec.kind == KeyKind.SHIFT && isCapsLocked && spec.label == "⇧" -> palette.accent
+        spec.kind == KeyKind.ENTER -> Color.White
+        else -> palette.text
+    }
+    return KeyboardKeyColors(background, readableColor(desired, background, palette.background))
+}
+
 @Composable
 private fun KeyboardKeyButton(
     spec: KeySpec,
@@ -2575,22 +2676,11 @@ private fun KeyboardKeyButton(
     }
 
     val noBg = palette.keyShape == KeyButtonShape.NO_BACKGROUND
-    val bgColor = when (spec.kind) {
-        KeyKind.ENTER -> palette.accent
-        KeyKind.SHIFT -> when {
-            isShifted || isCapsLocked -> palette.accent.copy(alpha = 0.35f)
-            noBg -> Color.Transparent
-            else -> palette.specialKey
-        }
-        KeyKind.BACKSPACE, KeyKind.SYMBOLS_TOGGLE, KeyKind.NUMBER_PAD_TOGGLE, KeyKind.LANGUAGE_SWITCH, KeyKind.EMOJI, KeyKind.EMOJI_COMMA, KeyKind.OPERATOR ->
-            if (noBg) Color.Transparent else palette.accent
-        KeyKind.CHARACTER -> if (noBg) Color.Transparent else palette.keyColorFor(spec.label)
-        KeyKind.SPACE -> if (noBg) Color.Transparent else palette.key
-    }.let { base ->
-        if (isPressed) palette.accent.copy(alpha = 0.35f) else base
+    val keyColors = remember(spec, palette, isShifted, isCapsLocked, isPressed) {
+        resolveKeyboardKeyColors(spec, palette, isShifted, isCapsLocked, isPressed)
     }
-
-    val fgColor = if (spec.kind == KeyKind.ENTER) Color.White else palette.text
+    val bgColor = keyColors.background
+    val fgColor = keyColors.foreground
     val shape = when (palette.keyShape) {
         KeyButtonShape.SHARP_SQUARE -> RoundedCornerShape(3.dp)
         KeyButtonShape.ROUNDED -> RoundedCornerShape(palette.cornerRadiusDp.dp)
@@ -2780,7 +2870,7 @@ private fun KeyboardKeyButton(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowUp,
                         contentDescription = "Shift",
-                        tint = if (isCapsLocked) palette.accent else fgColor,
+                        tint = fgColor,
                         modifier = Modifier.size(if (isPreviewMode) 18.dp else 22.dp)
                     )
                 } else {
@@ -2797,7 +2887,7 @@ private fun KeyboardKeyButton(
             KeyKind.SPACE -> {
                 Text(
                     text = spec.label,
-                    color = fgColor.copy(alpha = 0.65f),
+                    color = readableColor(fgColor.copy(alpha = 0.65f), bgColor, palette.background),
                     fontSize = (fontSp * 0.68f).sp,
                     fontFamily = LocalBayanFontFamily.current,
                     maxLines = 1
@@ -2835,7 +2925,7 @@ private fun KeyboardKeyButton(
                     if (spec.longPressChars.isNotEmpty() && !isPreviewMode && !isQuickActionsTrigger) {
                         Text(
                             text = displayLongPressVariant(spec.longPressChars.first()),
-                            color = palette.text.copy(alpha = 0.78f),
+                            color = readableColor(palette.text.copy(alpha = 0.78f), bgColor, palette.background),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = LocalBayanFontFamily.current,
@@ -2851,6 +2941,7 @@ private fun KeyboardKeyButton(
 
         // Show all long-press variants in a scrollable popup, outside the clipped key bounds.
         if (showLongPressOptions && spec.longPressChars.isNotEmpty()) {
+            val popupColor = if (palette.isDark) Color(0xFF182235) else Color(0xFFF8FAFC)
             Popup(
                 alignment = Alignment.TopCenter,
                 offset = IntOffset(0, -popupHeightPx.toInt()),
@@ -2858,8 +2949,8 @@ private fun KeyboardKeyButton(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (palette.isDark) Color(0xFF182235) else Color(0xFFF8FAFC),
-                    contentColor = palette.text,
+                    color = popupColor,
+                    contentColor = readableColor(palette.text, popupColor),
                     shadowElevation = 6.dp
                 ) {
                     LazyVerticalGrid(
@@ -2887,7 +2978,9 @@ private fun KeyboardKeyButton(
                                 ) {
                                     Text(
                                         text = displayLongPressVariant(variant),
-                                        color = palette.text,
+                                        color = readableColor(palette.text,
+                                            if (index == selectedLongPressIndex) palette.accent.copy(alpha = 0.22f) else Color.Transparent,
+                                            popupColor),
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -4340,7 +4433,7 @@ private fun KeyboardTranslateTargetPanel(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = lang.labelAr,
-                                color = if (isSelected) Color.White else palette.text,
+                                color = readableColor(if (isSelected) Color.White else palette.text, if (isSelected) palette.accent else palette.key, palette.background),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = LocalBayanFontFamily.current,
@@ -4349,7 +4442,7 @@ private fun KeyboardTranslateTargetPanel(
                             )
                             Text(
                                 text = lang.labelEn,
-                                color = if (isSelected) Color.White.copy(alpha = 0.85f) else palette.text.copy(alpha = 0.65f),
+                                color = readableColor(if (isSelected) Color.White else palette.text, if (isSelected) palette.accent else palette.key, palette.background),
                                 fontSize = 10.sp,
                                 fontFamily = LocalBayanFontFamily.current,
                                 maxLines = 1,
@@ -4460,6 +4553,7 @@ private fun KeyboardToolbarCustomizePanel(
     var activeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var choosingIconKey by remember { mutableStateOf<String?>(null) }
     var botOrderExpanded by remember { mutableStateOf(false) }
+    var toolbarStyleCategory by remember { mutableStateOf<ToolbarStyleCategory?>(null) }
     val toolbarRows = remember(config.order) { config.order.chunked(2) }
 
     val iconKey = choosingIconKey
@@ -4510,7 +4604,7 @@ private fun KeyboardToolbarCustomizePanel(
                 ) {
                     Text(
                         text = title,
-                        color = if (selected) Color.White else palette.text,
+                        color = readableColor(if (selected) Color.White else palette.text, if (selected) palette.accent else palette.specialKey, palette.background),
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = LocalBayanFontFamily.current,
@@ -4593,7 +4687,7 @@ private fun KeyboardToolbarCustomizePanel(
                                     ) {
                                         Text(
                                             text = style.labelAr,
-                                            color = if (selected) Color.White else palette.text,
+                                            color = readableColor(if (selected) Color.White else palette.text, if (selected) palette.accent else palette.specialKey, palette.background),
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = LocalBayanFontFamily.current
@@ -4613,13 +4707,47 @@ private fun KeyboardToolbarCustomizePanel(
                     ) {
                         Text("مظهر شريط الأدوات", color = palette.text, fontSize = 12.sp,
                             fontWeight = FontWeight.Bold, fontFamily = LocalBayanFontFamily.current)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(KeyboardToolbarButtonStyle.entries) { style ->
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val categories = listOf(
+                                null to (if (isArabicUi) "الكل" else "All"),
+                                ToolbarStyleCategory.CLASSIC to (if (isArabicUi) "كلاسيكي" else "Classic"),
+                                ToolbarStyleCategory.SOFT to (if (isArabicUi) "هادئ" else "Soft"),
+                                ToolbarStyleCategory.MODERN to (if (isArabicUi) "عصري" else "Modern")
+                            )
+                            items(categories, key = { it.first?.name ?: "all" }) { (category, title) ->
+                                val categorySelected = toolbarStyleCategory == category
+                                val background = if (categorySelected) palette.accent else palette.specialKey
+                                Box(
+                                    Modifier.clip(RoundedCornerShape(8.dp)).background(background)
+                                        .clickable { toolbarStyleCategory = category }
+                                        .testTag("toolbar_style_category_${category?.name ?: "all"}")
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(title, color = readableColor(if (categorySelected) Color.White else palette.text,
+                                        background, palette.key), fontSize = 10.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                        val availableStyles = KeyboardToolbarButtonStyle.entries.filter { style ->
+                            val category = style.appearance?.category ?: when (style) {
+                                KeyboardToolbarButtonStyle.CLASSIC, KeyboardToolbarButtonStyle.GOLD_CHAMPAGNE,
+                                KeyboardToolbarButtonStyle.GOLD_OUTLINE, KeyboardToolbarButtonStyle.GOLD_CAPSULE,
+                                KeyboardToolbarButtonStyle.GOLD_BRONZE, KeyboardToolbarButtonStyle.GOLD_MINIMAL -> ToolbarStyleCategory.CLASSIC
+                                KeyboardToolbarButtonStyle.SOFT_KEYS, KeyboardToolbarButtonStyle.GLASS,
+                                KeyboardToolbarButtonStyle.SOFT_MORPH -> ToolbarStyleCategory.SOFT
+                                else -> ToolbarStyleCategory.MODERN
+                            }
+                            toolbarStyleCategory == null || toolbarStyleCategory == category
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("toolbar_styles_list")) {
+                            items(availableStyles, key = { it.id }) { style ->
                                 val selected = sizeConfig.toolbarButtonStyle == style
                                 Column(
                                     modifier = Modifier.width(112.dp).clip(RoundedCornerShape(9.dp))
                                         .background(if (selected) palette.accent.copy(alpha = .22f) else palette.specialKey)
                                         .clickable { onUpdateSizeConfig { it.copy(toolbarButtonStyle = style) } }
+                                        .testTag("toolbar_style_${style.id}")
                                         .padding(horizontal = 5.dp, vertical = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -4644,13 +4772,17 @@ private fun KeyboardToolbarCustomizePanel(
                                                 Icon(
                                                     icon,
                                                     null,
-                                                    tint = toolbarStyleContentColor(style, palette),
+                                                    tint = toolbarStyleContentColor(style, palette, active = icon == Icons.Rounded.SmartToy),
                                                     modifier = Modifier.size(11.dp)
                                                 )
                                             }
                                         }
                                     }
-                                    Text(style.labelAr, color = if (selected) palette.accent else palette.text,
+                                    Text(style.labelAr, color = readableColor(
+                                        if (selected) palette.accent else palette.text,
+                                        if (selected) palette.accent.copy(alpha = .22f) else palette.specialKey,
+                                        palette.key.compositeOver(palette.background)
+                                    ),
                                         fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis)
                                 }
@@ -4741,7 +4873,7 @@ private fun KeyboardToolbarCustomizePanel(
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = if (index > 0) Color.White else palette.text.copy(alpha = 0.32f), modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.KeyboardArrowUp, "للأعلى", tint = if (index > 0) readableColor(Color.White, palette.accent.copy(alpha = 0.86f), palette.specialKey) else palette.text.copy(alpha = 0.32f), modifier = Modifier.size(18.dp))
                                 }
                                 Box(
                                     modifier = Modifier
@@ -4758,7 +4890,7 @@ private fun KeyboardToolbarCustomizePanel(
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = if (index < builtinBotOrder.lastIndex) Color.White else palette.text.copy(alpha = 0.32f), modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.KeyboardArrowDown, "للأسفل", tint = if (index < builtinBotOrder.lastIndex) readableColor(Color.White, palette.accent.copy(alpha = 0.86f), palette.specialKey) else palette.text.copy(alpha = 0.32f), modifier = Modifier.size(18.dp))
                                 }
                                 Box(
                                     modifier = Modifier
@@ -4983,7 +5115,7 @@ private fun KeyboardToolbarCustomizePanel(
                                     ) {
                                         Text(
                                             text = if (visible) "مفعّل" else "مخفي",
-                                            color = if (visible) Color.White else palette.text.copy(alpha = 0.7f),
+                                            color = if (visible) readableColor(Color.White, palette.accent, palette.key) else palette.text.copy(alpha = 0.7f),
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = LocalBayanFontFamily.current
@@ -5007,7 +5139,7 @@ private fun KeyboardToolbarCustomizePanel(
                                         ) {
                                             Icon(Icons.Rounded.Edit,
                                                 contentDescription = if (isArabicUi) "تغيير أيقونة ${action.labelAr}" else "Change ${action.labelEn} icon",
-                                                tint = Color.White, modifier = Modifier.size(16.dp))
+                                                tint = readableColor(Color.White, palette.accent.copy(alpha = 0.9f), if (visible) palette.key else palette.specialKey.copy(alpha = 0.55f).compositeOver(palette.background)), modifier = Modifier.size(16.dp))
                                         }
                                     }
                                     Box(
@@ -5023,7 +5155,7 @@ private fun KeyboardToolbarCustomizePanel(
                                         Icon(
                                             imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                             contentDescription = if (visible) "إخفاء ${action.labelAr}" else "إظهار ${action.labelAr}",
-                                            tint = Color.White,
+                                            tint = readableColor(Color.White, palette.accent.copy(alpha = 0.9f), if (visible) palette.key else palette.specialKey.copy(alpha = 0.55f).compositeOver(palette.background)),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -5043,7 +5175,9 @@ private fun KeyboardToolbarCustomizePanel(
                                         Icon(
                                             imageVector = Icons.Rounded.ChevronLeft,
                                             contentDescription = "Move Left",
-                                            tint = Color.White.copy(alpha = if (canMoveLeft) 1f else 0.6f),
+                                            tint = readableColor(Color.White.copy(alpha = if (canMoveLeft) 1f else 0.6f),
+                                                palette.accent.copy(alpha = if (canMoveLeft) 0.9f else 0.28f),
+                                                if (visible) palette.key else palette.specialKey.copy(alpha = 0.55f).compositeOver(palette.background)),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -5071,7 +5205,9 @@ private fun KeyboardToolbarCustomizePanel(
                                         Icon(
                                             imageVector = Icons.Rounded.ChevronRight,
                                             contentDescription = "Move Right",
-                                            tint = Color.White.copy(alpha = if (canMoveRight) 1f else 0.6f),
+                                            tint = readableColor(Color.White.copy(alpha = if (canMoveRight) 1f else 0.6f),
+                                                palette.accent.copy(alpha = if (canMoveRight) 0.9f else 0.28f),
+                                                if (visible) palette.key else palette.specialKey.copy(alpha = 0.55f).compositeOver(palette.background)),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -5407,9 +5543,9 @@ private fun ResultIconButton(
 ) {
     Surface(onClick = onClick, enabled = enabled, shape = CircleShape,
         color = containerColor.copy(alpha = if (enabled) 1f else 0.45f),
-        contentColor = Color.White, modifier = Modifier.requiredSize(36.dp).testTag("result_${description}")) {
+        contentColor = readableColor(contentColor, containerColor, palette.background), modifier = Modifier.requiredSize(36.dp).testTag("result_${description}")) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = description, tint = readableColor(contentColor, containerColor, palette.background), modifier = Modifier.size(20.dp))
         }
     }
 }
@@ -5787,7 +5923,7 @@ private fun KeyboardReplyPanel(
                     onClick = { onQuickStyleChange(id) },
                     shape = RoundedCornerShape(14.dp),
                     color = if (state.replyQuickStyle == id) palette.accent else palette.specialKey,
-                    contentColor = if (state.replyQuickStyle == id) Color.White else palette.text,
+                    contentColor = readableColor(if (state.replyQuickStyle == id) Color.White else palette.text, if (state.replyQuickStyle == id) palette.accent else palette.specialKey, palette.background),
                     modifier = Modifier.weight(1f).height(30.dp)
                 ) { Box(contentAlignment = Alignment.Center) { Text(label, fontSize = 9.5.sp, fontFamily = LocalBayanFontFamily.current, maxLines = 1) } }
             }
@@ -5812,7 +5948,7 @@ private fun KeyboardReplyPanel(
                     onClick = { onLengthChange(id) },
                     shape = RoundedCornerShape(10.dp),
                     color = if (state.replyLength == id) palette.accent else palette.specialKey,
-                    contentColor = if (state.replyLength == id) Color.White else palette.text,
+                    contentColor = readableColor(if (state.replyLength == id) Color.White else palette.text, if (state.replyLength == id) palette.accent else palette.specialKey, palette.background),
                     modifier = Modifier.weight(1f)
                 ) { Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) { Text(label, fontSize = 10.sp, fontFamily = LocalBayanFontFamily.current) } }
             }
@@ -5825,7 +5961,7 @@ private fun KeyboardReplyPanel(
                     onClick = { onToneChange(id) },
                     shape = RoundedCornerShape(11.dp),
                     color = if (state.replyTone == id) palette.accent else palette.specialKey,
-                    contentColor = if (state.replyTone == id) Color.White else palette.text
+                    contentColor = readableColor(if (state.replyTone == id) Color.White else palette.text, if (state.replyTone == id) palette.accent else palette.specialKey, palette.background)
                 ) { Text(label, fontSize = 10.sp, fontFamily = LocalBayanFontFamily.current, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) }
             }
         }
@@ -5835,7 +5971,7 @@ private fun KeyboardReplyPanel(
                 onClick = if (state.isAiBusy) onStop else onGenerate,
                 shape = RoundedCornerShape(22.dp),
                 color = if (state.isAiBusy) palette.specialKey else palette.accent,
-                contentColor = if (state.isAiBusy) palette.text else Color.White,
+                contentColor = readableColor(if (state.isAiBusy) palette.text else Color.White, if (state.isAiBusy) palette.specialKey else palette.accent, palette.background),
                 modifier = Modifier.weight(1f).height(42.dp)
             ) {
                 Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {

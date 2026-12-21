@@ -333,6 +333,11 @@ class BayanInputMethodService :
             settings.gradualPasteConfigFlow.collectLatest { gradualPasteConfig = it }
         }
         serviceScope.launch {
+            settings.decorationOrderFlow.collectLatest { order ->
+                keyboardState.value = keyboardState.value.copy(decorationOrder = order)
+            }
+        }
+        serviceScope.launch {
             settings.decorationStyleIndexFlow.collectLatest { styleIndex ->
                 keyboardState.value = keyboardState.value.copy(
                     decorationStyleIndex = styleIndex,
@@ -479,6 +484,9 @@ class BayanInputMethodService :
                     onCommitEmoji = { emoji ->
                         recordEditorUndoSnapshot()
                         commitAndResetComposing(emoji)
+                    },
+                    onMoveDecorationStyle = { styleId, position ->
+                        serviceScope.launch { settings.moveDecorationStyle(styleId, position) }
                     },
                     onDecorationStyleSelected = { styleIndex ->
                         val selectedStyle = styleIndex.coerceIn(0, decorationStyles.lastIndex)

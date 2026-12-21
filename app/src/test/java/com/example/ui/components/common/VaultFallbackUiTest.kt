@@ -7,7 +7,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.example.ui.screens.PasswordManagerScreen
 import com.example.util.LocalVaultCredential
 import com.example.util.VaultLock
 import com.example.util.VaultMethod
@@ -44,6 +47,38 @@ class VaultFallbackUiTest {
         }
         compose.onNodeWithText("Password cards").assertIsDisplayed()
         compose.onNodeWithText("Or enter the backup password").assertDoesNotExist()
+    }
+
+    @Test fun passwordManagerCanShowLockSetupInsideItsScrollingList() {
+        showPasswordManager(VaultLock(false))
+        compose.onNodeWithTag("vault_settings_button").performClick()
+        compose.onNodeWithText("Enable vault lock").performClick()
+        compose.onNodeWithText("Password").performClick()
+        compose.onNodeWithText("Enter at least 8 characters").assertIsDisplayed()
+        compose.onNodeWithText("Confirm").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun passwordManagerCanShowVerificationInsideItsScrollingList() {
+        val verifier = runBlocking { LocalVaultCredential.create(VaultMethod.PASSWORD, "12345678") }
+        showPasswordManager(VaultLock(true, "BIOMETRIC:$verifier"))
+        compose.onNodeWithTag("vault_settings_button").performClick()
+        compose.onNodeWithText("Change backup password").performClick()
+        compose.onNodeWithText("Or enter the backup password").assertIsDisplayed()
+        compose.onNodeWithText("Confirm").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun showPasswordManager(lock: VaultLock) {
+        compose.setContent {
+            MaterialTheme {
+                PasswordManagerScreen(
+                    isAr = false,
+                    entries = emptyList(),
+                    lockSettings = { VaultLockSetting(lock, false, 60, {}, { _, _ -> }) },
+                    onSaveEntry = { _, _, _, _, _, _ -> },
+                    onDeleteEntry = {}
+                )
+            }
+        }
     }
 
     @Test fun fallbackSetupRequiresConfirmation() {

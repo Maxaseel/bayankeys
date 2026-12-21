@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.QuickInputTool
 import com.example.data.model.ResolvedKeyboardPalette
 import com.example.ui.theme.LocalBayanFontFamily
+import com.example.ui.theme.readableColor
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -135,7 +136,7 @@ internal fun KeyboardTextEditPanel(
                             .semantics { selected = selecting }
                             .padding(horizontal = 21.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
-                    ) { EditLabel(label("اختيار", "Select"), if (selecting) Color.White else palette.text) }
+                    ) { EditLabel(label("اختيار", "Select"), readableColor(if (selecting) Color.White else palette.text, if (selecting) accent else palette.key, palette.background)) }
                 }
             }
 

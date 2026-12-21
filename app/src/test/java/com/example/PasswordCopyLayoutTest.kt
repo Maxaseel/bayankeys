@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
@@ -39,6 +40,8 @@ class PasswordCopyLayoutTest {
         var locked by mutableStateOf(true)
         var duration = 60
         var toggleRequests = 0
+        var vaultForeground = androidx.compose.ui.graphics.Color.Unspecified
+        var vaultBackground = androidx.compose.ui.graphics.Color.Unspecified
         val inserted = mutableListOf<String>()
         val entry = PasswordEntryItem(id = 1, siteName = "Example site", username = "sample-user", password = "sample-password")
         val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -57,6 +60,8 @@ class PasswordCopyLayoutTest {
                         vaultLock = locked,
                         vaultPanelOverride = if (locked) {
                             {
+                                val colors = MaterialTheme.colorScheme
+                                SideEffect { vaultForeground = colors.onBackground; vaultBackground = colors.background }
                                 com.example.ui.components.common.VaultChallenge(
                                     com.example.util.VaultLock(true), language == "ar", {},
                                     onSystemPrompt = { disable -> if (disable) toggleRequests++ else locked = false },
@@ -71,6 +76,10 @@ class PasswordCopyLayoutTest {
                     )
                 }
             }
+        }
+        compose.runOnIdle {
+            assertTrue("dark keyboard vault should use its dark palette", vaultBackground != androidx.compose.ui.graphics.Color.Unspecified &&
+                vaultForeground != androidx.compose.ui.graphics.Color.Unspecified && vaultForeground != vaultBackground)
         }
         compose.onNodeWithText("Example site").assertDoesNotExist()
         compose.onNodeWithText("إلغاء القفل").performClick()
