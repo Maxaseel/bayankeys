@@ -16,6 +16,7 @@ internal class BubbleCapture(
     private val original: String = text,
     private val selection: IntRange = text.indices
 ) {
+    val boundsInScreen: Rect = Rect().also(source::getBoundsInScreen)
     val canApply: Boolean get() = fromFocusedEditor && source.writable()
 
     fun isCurrentSource(root: Node): Boolean = currentSource(root) != null

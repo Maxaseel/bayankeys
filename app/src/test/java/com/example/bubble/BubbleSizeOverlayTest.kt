@@ -2,13 +2,13 @@ package com.example.bubble
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
@@ -70,30 +70,61 @@ class BubbleSizeOverlayTest {
             view.performClick()
             assertNull(panelField.get(service))
 
+            fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }
+            val tabBounds = listOf(params.x, params.y, params.width, params.height)
             val y = params.y + params.height / 2f
             val start = params.x + params.width / 2f
-            val end = frame.left + params.height / 2f
+            val end = frame.centerX().toFloat()
             fun touch(action: Int, x: Float) {
                 val event = MotionEvent.obtain(0L, 20L, action, x, y, 0)
                 try { view.dispatchTouchEvent(event) } finally { event.recycle() }
             }
             touch(MotionEvent.ACTION_DOWN, start)
             touch(MotionEvent.ACTION_MOVE, end)
-            assertEquals(params.height, params.width)
-            assertEquals("⌕", view.text.toString())
-            assertTrue(params.height < 95 * service.resources.displayMetrics.density)
-            assertTrue(params.y + params.height < y)
-            fun targetAxis(name: String) = service.javaClass.getDeclaredField(name)
-                .apply { isAccessible = true }.getInt(service)
-            assertEquals(params.x + params.width / 2, targetAxis("dragX"))
-            assertEquals(params.y + params.height / 2, targetAxis("dragY"))
-            assertNotEquals(y.toInt(), targetAxis("dragY"))
-            touch(MotionEvent.ACTION_UP, end)
-            assertEquals(tabWidth, params.width)
+            val lens = field("dragLens").get(service) as TextView
+            val lensParams = lens.layoutParams as WindowManager.LayoutParams
+            assertEquals(tabBounds, listOf(params.x, params.y, params.width, params.height))
             assertEquals("", view.text.toString())
-            assertEquals(frame.left, params.x)
-            assertFalse(prefs.getBoolean(BubblePreferences.RIGHT, true))
-            assertNotNull(panelField.get(service)) // Empty hit opens the tools with an explanation.
+            assertEquals("⌕", lens.text.toString())
+            assertTrue(lensParams.y + lensParams.height < y)
+            val targetX = lensParams.x + lensParams.width / 2
+            val targetY = lensParams.y + lensParams.height / 2
+            assertEquals(targetX, field("dragX").getInt(service))
+            assertEquals(targetY, field("dragY").getInt(service))
+            assertNotEquals(y.toInt(), targetY)
+
+            val target = Rect(targetX - 20, targetY - 8, targetX + 20, targetY + 8)
+            val node = AccessibilityNodeInfo().apply {
+                packageName = "example.reader"
+                isVisibleToUser = true
+                setBoundsInScreen(target)
+                text = "Target line"
+            }
+            val window = AccessibilityWindowInfo.obtain()
+            Shadow.extract<ShadowAccessibilityWindowInfo>(window).apply {
+                setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+                setFocused(true)
+                setRoot(node)
+            }
+            Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
+            touch(MotionEvent.ACTION_UP, end)
+            assertNull(field("dragLens").get(service))
+            assertEquals("LOADING_INLINE", field("state").get(service).toString())
+            val inline = field("inlineView").get(service) as TextView
+            val inlineParams = inline.layoutParams as WindowManager.LayoutParams
+            assertEquals(target.left, inlineParams.x)
+            assertEquals(target.top, inlineParams.y)
+            assertEquals("", inline.text.toString())
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+            assertEquals("RESULT_INLINE", field("state").get(service).toString())
+            assertEquals("Target line", inline.text.toString())
+            assertEquals(tabBounds, listOf(params.x, params.y, params.width, params.height))
+            assertTrue(prefs.getBoolean(BubblePreferences.RIGHT, false))
+            assertNull(panelField.get(service))
+            val outside = MotionEvent.obtain(0L, 20L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+            try { inline.dispatchTouchEvent(outside) } finally { outside.recycle() }
+            assertEquals("DOCKED", field("state").get(service).toString())
+            assertNull(field("inlineView").get(service))
             assertSame(view, viewField.get(service))
 
             service.onUnbind(null)
@@ -119,13 +150,6 @@ class BubbleSizeOverlayTest {
             assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, params.type)
             assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_SECURE)
         }
-        fun descendants(view: View): Sequence<View> = sequence {
-            yield(view)
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) yieldAll(descendants(view.getChildAt(i)))
-            }
-        }
-
         try {
             connect()
             val bubble = window("bubble") as TextView
@@ -140,10 +164,12 @@ class BubbleSizeOverlayTest {
             assertTrue(bubble.performClick())
             val panel = window("panel")
             assertAllowsScreenshots(panel)
-            val lens = descendants(panel).filterIsInstance<TextView>()
-                .first { it.text.toString().startsWith("⌖") }
-            assertTrue(lens.performClick())
-            assertEquals("⌖", bubble.text.toString())
+            bubble.performClick()
+            for ((action, x) in listOf(MotionEvent.ACTION_DOWN to 270f, MotionEvent.ACTION_MOVE to 120f)) {
+                val event = MotionEvent.obtain(0L, 20L, action, x, 150f, 0)
+                try { bubble.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            assertAllowsScreenshots(window("dragLens"))
             assertAllowsScreenshots(bubble)
 
             service.onUnbind(null)
