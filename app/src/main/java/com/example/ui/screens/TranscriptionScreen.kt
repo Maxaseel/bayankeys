@@ -7,11 +7,18 @@ import android.net.Uri
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.content.ContextCompat
 import com.example.ui.TranscriptionPhase
@@ -31,6 +38,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +61,10 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -61,7 +73,6 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
@@ -98,6 +109,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.focus.FocusRequester
@@ -151,6 +166,9 @@ fun TranscriptionScreen(
     val current = state.currentTranscript
     val transcript = current?.transcript.orEmpty()
     val srt = state.currentSrt.orEmpty()
+    val showBatchActions = state.isTranscribing || state.batch.any {
+        it.phase == TranscriptionPhase.READY || it.phase == TranscriptionPhase.FAILED || it.phase == TranscriptionPhase.CANCELLED
+    }
     val fileName = current?.originalName ?: state.selectedFiles.firstOrNull()?.name.orEmpty()
     val baseName = fileName.substringBeforeLast('.', fileName).ifBlank { "transcript" }
     var searchQuery by remember(current?.id) { mutableStateOf("") }
@@ -168,11 +186,18 @@ fun TranscriptionScreen(
         }
     }
     var selectedTab by rememberSaveable { mutableStateOf(if (current != null) 1 else 0) }
+    val pageScroll = rememberScrollState()
+    LaunchedEffect(selectedTab) { pageScroll.scrollTo(0) }
     var historyQuery by rememberSaveable { mutableStateOf("") }
     var historySort by rememberSaveable { mutableStateOf(0) }
+    var historySortOpen by remember { mutableStateOf(false) }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var historyExportSelectionMode by remember { mutableStateOf(false) }
     var selectedHistoryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showTranscriptSearch by remember(current?.id) { mutableStateOf(false) }
+    var showResultActions by remember(current?.id) { mutableStateOf(false) }
+    var showTimings by remember(current?.id) { mutableStateOf(false) }
+    var showSrtPreview by remember(current?.id) { mutableStateOf(false) }
     var showSrtOptions by rememberSaveable(current?.id) { mutableStateOf(false) }
     var showInputOptions by rememberSaveable { mutableStateOf(false) }
     var previewFile by remember(state.selectedFiles) { mutableStateOf<Uri?>(state.selectedFiles.firstOrNull()?.uri) }
@@ -358,50 +383,73 @@ fun TranscriptionScreen(
     }
 
     Column(
-        modifier = modifier.fillMaxSize().testTag("transcription_page").verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
+        modifier = modifier.fillMaxSize().testTag("transcription_page").verticalScroll(pageScroll).padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp), horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                BayanIconTile(Icons.Rounded.Mic, null, size = 60.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(pick(isAr, "التفريغ الصوتي", "Audio transcription"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(pick(isAr, "حوّل التسجيلات إلى نص واضح، واحفظ التفريغ أو تابع الحوار معه.", "Turn recordings into clear text, save your transcript, or chat with it."), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            TabRow(selectedTabIndex = selectedTab) {
-                listOf(pick(isAr, "اختيار الملف", "Input"), pick(isAr, "النتيجة", "Result"), pick(isAr, "السجل", "History")).forEachIndexed { index, label ->
-                    Tab(selected = selectedTab == index, onClick = { selectedTab = index }, text = {
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    })
-                }
-            }
-            if (selectedTab == 0) BayanCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(pick(isAr, "ملف الصوت أو الفيديو", "Audio or video"), style = MaterialTheme.typography.titleLarge)
-                    Text(pick(isAr, "استمع أولاً إذا أردت. لا يُرفع الصوت إلى Deepgram إلا بعد بدء التفريغ.",
-                        "Preview your audio first. It is uploaded to Deepgram only when you start transcription."),
-                        style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = !state.isTranscribing && !recording, onClick = { openAudio.launch(arrayOf("audio/*", "video/*")) }) {
-                            Text(pick(isAr, "اختيار ملفات", "Choose files"))
-                        }
-                    }
-                    TextButton(onClick = { translateSrtSource = 0 }) {
-                        Text(pick(isAr, "ترجمة ملف SRT", "Translate an SRT file"))
+            TranscriptionHeader(isAr, state.isTranscribing)
+            TranscriptionNavigation(isAr, selectedTab, onSelect = { selectedTab = it })
+            if (selectedTab == 0) {
+                TranscriptionPanel {
+                    TranscriptionSectionTitle(Icons.Rounded.CloudUpload,
+                        pick(isAr, "أضف تسجيلاً", "Add a recording"),
+                        pick(isAr, "اختر ملفاً صوتياً أو فيديو، أو سجّل صوتك مباشرة.", "Choose audio or video, or record your voice."))
+                    Button(
+                        enabled = !state.isTranscribing && !recording,
+                        onClick = { openAudio.launch(arrayOf("audio/*", "video/*")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.AudioFile, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                        Text(pick(isAr, "اختيار ملفات", "Choose files"))
                     }
                     TranscriptionRecorder(isAr, !state.isTranscribing, onRecordingChanged = { recording = it }) {
                         onSelectFiles(listOf(it) + state.selectedFiles)
                     }
-                    if (!state.isTranscribing && state.selectedFiles.isNotEmpty()) {
-                        Text(pick(isAr, "معاينة قبل الرفع", "Preview before upload"), style = MaterialTheme.typography.titleSmall)
+                    Text(pick(isAr, "يُرفع الصوت عند بدء التفريغ فقط.", "Audio is uploaded only when transcription starts."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (showBatchActions) {
+                    TranscriptionPanel {
+                    if (state.isTranscribing) {
+                        OutlinedButton(onClick = onCancelBatch, modifier = Modifier.fillMaxWidth()) {
+                            Text(pick(isAr, "إلغاء التفريغ", "Cancel transcription"))
+                        }
+                    } else {
+                        if (state.batch.any { it.phase == TranscriptionPhase.READY }) Button(
+                            enabled = state.hasSavedApiKey && !recording, onClick = { startTranscription(false) }, modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                            Text(pick(isAr, "ابدأ التفريغ", "Start transcription"))
+                        }
+                        if (state.batch.any { it.phase == TranscriptionPhase.FAILED || it.phase == TranscriptionPhase.CANCELLED }) OutlinedButton(
+                            enabled = state.hasSavedApiKey && !recording, onClick = { startTranscription(true) }, modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Refresh, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                            Text(pick(isAr, "أعد محاولة الملفات غير المكتملة", "Retry unfinished files"))
+                        }
+                    }
+                        if (!state.hasSavedApiKey && !state.isTranscribing) {
+                            Text(pick(isAr, "أضف مفتاح Deepgram لتفعيل التفريغ.", "Add a Deepgram key to enable transcription."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = onOpenProviderSettings) { Text(pick(isAr, "إعداد مفتاح Deepgram", "Set up Deepgram")) }
+                        }
+                    }
+                }
+                if (!state.isTranscribing && state.selectedFiles.isNotEmpty()) {
+                    TranscriptionPanel {
+                        TranscriptionSectionTitle(Icons.Rounded.PlayArrow, pick(isAr, "استمع قبل البدء", "Preview audio"),
+                            previewFile?.let { uri -> state.selectedFiles.firstOrNull { it.uri == uri }?.name }.orEmpty())
                         TranscriptionPlayback(previewFile, isAr)
                     }
-                    if (state.batch.isNotEmpty()) {
-                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                }
+                if (state.batch.isNotEmpty()) {
+                    TranscriptionPanel {
+                        TranscriptionSectionTitle(Icons.Rounded.AudioFile, pick(isAr, "الملفات المحددة", "Selected files"),
+                            pick(isAr, "تابع حالة كل ملف", "Track each file"))
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.batch, key = { it.file.uri.toString() }) { item ->
                                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
-                                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(item.file.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             if (item.transcriptId != null) TextButton(onClick = {
@@ -420,7 +468,8 @@ fun TranscriptionScreen(
                                             TranscriptionPhase.FAILED -> pick(isAr, "تعذر التفريغ", "Failed")
                                             TranscriptionPhase.CANCELLED -> pick(isAr, "أُلغي", "Cancelled")
                                         }
-                                        Text(phase, style = MaterialTheme.typography.labelMedium)
+                                        Text(phase, style = MaterialTheme.typography.labelMedium,
+                                            color = if (item.phase == TranscriptionPhase.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                                         if (item.phase == TranscriptionPhase.UPLOADING || item.phase == TranscriptionPhase.PROCESSING) {
                                             val progress = item.progress
                                             if (item.phase == TranscriptionPhase.UPLOADING && progress != null)
@@ -433,55 +482,101 @@ fun TranscriptionScreen(
                             }
                         }
                     }
-                    TextButton(onClick = { showInputOptions = !showInputOptions }) {
-                        Text(if (showInputOptions) pick(isAr, "طي الخيارات المتقدمة", "Hide advanced options") else pick(isAr, "الخيارات المتقدمة", "Advanced options"))
+                }
+                TranscriptionPanel {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Text(pick(isAr, "إعدادات التفريغ", "Transcription settings"),
+                            Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { showInputOptions = !showInputOptions }) {
+                            Text(if (showInputOptions) pick(isAr, "طي", "Hide") else pick(isAr, "الخيارات", "Options"))
+                        }
                     }
                     if (showInputOptions) Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = state.identifySpeakers, onCheckedChange = onIdentifySpeakers, enabled = !state.isTranscribing)
                         Text(pick(isAr, "فصل المتحدثين (Deepgram)", "Identify speakers (Deepgram)"))
                     }
-                    if (!state.hasSavedApiKey) TextButton(onClick = onOpenProviderSettings) {
-                        Text(pick(isAr, "إعداد مفتاح Deepgram", "Set up Deepgram"))
-                    }
-                    if (state.isTranscribing) {
-                        OutlinedButton(onClick = onCancelBatch, modifier = Modifier.fillMaxWidth()) {
-                            Text(pick(isAr, "إلغاء التفريغ", "Cancel transcription"))
-                        }
-                    } else {
-                        if (state.batch.any { it.phase == TranscriptionPhase.READY }) Button(
-                            enabled = state.hasSavedApiKey && !recording, onClick = { startTranscription(false) }, modifier = Modifier.fillMaxWidth()
-                        ) { Text(pick(isAr, "ابدأ التفريغ", "Start transcription")) }
-                        if (state.batch.any { it.phase == TranscriptionPhase.FAILED || it.phase == TranscriptionPhase.CANCELLED }) OutlinedButton(
-                            enabled = state.hasSavedApiKey && !recording, onClick = { startTranscription(true) }, modifier = Modifier.fillMaxWidth()
-                        ) { Text(pick(isAr, "أعد محاولة الملفات غير المكتملة", "Retry unfinished files")) }
+                    if (!state.hasSavedApiKey && !showBatchActions) {
+                        Text(pick(isAr, "أضف مفتاح Deepgram لبدء التفريغ.", "Add a Deepgram key to start transcription."),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = onOpenProviderSettings) { Text(pick(isAr, "إعداد مفتاح Deepgram", "Set up Deepgram")) }
                     }
                     state.errorMessage?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = onClearMessage) { Text(pick(isAr, "إغلاق", "Dismiss")) }
                     }
                 }
+                TextButton(onClick = { translateSrtSource = 0 }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Icon(Icons.Rounded.Subtitles, null, Modifier.size(19.dp)); Spacer(Modifier.width(8.dp))
+                    Text(pick(isAr, "ترجمة ملف SRT", "Translate an SRT file"))
+                }
             }
             if (selectedTab == 1 && transcript.isBlank()) {
-                Text(pick(isAr, "ستظهر نتيجة التفريغ هنا.", "Your transcript will appear here."))
+                TranscriptionEmptyState(Icons.Rounded.Description, pick(isAr, "لا توجد نتيجة بعد", "No transcript yet"),
+                    pick(isAr, "اختر تسجيلاً وابدأ التفريغ، أو افتح نتيجة من السجل.", "Choose a recording to transcribe, or open a result from history."))
             }
             if (selectedTab == 1 && transcript.isNotBlank()) {
-                BayanCard {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(fileName, style = MaterialTheme.typography.titleLarge)
-                        TranscriptionPlayback(
-                            current?.mediaUri?.let(Uri::parse), isAr, state.cues, state.speakerNames,
-                            onTimingEdit = onSaveCueTiming, onRenameSpeaker = onRenameSpeaker
-                        )
-                        if (current?.wordsJson in listOf("[]", "", "{}")) {
-                            Text(pick(isAr, "توقيت الجمل تقديري لعدم توفر توقيت الكلمات.", "Caption timing is estimated because word timing is unavailable."),
-                                style = MaterialTheme.typography.bodySmall)
+                TranscriptionPanel {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        TranscriptionSectionTitle(Icons.Rounded.Description,
+                            pick(isAr, "نص التفريغ", "Transcript"), fileName)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (!isEditing) Button(onClick = { editedText = TextFieldValue(transcript); isEditing = true }) {
+                                Icon(Icons.Rounded.Edit, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "تحرير", "Edit"))
+                            }
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = {
+                                showTranscriptSearch = !showTranscriptSearch
+                                if (!showTranscriptSearch) { searchQuery = ""; activeMatchIndex = 0 }
+                            }) { Icon(Icons.Rounded.Search, pick(isAr, "بحث في التفريغ", "Find in transcript")) }
+                            IconButton(onClick = {
+                                clipboard.setText(AnnotatedString(transcript))
+                                scope.launch { snackbar.showSnackbar(pick(isAr, "تم نسخ النص", "Transcript copied")) }
+                            }) { Icon(Icons.Rounded.ContentCopy, pick(isAr, "نسخ النص", "Copy transcript")) }
+                            Box {
+                                IconButton(onClick = { showResultActions = true }) {
+                                    Icon(Icons.Rounded.MoreVert, pick(isAr, "إجراءات التفريغ", "Transcript actions"))
+                                }
+                                DropdownMenu(expanded = showResultActions, onDismissRequest = { showResultActions = false }) {
+                                    fun dismiss() { showResultActions = false }
+                                    DropdownMenuItem(text = { Text(pick(isAr, "تنزيل النص (TXT)", "Download text (TXT)")) },
+                                        leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { dismiss(); saveTxt.launch("$baseName.txt") })
+                                    DropdownMenuItem(text = { Text(pick(isAr, "مشاركة النص", "Share transcript")) },
+                                        leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = {
+                                        dismiss()
+                                        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, transcript)
+                                        context.startActivity(Intent.createChooser(intent, pick(isAr, "مشاركة التفريغ", "Share transcript")))
+                                    })
+                                    DropdownMenuItem(text = { Text(pick(isAr, "دردشة مع النص", "Chat with transcript")) },
+                                        leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) }, onClick = { dismiss(); onChatWithTranscript(fileName, transcript) })
+                                    DropdownMenuItem(text = { Text(pick(isAr, "خيارات ملف SRT", "SRT options")) },
+                                        leadingIcon = { Icon(Icons.Rounded.Tune, null) }, onClick = { dismiss(); showSrtOptions = !showSrtOptions; showSrtPreview = false })
+                                    DropdownMenuItem(text = { Text(pick(isAr, "استيراد ملف SRT للترجمة", "Import SRT to translate")) },
+                                        leadingIcon = { Icon(Icons.Rounded.Subtitles, null) }, onClick = { dismiss(); translateSrtSource = 0 })
+                                    DropdownMenuItem(text = { Text(pick(isAr, "تصحيح القواعد", "Fix grammar")) },
+                                        leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, null) }, onClick = {
+                                        dismiss()
+                                        scope.launch {
+                                            val prepared = runCatching {
+                                                withContext(Dispatchers.IO) {
+                                                    val folder = File(context.cacheDir, "transcription-corrections").apply { mkdirs() }
+                                                    val safeName = "${baseName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_")}.txt"
+                                                    val file = File(folder, safeName).apply { writeText(transcript, Charsets.UTF_8) }
+                                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                                    ChatAttachment(uri, safeName, "text/plain", file.length(), transcript)
+                                                }
+                                            }
+                                            prepared.fold(
+                                                onSuccess = { attachment -> current?.let { onProofreadTranscript(it.id, GRAMMAR_CORRECTION_PROMPT, attachment) } },
+                                                onFailure = { Toast.makeText(context, pick(isAr, "تعذر تجهيز ملف النص", "Could not prepare the text file"), Toast.LENGTH_LONG).show() }
+                                            )
+                                        }
+                                    })
+                                }
+                            }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            val language = current?.language?.takeIf { it.isNotBlank() } ?: "—"
-                            Text(pick(isAr, "اللغة: $language", "Language: $language"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(current?.createdAt ?: System.currentTimeMillis())), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        OutlinedTextField(
+                        if (showTranscriptSearch) OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it; activeMatchIndex = 0 },
                             modifier = Modifier.fillMaxWidth(),
@@ -548,6 +643,21 @@ fun TranscriptionScreen(
                                 }
                             }
                         }
+                        if (state.cues.isNotEmpty()) {
+                            TextButton(onClick = { showTimings = !showTimings }) {
+                                Text(if (showTimings) pick(isAr, "إخفاء التوقيتات", "Hide timestamps")
+                                    else pick(isAr, "عرض التوقيتات", "Show timestamps"))
+                            }
+                        }
+                        if (showTimings && current?.wordsJson in listOf("[]", "", "{}")) {
+                            Text(pick(isAr, "توقيت الجمل تقديري لعدم توفر توقيت الكلمات.", "Caption timing is estimated because word timing is unavailable."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TranscriptionPlayback(
+                            current?.mediaUri?.let(Uri::parse), isAr, state.cues, state.speakerNames,
+                            onTimingEdit = onSaveCueTiming, onRenameSpeaker = onRenameSpeaker,
+                            showTimings = showTimings
+                        )
                         if (showSrtOptions) {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(pick(isAr, "الحد الأقصى لكلمات سطر SRT: ${state.maxWordsPerLine}", "Maximum words per SRT line: ${state.maxWordsPerLine}"), style = MaterialTheme.typography.labelLarge)
@@ -557,38 +667,14 @@ fun TranscriptionScreen(
                                 }
                             }
                         }
-                        if (showSrtOptions && srt.isNotBlank()) {
-                            Text(pick(isAr, "معاينة SRT", "SRT preview"), style = MaterialTheme.typography.titleMedium)
+                        if (showSrtOptions && srt.isNotBlank()) TextButton(onClick = { showSrtPreview = !showSrtPreview }) {
+                            Text(if (showSrtPreview) pick(isAr, "إخفاء معاينة SRT", "Hide SRT preview")
+                                else pick(isAr, "معاينة SRT", "Preview SRT"))
+                        }
+                        if (showSrtOptions && showSrtPreview && srt.isNotBlank()) {
                             Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                                 Text(srt.take(1400), Modifier.fillMaxWidth().height(120.dp).verticalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodySmall)
                             }
-                        }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!isEditing) OutlinedButton(onClick = { editedText = TextFieldValue(transcript); isEditing = true }) {
-                                Icon(Icons.Rounded.Edit, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "تحرير", "Edit"))
-                            }
-                            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(transcript)); scope.launch { snackbar.showSnackbar(pick(isAr, "تم نسخ النص", "Transcript copied")) } }) { Icon(Icons.Rounded.ContentCopy, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "نسخ", "Copy")) }
-                            OutlinedButton(onClick = { saveTxt.launch("$baseName.txt") }) { Icon(Icons.Rounded.Download, null); Spacer(Modifier.width(6.dp)); Text("TXT") }
-                            OutlinedButton(onClick = { val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, transcript); context.startActivity(Intent.createChooser(intent, pick(isAr, "مشاركة التفريغ", "Share transcript"))) }) { Icon(Icons.Rounded.Share, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "مشاركة", "Share")) }
-                            OutlinedButton(onClick = { showSrtOptions = true }) { Icon(Icons.Rounded.Subtitles, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "تنزيل SRT", "Download SRT")) }
-                            Button(onClick = { onChatWithTranscript(current?.originalName ?: fileName, transcript) }) { Icon(Icons.Rounded.ChatBubbleOutline, null); Spacer(Modifier.width(6.dp)); Text(pick(isAr, "دردشة مع النص", "Chat with transcript")) }
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    val prepared = runCatching {
-                                        withContext(Dispatchers.IO) {
-                                            val folder = File(context.cacheDir, "transcription-corrections").apply { mkdirs() }
-                                            val safeName = "${baseName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_")}.txt"
-                                            val file = File(folder, safeName).apply { writeText(transcript, Charsets.UTF_8) }
-                                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                            ChatAttachment(uri, safeName, "text/plain", file.length(), transcript)
-                                        }
-                                    }
-                                    prepared.fold(
-                                        onSuccess = { attachment -> current?.let { onProofreadTranscript(it.id, GRAMMAR_CORRECTION_PROMPT, attachment) } },
-                                        onFailure = { Toast.makeText(context, pick(isAr, "تعذر تجهيز ملف النص", "Could not prepare the text file"), Toast.LENGTH_LONG).show() }
-                                    )
-                                }
-                            }) { Text(pick(isAr, "تصحيح القواعد", "Fix grammar")) }
                         }
                         if (showSrtOptions) {
                             OutlinedButton(onClick = { translateSrtSource = 1 }, enabled = srt.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
@@ -602,19 +688,45 @@ fun TranscriptionScreen(
                 }
             }
             if (selectedTab == 2) {
-                OutlinedTextField(
-                    historyQuery, { historyQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(pick(isAr, "ابحث باسم الملف أو في النص", "Search file names or transcripts")) }
-                )
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(favoritesOnly, { favoritesOnly = !favoritesOnly }, { Text(pick(isAr, "المفضلة", "Favorites")) })
-                    val options = listOf(pick(isAr, "الأحدث", "Newest"), pick(isAr, "الأقدم", "Oldest"), pick(isAr, "اسم الملف", "File name"))
-                    FilterChip(true, { historySort = (historySort + 1) % options.size }, { Text(options[historySort]) })
-                    TextButton(onClick = {
-                        historyExportSelectionMode = !historyExportSelectionMode
-                        selectedHistoryIds = emptySet()
-                    }) { Text(if (historyExportSelectionMode) pick(isAr, "إلغاء التحديد", "Cancel selection") else pick(isAr, "تحديد للتصدير", "Select to export")) }
-                }
+                TranscriptionPanel {
+                    TranscriptionSectionTitle(Icons.Rounded.History, pick(isAr, "التفريغات المحفوظة", "Saved transcripts"),
+                        pick(isAr, "ابحث في تسجيلاتك وافتح نتائجها.", "Find recordings and open their results."))
+                    OutlinedTextField(
+                        historyQuery, { historyQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                        label = { Text(pick(isAr, "ابحث باسم الملف أو في النص", "Search file names or transcripts")) }
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(favoritesOnly, { favoritesOnly = !favoritesOnly },
+                            { Text(pick(isAr, "المفضلة", "Favorites")) },
+                            leadingIcon = { Icon(Icons.Rounded.Star, null, Modifier.size(18.dp)) })
+                        Spacer(Modifier.weight(1f))
+                        val options = listOf(pick(isAr, "الأحدث", "Newest"), pick(isAr, "الأقدم", "Oldest"), pick(isAr, "اسم الملف", "File name"))
+                        Box {
+                            TextButton(onClick = { historySortOpen = true }) {
+                                Icon(Icons.Rounded.Sort, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp))
+                                Text(options[historySort])
+                            }
+                            DropdownMenu(expanded = historySortOpen, onDismissRequest = { historySortOpen = false }) {
+                                options.forEachIndexed { index, option ->
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { historySort = index; historySortOpen = false })
+                                }
+                            }
+                        }
+                    }
+                    TextButton(onClick = { translateSrtSource = 0 }) {
+                        Icon(Icons.Rounded.Subtitles, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                        Text(pick(isAr, "استيراد ملف SRT للترجمة", "Import SRT to translate"))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            historyExportSelectionMode = !historyExportSelectionMode
+                            selectedHistoryIds = emptySet()
+                        }) { Text(if (historyExportSelectionMode) pick(isAr, "إلغاء التحديد", "Cancel selection") else pick(isAr, "تحديد للتصدير", "Select to export")) }
+
+                    }
                 if (historyExportSelectionMode) {
                     val visibleIds = historyItems.map { it.id }.toSet()
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -627,7 +739,11 @@ fun TranscriptionScreen(
                         }
                     }
                 }
-                if (historyItems.isEmpty()) Text(pick(isAr, "لا توجد نتائج مطابقة.", "No matching transcripts."))
+                }
+                if (historyItems.isEmpty()) {
+                    TranscriptionEmptyState(Icons.Rounded.History, pick(isAr, "لا توجد تفريغات مطابقة", "No matching transcripts"),
+                        pick(isAr, "ستظهر تسجيلاتك المحفوظة هنا.", "Your saved transcripts will appear here."))
+                }
                 else LazyColumn(Modifier.fillMaxWidth().heightIn(max = 650.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(historyItems, key = { it.id }) { item ->
                         HistoryRow(item, isAr, historyExportSelectionMode, item.id in selectedHistoryIds,
@@ -735,6 +851,83 @@ fun TranscriptionScreen(
     }
 }
 
+@Composable
+private fun TranscriptionHeader(isAr: Boolean, working: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        BayanIconTile(Icons.Rounded.Mic, null, size = 46.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(pick(isAr, "التفريغ الصوتي", "Audio transcription"),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(if (working) pick(isAr, "جارٍ العمل في الخلفية", "Working in the background")
+                else pick(isAr, "صوتك، نص مرتب", "Your audio, in clear text"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (working) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+    }
+}
+
+@Composable
+private fun TranscriptionNavigation(isAr: Boolean, selected: Int, onSelect: (Int) -> Unit) {
+    val labels = listOf(pick(isAr, "اختيار الملف", "Input"), pick(isAr, "النتيجة", "Result"), pick(isAr, "السجل", "History"))
+    val icons = listOf(Icons.Rounded.AudioFile, Icons.Rounded.Description, Icons.Rounded.History)
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(Modifier.fillMaxWidth().padding(4.dp)) {
+            labels.forEachIndexed { index, label ->
+                Surface(
+                    modifier = Modifier.weight(1f).selectable(selected = selected == index,
+                        role = Role.Tab, onClick = { onSelect(index) }),
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected == index) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent
+                ) {
+                    Column(Modifier.padding(vertical = 9.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val color = if (selected == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Icon(icons[index], null, tint = color, modifier = Modifier.size(19.dp))
+                        Text(label, style = MaterialTheme.typography.labelMedium,
+                            color = if (selected == index) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (selected == index) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranscriptionPanel(content: @Composable ColumnScope.() -> Unit) {
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+@Composable
+private fun TranscriptionSectionTitle(icon: ImageVector, title: String, subtitle: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        BayanIconTile(icon, null, size = 40.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun TranscriptionEmptyState(icon: ImageVector, title: String, message: String) {
+    TranscriptionPanel {
+        Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BayanIconTile(icon, null, size = 52.dp)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+}
+
 internal fun filterTranscriptionHistory(
     history: List<TranscriptionHistoryEntity>, query: String, sort: Int, favoritesOnly: Boolean
 ): List<TranscriptionHistoryEntity> {
@@ -778,23 +971,42 @@ private fun HistoryRow(
     onFavorite: () -> Unit,
     onChat: () -> Unit
 ) {
-    Card(onClick = onSelect, shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(item.originalName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    var menuOpen by remember(item.id) { mutableStateOf(false) }
+    Card(onClick = onSelect, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BayanIconTile(Icons.Rounded.AudioFile, null, size = 40.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(item.originalName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val language = item.language.takeIf { it.isNotBlank() } ?: pick(isAr, "لغة غير محددة", "Language undetected")
-                Text("$language · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.createdAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(item.transcript.take(100), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("$language · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.createdAt))}",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.transcript.take(100), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (selectionMode) {
                 Checkbox(checked = selected, onCheckedChange = { onSelect() })
             } else {
                 IconButton(onClick = onFavorite) {
                     Icon(if (item.favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                        if (item.favorite) pick(isAr, "إزالة من المفضلة", "Remove favorite") else pick(isAr, "إضافة إلى المفضلة", "Add favorite"))
+                        if (item.favorite) pick(isAr, "إزالة من المفضلة", "Remove favorite") else pick(isAr, "إضافة إلى المفضلة", "Add favorite"),
+                        tint = if (item.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onChat) { Icon(Icons.Rounded.ChatBubbleOutline, pick(isAr, "دردشة مع النص", "Chat with transcript"), tint = MaterialTheme.colorScheme.primary) }
-                IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, pick(isAr, "حذف", "Delete"), tint = MaterialTheme.colorScheme.error) }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Rounded.MoreVert, pick(isAr, "خيارات التفريغ", "Transcript options"))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(text = { Text(pick(isAr, "دردشة مع النص", "Chat with transcript")) },
+                            leadingIcon = { Icon(Icons.Rounded.ChatBubbleOutline, null) },
+                            onClick = { menuOpen = false; onChat() })
+                        DropdownMenuItem(text = { Text(pick(isAr, "حذف", "Delete")) },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                            onClick = { menuOpen = false; onDelete() })
+                    }
+                }
             }
         }
     }

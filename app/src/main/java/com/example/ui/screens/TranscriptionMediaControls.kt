@@ -19,6 +19,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -137,10 +147,13 @@ internal fun TranscriptionRecorder(isAr: Boolean, enabled: Boolean, onRecordingC
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (recorder == null) {
-            OutlinedButton(enabled = enabled, onClick = {
+            OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = enabled, onClick = {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
                 else askMic.launch(Manifest.permission.RECORD_AUDIO)
-            }) { Text(localized(isAr, "تسجيل مباشر", "Record audio")) }
+            }) {
+                Icon(Icons.Rounded.Mic, null, Modifier.size(19.dp)); Spacer(Modifier.width(8.dp))
+                Text(localized(isAr, "تسجيل مباشر", "Record audio"))
+            }
         } else {
             Button(onClick = { finish(true) }) { Text(localized(isAr, "إيقاف", "Stop") + " · " + formatTranscriptTime(elapsed).substringBefore(',')) }
             TextButton(onClick = { finish(false) }) { Text(localized(isAr, "تجاهل", "Discard")) }
@@ -156,7 +169,8 @@ internal fun TranscriptionPlayback(
     cues: List<TranscriptCue> = emptyList(),
     speakerNames: Map<Int, String> = emptyMap(),
     onTimingEdit: ((Int, Long, Long) -> Boolean)? = null,
-    onRenameSpeaker: ((Int, String) -> Unit)? = null
+    onRenameSpeaker: ((Int, String) -> Unit)? = null,
+    showTimings: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -217,29 +231,40 @@ internal fun TranscriptionPlayback(
         if (failed) {
             Text(localized(isAr, "تعذر فتح الملف الصوتي. تأكد من أنه ما زال متاحاً على هذا الجهاز.", "The audio file is unavailable on this device."))
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = player != null, onClick = {
-                    runCatching {
-                        if (playing) player?.pause() else player?.start()
-                        playing = !playing
-                    }.onFailure { failed = true; playing = false }
-                }) { Text(if (playing) localized(isAr, "إيقاف مؤقت", "Pause") else localized(isAr, "تشغيل", "Play")) }
-                Text(formatTranscriptTime(scrubPosition?.toLong() ?: position).substringBefore(',') +
-                    " / " + formatTranscriptTime(duration).substringBefore(','), Modifier.padding(top = 14.dp))
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledIconButton(enabled = player != null, onClick = {
+                            runCatching {
+                                if (playing) player?.pause() else player?.start()
+                                playing = !playing
+                            }.onFailure { failed = true; playing = false }
+                        }) {
+                            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                if (playing) localized(isAr, "إيقاف مؤقت", "Pause") else localized(isAr, "تشغيل", "Play"))
+                        }
+                        Slider(
+                            modifier = Modifier.weight(1f),
+                            enabled = player != null && duration > 0,
+                            value = scrubPosition ?: position.coerceAtMost(duration).toFloat(),
+                            onValueChange = { scrubPosition = it },
+                            onValueChangeFinished = { scrubPosition?.let { seek(it.toLong()) }; scrubPosition = null },
+                            valueRange = 0f..duration.toFloat().coerceAtLeast(1f)
+                        )
+                    }
+                    if (showTimings) Text(formatTranscriptTime(scrubPosition?.toLong() ?: position).substringBefore(',') +
+                        " / " + formatTranscriptTime(duration).substringBefore(','),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            if (duration > 0) Slider(
-                value = scrubPosition ?: position.coerceAtMost(duration).toFloat(),
-                onValueChange = { scrubPosition = it },
-                onValueChangeFinished = { scrubPosition?.let { seek(it.toLong()) }; scrubPosition = null },
-                valueRange = 0f..duration.toFloat()
-            )
         }
     }
 
     fun speakerLabel(id: Int) = speakerNames[id]?.takeIf(String::isNotBlank)
         ?: localized(isAr, "المتحدث ${id + 1}", "Speaker ${id + 1}")
 
-    if (cues.isNotEmpty()) {
+    if (showTimings && cues.isNotEmpty()) {
         val activeIndex = if (player == null) -1 else activeTranscriptCue(cues, position)
         val list = rememberLazyListState()
         LaunchedEffect(activeIndex) {

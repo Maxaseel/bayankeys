@@ -891,9 +891,13 @@ class BayanViewModel internal constructor(
     fun saveKeyboardProfile(name: String) { viewModelScope.launch { settings.saveKeyboardProfile(name) } }
     fun applyKeyboardProfile(name: String) { viewModelScope.launch { settings.applyKeyboardProfile(name) } }
     fun deleteKeyboardProfile(name: String) { viewModelScope.launch { settings.deleteKeyboardProfile(name) } }
-    val vaultLock = settings.vaultLockFlow
-    fun setVaultLock(enabled: Boolean) {
-        viewModelScope.launch { settings.setVaultLock(enabled) }
+    internal val vaultLock = settings.vaultLockFlow
+    internal val vaultUnlockDuration = settings.vaultUnlockSecondsFlow
+    internal fun setVaultUnlockDuration(seconds: Int) {
+        viewModelScope.launch { settings.setVaultUnlockSeconds(seconds) }
+    }
+    internal fun setVaultLock(enabled: Boolean, encoded: String?) {
+        viewModelScope.launch { settings.setVaultLock(enabled, encoded) }
     }
 
     // Password Manager

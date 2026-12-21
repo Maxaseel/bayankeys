@@ -98,6 +98,7 @@ class SettingsRepository(private val context: Context) {
         val CLIPBOARD_RETENTION = intPreferencesKey("clipboard_retention_minutes")
         val CLIPBOARD_EXCLUDED = stringPreferencesKey("clipboard_excluded_editors")
         val KEYBOARD_PROFILES = stringPreferencesKey("keyboard_profiles")
+        val VAULT_METHOD = stringPreferencesKey("vault_method_v1")
         val VAULT_LOCK = booleanPreferencesKey("vault_lock")
         val VAULT_UNLOCK_SECONDS = intPreferencesKey("vault_unlock_seconds")
 
@@ -271,9 +272,15 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    val vaultLockFlow: Flow<Boolean?> = context.bayanDataStore.data.map { it[Keys.VAULT_LOCK] ?: false }
-    suspend fun setVaultLock(enabled: Boolean) {
-        context.bayanDataStore.edit { it[Keys.VAULT_LOCK] = enabled }
+    internal val vaultLockFlow = context.bayanDataStore.data.map {
+        com.example.util.VaultLock(it[Keys.VAULT_LOCK] ?: false, it[Keys.VAULT_METHOD])
+    }
+
+    internal suspend fun setVaultLock(enabled: Boolean, encoded: String?) {
+        context.bayanDataStore.edit {
+            it[Keys.VAULT_LOCK] = enabled
+            if (enabled && encoded != null) it[Keys.VAULT_METHOD] = encoded else it.remove(Keys.VAULT_METHOD)
+        }
     }
 
     val vaultUnlockSecondsFlow = context.bayanDataStore.data.map { prefs ->
@@ -1094,7 +1101,7 @@ class SettingsRepository(private val context: Context) {
         }
         return JSONArray().apply {
             snapshot.asMap().forEach { (key, value) ->
-                if (key == Keys.VAULT_LOCK || key == Keys.VAULT_UNLOCK_SECONDS || key == Keys.IMPORTED_FONTS) return@forEach
+                if (key == Keys.VAULT_LOCK || key == Keys.VAULT_METHOD || key == Keys.VAULT_UNLOCK_SECONDS || key == Keys.IMPORTED_FONTS) return@forEach
                 val item = JSONObject().put("name", key.name)
                 when (value) {
                     is Boolean -> item.put("type", "boolean").put("value", value)
@@ -1227,7 +1234,7 @@ class SettingsRepository(private val context: Context) {
         fontData: JSONArray? = null) {
         val restoredFonts = if (themes && fontData != null) importedFontFiles.restore(fontData) else null
         val themeNames = themeKeys.mapTo(mutableSetOf()) { it.name }
-        fun included(name: String) = name !in setOf(Keys.VAULT_LOCK.name, Keys.VAULT_UNLOCK_SECONDS.name, Keys.IMPORTED_FONTS.name) && (if (name in themeNames) themes else settings)
+        fun included(name: String) = name !in setOf(Keys.VAULT_LOCK.name, Keys.VAULT_METHOD.name, Keys.VAULT_UNLOCK_SECONDS.name, Keys.IMPORTED_FONTS.name) && (if (name in themeNames) themes else settings)
         val localImages = themeImages?.let { images ->
             restoreBackupImages(images, File(context.filesDir, "restored-keyboard-backgrounds"))
                 .mapValues { (_, file) -> Uri.fromFile(file).toString() }

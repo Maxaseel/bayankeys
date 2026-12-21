@@ -46,6 +46,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.UserKeyboardTheme
@@ -141,6 +145,10 @@ fun ExtensionsScreen(
         if (search.isNotBlank()) {
             if (results.isEmpty()) item { Text(pick(isAr, "لم يُعثر على إعداد مطابق", "No matching settings")) }
             items(results, key = { it.id }) { entry ->
+                val scheme = MaterialTheme.colorScheme
+                val highlightColor = settingsMatchColor(
+                    scheme.primary, scheme.onSurface, scheme.surfaceContainerLow.compositeOver(scheme.background)
+                )
                 Surface(
                     onClick = {
                         if (entry.destination == SettingsDestination.AUDIO) {
@@ -156,8 +164,14 @@ fun ExtensionsScreen(
                     border = androidx.compose.foundation.BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(Modifier.padding(BayanDimens.cardPadding)) {
-                        Text(if (isAr) entry.titleAr else entry.titleEn, fontWeight = FontWeight.SemiBold)
-                        Text(entry.destination.label(isAr, entry.section), style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            highlightSettingsMatches(if (isAr) entry.titleAr else entry.titleEn, search, highlightColor),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            highlightSettingsMatches(entry.destination.label(isAr, entry.section), search, highlightColor),
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                 }
             }
@@ -245,4 +259,15 @@ private fun SettingsDestination.label(isAr: Boolean, section: String): String = 
     SettingsDestination.PASSWORDS -> pick(isAr, "مدير كلمات المرور", "Password manager")
     SettingsDestination.BOTS -> pick(isAr, "المساعد والروبوتات", "Bots & Assistant")
     SettingsDestination.ABOUT -> pick(isAr, "حول بيان", "About Bayan")
+}
+
+// Keep the accent readable on the result surface, including custom themes.
+internal fun settingsMatchColor(accent: Color, onSurface: Color, surface: Color): Color {
+    val background = surface.luminance()
+    fun contrast(color: Color): Float {
+        val foreground = color.compositeOver(surface).luminance()
+        return (maxOf(foreground, background) + 0.05f) / (minOf(foreground, background) + 0.05f)
+    }
+    return (0..10).asSequence().map { lerp(accent, onSurface, it / 10f) }
+        .firstOrNull { contrast(it) >= 4.5f } ?: onSurface
 }

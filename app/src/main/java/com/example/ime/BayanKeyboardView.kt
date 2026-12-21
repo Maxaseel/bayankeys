@@ -399,7 +399,7 @@ fun BayanKeyboardView(
     vaultLock: Boolean? = false,
     vaultAuthenticating: Boolean = false,
     vaultAuthFailed: Boolean = false,
-    onUnlockVault: () -> Unit = {},
+    vaultPanelOverride: (@Composable () -> Unit)? = null,
     onPasswordInserted: () -> Unit = {},
     vaultLockEnabled: Boolean? = null,
     vaultUnlockSeconds: Int = 60,
@@ -835,14 +835,9 @@ fun BayanKeyboardView(
                     CompositionLocalProvider(
                         LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr
                     ) {
-                        if (vaultLock != false) {
-                            com.example.ui.components.common.VaultUnlockControls(
-                                vaultLock == true && !vaultAuthenticating, vaultAuthFailed, isArabicUi,
-                                onClose = { onPanelChange(KeyboardPanel.KEYS) },
-                                onDisable = onToggleVaultLock.takeIf { vaultLockEnabled == true },
-                                onUnlock = onUnlockVault
-                            )
-                        } else {
+                        if (vaultPanelOverride != null) {
+                            Box(Modifier.fillMaxWidth().heightIn(max = panelHeight)) { vaultPanelOverride() }
+                        } else if (vaultLock == false) {
                             KeyboardPasswordsPanel(
                                 entries = passwordEntries,
                                 isArabicUi = isArabicUi,

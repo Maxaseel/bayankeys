@@ -6,9 +6,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assert
@@ -19,7 +22,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.performTextInput
 import com.example.data.local.TranscriptionHistoryEntity
+import com.example.data.remote.TranscriptCue
 import com.example.ui.TranscriptionUiState
+import com.example.ui.TranscriptionInputFile
+import com.example.ui.TranscriptionFileStatus
+import com.example.ui.TranscriptionPhase
+import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -32,6 +40,36 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class TranscriptionScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun inputShowsRecordingAndAllowsStartingSelectedFiles() {
+        val file = TranscriptionInputFile(Uri.parse("content://test/audio"), "meeting.wav", 100, null)
+        var started = false
+        compose.setContent {
+            MaterialTheme {
+                Workspace(TranscriptionUiState(hasSavedApiKey = true, selectedFiles = listOf(file),
+                    batch = listOf(TranscriptionFileStatus(file, TranscriptionPhase.READY))), onStart = { started = true })
+            }
+        }
+        compose.onNodeWithText("Add a recording").assertIsDisplayed()
+        compose.onNodeWithText("Choose files").assertIsDisplayed()
+        compose.onNodeWithText("Record audio").assertIsDisplayed()
+        compose.onNodeWithText("Selected files").assertExists()
+        compose.onNodeWithText("Start transcription").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(true, started) }
+    }
+
+    @Test fun historyOptionsKeepChatActionAvailable() {
+        val entry = TranscriptionHistoryEntity(1, "Meeting", 1, "en", "Hello", "[]")
+        var opened = ""
+        compose.setContent {
+            MaterialTheme { Workspace(TranscriptionUiState(history = listOf(entry)), onChat = { opened = it }) }
+        }
+        compose.onNodeWithText("History").performClick()
+        compose.onNodeWithTag("transcription_page").performTouchInput { swipeUp(); swipeUp() }
+        compose.onNodeWithContentDescription("Transcript options").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Chat with transcript").performClick()
+        compose.runOnIdle { assertEquals("Hello", opened) }
+    }
 
     @Test fun historyCanFilterByTranscriptContentAndToggleFavorite() {
         val first = TranscriptionHistoryEntity(1, "Meeting", 1, "ar", "تفاصيل الموعد", "[]")
@@ -46,8 +84,45 @@ class TranscriptionScreenTest {
         compose.onNodeWithText("Search file names or transcripts").performTextInput("الموعد")
         compose.onNodeWithText("Meeting").assertExists()
         compose.onNodeWithText("Lecture").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Add favorite").performClick()
+        compose.onNodeWithTag("transcription_page").performTouchInput { swipeUp(); swipeUp() }
+        compose.onNodeWithContentDescription("Add favorite").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1L, favored) }
+    }
+
+    @Test fun resultStartsWithTextAndShowsTimestampsOnlyOnRequest() {
+        val transcript = TranscriptionHistoryEntity(7, "audio.wav", 1, "en", "Hello world", "[]")
+        val state = TranscriptionUiState(
+            currentTranscript = transcript,
+            cues = listOf(TranscriptCue("First cue", 1000, 2000, null))
+        )
+        compose.setContent { MaterialTheme { Workspace(state) } }
+
+        compose.onNodeWithText("Hello world").assertIsDisplayed()
+        compose.onNodeWithText("First cue").assertDoesNotExist()
+        compose.onNodeWithText("Show timestamps").performScrollTo().performClick()
+        compose.onNodeWithText("00:00:01,000 · Timing").assertExists()
+        compose.onNodeWithText("Hide timestamps").performScrollTo().performClick()
+        compose.onNodeWithText("00:00:01,000 · Timing").assertDoesNotExist()
+    }
+
+    @Test fun historyCanOpenSubtitleImportWithoutASavedTranscript() {
+        compose.setContent { MaterialTheme { Workspace(TranscriptionUiState()) } }
+        compose.onNodeWithText("History").performClick()
+        compose.onNodeWithText("Import SRT to translate").performScrollTo().performClick()
+        compose.onNodeWithText("Choose an SRT file").assertIsDisplayed()
+    }
+
+    @Test fun arabicNavigationAndImportAreAvailableInRtl() {
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme { Workspace(TranscriptionUiState(), arabic = true) }
+            }
+        }
+        compose.onNodeWithText("أضف تسجيلاً").assertIsDisplayed()
+        compose.onNodeWithText("اختيار ملفات").assertIsDisplayed()
+        compose.onNodeWithText("السجل").performClick()
+        compose.onNodeWithText("استيراد ملف SRT للترجمة").performScrollTo().performClick()
+        compose.onNodeWithText("اختيار ملف SRT").assertIsDisplayed()
     }
 
     @Test fun expandedEditorKeepsChangesAndSavesTheEditedTranscript() {
@@ -56,7 +131,6 @@ class TranscriptionScreenTest {
         compose.setContent {
             MaterialTheme { Workspace(TranscriptionUiState(currentTranscript = transcript), onEdited = { saved = it }) }
         }
-        compose.onNodeWithTag("transcription_page").performTouchInput { swipeUp(); swipeUp() }
         compose.onNodeWithText("Edit").assertIsDisplayed().performClick()
         compose.onNodeWithTag("compact_transcript_editor").performScrollTo().performTextInputSelection(TextRange(5))
         compose.onNodeWithContentDescription("Expand transcript editor").performClick()
@@ -90,15 +164,18 @@ class TranscriptionScreenTest {
         state: TranscriptionUiState,
         onFavorite: (Long) -> Unit = {},
         onSave: () -> Unit = {},
-        onEdited: (String) -> Unit = {}
+        onEdited: (String) -> Unit = {},
+        onStart: () -> Unit = {},
+        onChat: (String) -> Unit = {},
+        arabic: Boolean = false
     ) {
         TranscriptionScreen(
-            isAr = false, state = state, onSelectFiles = {}, onTranscribe = {}, onRetryFailed = {},
+            isAr = arabic, state = state, onSelectFiles = {}, onTranscribe = onStart, onRetryFailed = {},
             onCancelBatch = {}, onIdentifySpeakers = {}, onToggleFavorite = onFavorite, onRenameSpeaker = { _, _ -> },
             onSaveCueTiming = { _, _, _ -> true }, onResetCueTimings = {}, onDeleteHistory = {}, onSelectHistory = {},
             onSetMaxWordsPerLine = {}, onSaveEditedTranscript = { _, text -> onEdited(text) }, onSaveCorrectedAlternative = { _, _ -> onSave() },
             onDiscardCorrectedAlternative = {}, onCorrectedAlternativeSaveAcknowledged = {}, onOpenProviderSettings = {},
-            onChatWithTranscript = { _, _ -> }, onProofreadTranscript = { _, _, _ -> }, onClearMessage = {},
+            onChatWithTranscript = { _, text -> onChat(text) }, onProofreadTranscript = { _, _, _ -> }, onClearMessage = {},
             onCompletionNoticeConsumed = {}
         )
     }

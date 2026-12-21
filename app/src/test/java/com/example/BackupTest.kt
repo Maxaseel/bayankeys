@@ -143,17 +143,29 @@ class BackupTest {
         assertEquals(0.9f, settings.sizeConfigFlow.first().toolbarIconScale, 0.001f)
     }
 
+    @Test fun backupCannotExportOrReplaceTheLocalVaultVerifier() = runBlocking {
+        val local = "PASSWORD:2:local-test-salt:local-test-digest"
+        settings.setVaultLock(true, local)
+        val exported = settings.exportSettingsJson(JSONObject())
+        assertFalse(exported.toString().contains(local))
+        val imported = org.json.JSONArray().put(JSONObject()
+            .put("name", "vault_method_v1").put("type", "string").put("value", "BIOMETRIC"))
+        settings.importSettingsJson(imported, replace = true)
+        assertEquals(local, settings.vaultLockFlow.first().encoded)
+        assertTrue(settings.vaultLockFlow.first().enabled)
+    }
+
     @Test fun profilesRestoreKeyboardSettingsButKeepDevicePrivacy() = runBlocking {
         settings.updateSizeConfig { it.copy(toolbarIconScale = 1.2f, showNumberRow = false) }
         settings.saveKeyboardProfile("Work")
-        settings.setVaultLock(true)
+        settings.setVaultLock(true, null)
         settings.setClipboardPrivacy(30, "com.example.work")
         settings.updateSizeConfig { it.copy(toolbarIconScale = 0.9f, showNumberRow = true) }
         settings.saveKeyboardProfile("Personal")
         settings.applyKeyboardProfile("Work")
         assertEquals(1.2f, settings.sizeConfigFlow.first().toolbarIconScale, 0.001f)
         assertFalse(settings.sizeConfigFlow.first().showNumberRow)
-        assertEquals(true, settings.vaultLockFlow.first())
+        assertTrue(settings.vaultLockFlow.first().enabled)
         assertEquals(setOf("com.example.work"), settings.clipboardPrivacyFlow.first().excludedEditors)
         settings.applyKeyboardProfile("Personal")
         assertTrue(settings.sizeConfigFlow.first().showNumberRow)

@@ -54,7 +54,17 @@ class PasswordCopyLayoutTest {
                         onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
                         onTranslateClick = {}, onUndoAiClick = {}, onSelectTranslateTarget = {}, onPanelChange = {},
                         onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {},
-                        vaultLock = locked, onUnlockVault = { locked = false },
+                        vaultLock = locked,
+                        vaultPanelOverride = if (locked) {
+                            {
+                                com.example.ui.components.common.VaultChallenge(
+                                    com.example.util.VaultLock(true), language == "ar", {},
+                                    onSystemPrompt = { disable -> if (disable) toggleRequests++ else locked = false },
+                                    onDisable = {},
+                                    onApproved = { locked = false }
+                                )
+                            }
+                        } else null,
                         vaultLockEnabled = true, onToggleVaultLock = { toggleRequests++ },
                         onSetVaultUnlockSeconds = { duration = it },
                         onInsertPasswordCredential = { inserted.add(it); true }
@@ -64,7 +74,9 @@ class PasswordCopyLayoutTest {
         }
         compose.onNodeWithText("Example site").assertDoesNotExist()
         compose.onNodeWithText("إلغاء القفل").performClick()
+        compose.onNodeWithText("فتح الخزنة").performClick()
         compose.runOnIdle { assertEquals(1, toggleRequests) }
+        compose.onNodeWithText("طلب إلغاء القفل ✓").performClick()
         compose.onNodeWithText("Example site").assertDoesNotExist()
         compose.onNodeWithText("فتح الخزنة").performClick()
         compose.onNodeWithText("مدة فتح الخزنة").performClick()

@@ -805,7 +805,8 @@ private fun BayanAppShell(
                     }
                     composable(Routes.BACKUP) {
                         val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)
-                        com.example.ui.components.common.VaultAccess(lock, isAr, { navController.popBackStack() }) {
+                        val duration by viewModel.vaultUnlockDuration.collectAsStateWithLifecycle(initialValue = 60)
+                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }) {
                             BackupScreen(
                                 isAr = isAr,
                                 onExportBackup = viewModel::exportBackup,
@@ -842,10 +843,15 @@ private fun BayanAppShell(
                     }
                     composable(Routes.PASSWORDS) {
                         val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)
-                        com.example.ui.components.common.VaultAccess(lock, isAr, { navController.popBackStack() }) {
+                        val duration by viewModel.vaultUnlockDuration.collectAsStateWithLifecycle(initialValue = 60)
+                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }) {
                             val passwordEntries by viewModel.passwordEntries.collectAsStateWithLifecycle()
                             PasswordManagerScreen(
-                                lockSettings = { com.example.ui.components.common.VaultLockSetting(lock == true, isAr, viewModel::setVaultLock) },
+                                lockSettings = {
+                                    com.example.ui.components.common.VaultLockSetting(
+                                        checkNotNull(lock), isAr, duration, viewModel::setVaultUnlockDuration, viewModel::setVaultLock
+                                    )
+                                },
                                 isAr = isAr,
                                 entries = passwordEntries,
                                 onSaveEntry = { id, site, url, user, pass, brand ->

@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 internal fun requestVaultAuthentication(
     context: Context,
     arabic: Boolean,
+    method: VaultMethod = VaultMethod.DEVICE,
     onResult: (Boolean) -> Unit
 ): CancellationSignal? {
     if (Build.VERSION.SDK_INT < 28) {
@@ -19,7 +20,7 @@ internal fun requestVaultAuthentication(
         return null
     }
     return try {
-        authenticateVault(context, arabic, onResult)
+        authenticateVault(context, arabic, method, onResult)
     } catch (_: RuntimeException) {
         onResult(false)
         null
@@ -27,12 +28,12 @@ internal fun requestVaultAuthentication(
 }
 
 @RequiresApi(28)
-private fun authenticateVault(context: Context, arabic: Boolean, onResult: (Boolean) -> Unit): CancellationSignal {
+private fun authenticateVault(context: Context, arabic: Boolean, method: VaultMethod, onResult: (Boolean) -> Unit): CancellationSignal {
     val signal = CancellationSignal()
     val executor = ContextCompat.getMainExecutor(context)
     val builder = BiometricPrompt.Builder(context)
         .setTitle(if (arabic) "فتح خزنة كلمات المرور" else "Unlock password vault")
-    val deviceCredential = Build.VERSION.SDK_INT >= 30 &&
+    val deviceCredential = method == VaultMethod.DEVICE && Build.VERSION.SDK_INT >= 30 &&
         context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
     if (deviceCredential && Build.VERSION.SDK_INT >= 30) {
         builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or

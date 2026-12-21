@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.KeyboardLanguage
 import com.example.data.model.KeyboardThemeConfig
@@ -30,6 +32,38 @@ class SettingsSearchTest {
         }
         assertTrue(searchSettings("xxxxxxxxxx").isEmpty())
         assertTrue(searchSettings("   ").isEmpty())
+    }
+
+    @Test fun highlightsArabicNormalizedTermsAndKeepsVowelMarks() {
+        val text = "إِعدادات اللصق التدريجي"
+        val result = highlightSettingsMatches(text, "الاعدادات لصق", Color.Blue)
+        assertEquals(text, result.text)
+        assertEquals(listOf("إِعدادات", "لصق"), result.spanStyles.map { text.substring(it.start, it.end) })
+        assertTrue(result.spanStyles.all { it.item.color == Color.Blue })
+    }
+
+    @Test fun highlightsRepeatedCaseInsensitiveMatchesAndSurrogatePairs() {
+        val text = "😀 Theme and THEME"
+        val result = highlightSettingsMatches(text, "theme", Color.Red)
+        assertEquals(listOf("Theme", "THEME"), result.spanStyles.map { text.substring(it.start, it.end) })
+        assertTrue(highlightSettingsMatches(text, "unrelated", Color.Red).spanStyles.isEmpty())
+        assertTrue(highlightSettingsMatches(text, "   ", Color.Red).spanStyles.isEmpty())
+    }
+
+    @Test fun highlightsDistinctWordsAndArabicArticleFallback() {
+        val text = "مظهر التطبيق واللوحة"
+        val result = highlightSettingsMatches(text, "المظهر اللوحة", Color.Magenta)
+        assertEquals(listOf("مظهر", "اللوحة"), result.spanStyles.map { text.substring(it.start, it.end) })
+    }
+
+    @Test fun highlightContrastIsReadableOnLightAndDarkSurfaces() {
+        val accent = Color(0xFF659BF5)
+        listOf(Color.White to Color.Black, Color(0xFF111111) to Color.White).forEach { (surface, onSurface) ->
+            val color = settingsMatchColor(accent, onSurface, surface)
+            val light = maxOf(color.luminance(), surface.luminance())
+            val dark = minOf(color.luminance(), surface.luminance())
+            assertTrue((light + 0.05f) / (dark + 0.05f) >= 4.5f)
+        }
     }
 
     @Test fun indexesEveryToolbarActionBotAndKeyboardLanguage() {

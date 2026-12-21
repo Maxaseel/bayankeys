@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.AiProviderType
 import com.example.data.model.KeyboardLanguage
@@ -167,6 +172,55 @@ private fun normalizeSettingSearch(text: String): String =
             else -> ch
         }
     }.joinToString("")
+
+// Map normalized search matches back to the original UTF-16 offsets used by Compose.
+internal fun highlightSettingsMatches(text: String, query: String, color: Color): AnnotatedString {
+    val normalized = normalizeSettingSearch(text)
+    val terms = normalizeSettingSearch(query).split(Regex("\\s+")).filter(String::isNotBlank)
+    if (normalized.isEmpty() || terms.isEmpty()) return AnnotatedString(text)
+
+    val starts = mutableListOf<Int>()
+    val ends = mutableListOf<Int>()
+    var offset = 0
+    while (offset < text.length) {
+        val next = offset + Character.charCount(Character.codePointAt(text, offset))
+        val length = normalizeSettingSearch(text.substring(offset, next)).length
+        if (length == 0 && ends.isNotEmpty()) {
+            // Keep Arabic vowel marks attached to the preceding highlighted character.
+            ends[ends.lastIndex] = next
+        } else {
+            repeat(length) { starts.add(offset); ends.add(next) }
+        }
+        offset = next
+    }
+    // Case mappings can depend on context; never apply an invalid range.
+    if (starts.size != normalized.length) return AnnotatedString(text)
+
+    val ranges = mutableListOf<Pair<Int, Int>>()
+    terms.distinct().forEach { term ->
+        val match = if (normalized.contains(term)) term
+            else if (term.startsWith("ال") && term.length > 3) term.drop(2) else term
+        var from = 0
+        while (from < normalized.length) {
+            val index = normalized.indexOf(match, from)
+            if (index < 0) break
+            ranges.add(starts[index] to ends[index + match.length - 1])
+            from = index + match.length
+        }
+    }
+    return buildAnnotatedString {
+        append(text)
+        ranges.sortedBy { it.first }.fold(mutableListOf<Pair<Int, Int>>()) { merged, range ->
+            val previous = merged.lastOrNull()
+            if (previous != null && range.first <= previous.second) {
+                merged[merged.lastIndex] = previous.first to maxOf(previous.second, range.second)
+            } else merged.add(range)
+            merged
+        }.forEach { (start, end) ->
+            addStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold), start, end)
+        }
+    }
+}
 
 internal fun searchSettings(
     query: String,

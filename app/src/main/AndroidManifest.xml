@@ -32,6 +32,14 @@
                 android:resource="@xml/file_paths" />
         </provider>
         <activity
+            android:name=".util.VaultPromptActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.vaultprompt"
+            android:theme="@style/Theme.BayanVaultPrompt"
+            android:windowSoftInputMode="stateAlwaysHidden" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"

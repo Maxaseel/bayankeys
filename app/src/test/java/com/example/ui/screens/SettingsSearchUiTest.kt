@@ -4,6 +4,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
@@ -44,6 +46,11 @@ class SettingsSearchUiTest {
             }
         }
         compose.onNodeWithText("ابحث في الإعدادات").performTextInput("سرعة الكلمات")
+        val title = compose.onAllNodesWithText("سرعة الكلمات", useUnmergedTree = true)
+            .fetchSemanticsNodes().single { !it.config.contains(SemanticsProperties.EditableText) }
+            .config[SemanticsProperties.Text].single()
+        assertEquals("سرعة الكلمات", title.text)
+        assertEquals(listOf("سرعة", "الكلمات"), title.spanStyles.map { title.text.substring(it.start, it.end) })
         compose.onNodeWithTag("settings_result_theme_paste2").performClick()
         compose.runOnIdle { assertEquals("THEME/KEYBOARD/paste", target) }
     }
