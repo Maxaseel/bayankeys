@@ -118,6 +118,7 @@ class BubbleSizeOverlayTest {
             val window = AccessibilityWindowInfo.obtain()
             Shadow.extract<ShadowAccessibilityWindowInfo>(window).apply {
                 setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+                setBoundsInScreen(frame)
                 setFocused(true)
                 setRoot(node)
             }
@@ -264,6 +265,51 @@ class BubbleSizeOverlayTest {
             focus(editable = true)
             assertNotNull(field("focusPulse"))
             assertNotSame(firstPulse, field("focusPulse"))
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun emptyAccessibilityHitStartsInlineOcrButProtectedHitDoesNot() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(service)
+        val area = Rect(0, 0, 300, 500)
+        val root = AccessibilityNodeInfo().apply {
+            packageName = "example.reader"
+            isVisibleToUser = true
+            setBoundsInScreen(area)
+        }
+        val window = AccessibilityWindowInfo.obtain()
+        Shadow.extract<ShadowAccessibilityWindowInfo>(window).apply {
+            setId(9)
+            setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+            setFocused(true)
+            setBoundsInScreen(area)
+            setRoot(root)
+        }
+        Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val drop = service.javaClass.getDeclaredMethod("inspectDrop", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            root.isPassword = true
+            drop.invoke(service, 140, 180)
+            assertNull(field("ocrWork"))
+            assertNull(field("inlineView"))
+            root.isPassword = false
+            drop.invoke(service, 140, 180)
+            assertNotNull(field("ocrWork"))
+            assertNotNull(field("inlineView"))
+            assertEquals("LOADING_INLINE", field("state").toString())
+            // Cancel before the scheduled screenshot, so no real screen or OCR is needed in this test.
+            (field("inlineView") as View).performClick()
+            assertNull(field("ocrWork"))
+            assertNull(field("inlineView"))
         } finally {
             controller.destroy()
         }

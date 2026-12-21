@@ -3,6 +3,8 @@ package com.example.bubble
 import android.graphics.Rect
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import org.robolectric.shadows.ShadowAccessibilityWindowInfo
 import android.widget.EditText
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
@@ -145,6 +147,54 @@ class BubbleTextTest {
         assertEquals(left.y, right.y)
         assertEquals(28, bubbleSnap(frame, 10, 70, 60, 30).y)
         assertEquals(674, bubbleSnap(frame, 10, 70, 810, 742).y)
+    }
+
+    @Test fun deepDescriptionWinsOverParentTextAndOnlyEmptyHitsPermitOcr() {
+        val root = textNode("parent").apply { setBoundsInScreen(Rect(0, 0, 160, 160)) }
+        val child = textNode("").apply { contentDescription = "deep text" }
+        Shadow.extract<ShadowAccessibilityNodeInfo>(root).addChild(child)
+        assertEquals("deep text", root.captureAt(25, 25)?.text)
+        assertEquals("parent", root.captureAt(140, 140)?.text)
+
+        val empty = textNode("").apply { setBoundsInScreen(Rect(0, 0, 160, 160)) }
+        val password = textNode("protected").apply { isPassword = true }
+        Shadow.extract<ShadowAccessibilityNodeInfo>(empty).addChild(password)
+        assertEquals(BubbleHit.Empty, empty.bubbleHitAt(100, 25))
+        assertTrue(empty.canOcrBubbleArea(Rect(92, 10, 150, 30)))
+        assertFalse(empty.canOcrBubbleArea(Rect(80, 10, 150, 30))) // Password overlaps the crop, not the lens.
+        assertEquals(BubbleHit.Blocked, empty.bubbleHitAt(25, 25))
+        val ocr = checkNotNull(empty.ocrBubbleCapture(Rect(92, 10, 150, 30), "locally recognized"))
+        assertFalse(ocr.canApply)
+        assertTrue(ocr.isCurrentSource(empty))
+    }
+
+    @Test fun windowRoutingSkipsBubbleAndFindsNonFocusedApplicationUnderPoint() {
+        fun window(id: Int, layer: Int, type: Int, pkg: String, bounds: Rect): AccessibilityWindowInfo =
+            AccessibilityWindowInfo.obtain().apply {
+                Shadow.extract<ShadowAccessibilityWindowInfo>(this).apply {
+                    setId(id)
+                    setLayer(layer)
+                    setType(type)
+                    setBoundsInScreen(bounds)
+                    setRoot(textNode(pkg).apply { packageName = pkg })
+                }
+            }
+
+        val area = Rect(0, 0, 100, 100)
+        val reader = window(1, 1, AccessibilityWindowInfo.TYPE_APPLICATION, "reader.other", area)
+        val second = window(2, 2, AccessibilityWindowInfo.TYPE_APPLICATION, "reader.right", Rect(100, 0, 200, 100))
+        val overlay = window(3, 3, AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, "bayan", area)
+        assertEquals(1, bubbleWindowAt(listOf(second, overlay, reader), "bayan", 25, 25)?.id)
+        assertEquals(2, bubbleWindowAt(listOf(second, overlay, reader), "bayan", 125, 25)?.id)
+        val own = window(4, 4, AccessibilityWindowInfo.TYPE_APPLICATION, "bayan", area)
+        assertNull(bubbleWindowAt(listOf(own, overlay, reader), "bayan", 25, 25))
+    }
+
+    @Test fun legacyLoadingPillStaysOutsideScreenshotCrop() {
+        val frame = Rect(8, 24, 392, 750)
+        assertEquals(64, bubbleLoadingY(frame, Rect(20, 100, 320, 250), 36))
+        assertEquals(174, bubbleLoadingY(frame, Rect(20, 24, 320, 174), 36))
+        assertNull(bubbleLoadingY(frame, Rect(20, 24, 320, 750), 36))
     }
 
     private fun textNode(value: String) = AccessibilityNodeInfo().apply {
