@@ -47,6 +47,8 @@ internal class BubbleCapture(
     }
 }
 
+internal fun Node.hasFocusedBubbleEditor(): Boolean = focusedEditor() != null
+
 internal fun Node.captureEditor(): BubbleCapture? = focusedEditor()?.captureNode()
 
 private fun Node.focusedEditor(): Node? {

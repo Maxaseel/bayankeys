@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
 import android.os.PersistableBundle
 import android.text.TextUtils
 import android.util.DisplayMetrics
@@ -82,9 +83,22 @@ class AiBubbleService : AccessibilityService() {
     private var dragX = 0
     private var dragY = 0
     private var pulse: ObjectAnimator? = null
+    private var focusPulse: ObjectAnimator? = null
+    private var insideEditor = false
+    private val checkEditorFocus = Runnable {
+        val focused = runCatching { root()?.hasFocusedBubbleEditor() == true }.getOrDefault(false)
+        val entering = focused && !insideEditor
+        insideEditor = focused
+        if (entering && !touchingBubble && !draggingBubble && panel == null && !lens) {
+            startEditorFocusPulse()
+        } else if (!focused) stopEditorFocusPulse()
+    }
     private val detectDragMode = Runnable {
         if (draggingBubble) {
-            dragMode = runCatching { root()?.dragModeAt(dragX, dragY) }.getOrNull() ?: BubbleDragMode.LENS
+            val params = bubbleParams
+            dragMode = runCatching {
+                params?.let { root()?.dragModeAt(it.x + it.width / 2, it.y + it.height / 2) }
+            }.getOrNull() ?: BubbleDragMode.LENS
             stopRecognitionPulse()
             styleBubble()
         }
@@ -150,10 +164,14 @@ class AiBubbleService : AccessibilityService() {
         // React to window changes only. Never read event text or a text-changed event.
         val source = capture
         if (source != null && focusedApplication()?.id != source.windowId) closePanel()
-        if (bubble == null) refreshBubble()
-        else if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+        val windowChanged = event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        ) scheduleGeometryUpdate()
+        if (bubble == null) refreshBubble()
+        else if (windowChanged) scheduleGeometryUpdate()
+        if (bubble != null && (windowChanged || event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
+            handler.removeCallbacks(checkEditorFocus)
+            handler.postDelayed(checkEditorFocus, 70)
+        }
     }
 
     override fun onInterrupt() { closePanel() }
@@ -270,6 +288,7 @@ class AiBubbleService : AccessibilityService() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchingBubble = true
+                    stopEditorFocusPulse()
                     downX = event.rawX
                     downY = event.rawY
                     draggingBubble = false
@@ -323,17 +342,39 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun placeDragIndicator(params: WindowManager.LayoutParams, x: Int, y: Int) {
-        dragX = x
-        dragY = y
         val frame = screen()
         val gap = dp(18)
         val above = y - gap - params.height
         move(params, x - params.width / 2, if (above >= frame.top) above else y + gap)
+        // Use the displayed lens center after the finger offset and safe-frame clamping.
+        dragX = params.x + params.width / 2
+        dragY = params.y + params.height / 2
+    }
+
+    private fun animationsAllowed(): Boolean =
+        if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
+        else Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+
+    private fun startEditorFocusPulse() {
+        val view = bubble ?: return
+        if (!animationsAllowed()) return
+        stopEditorFocusPulse()
+        // Shrink only the drawing on the existing tab, never its window or touch target.
+        focusPulse = ObjectAnimator.ofFloat(view, View.SCALE_X, 1f, .94f, 1f).apply {
+            duration = 200
+            start()
+        }
+    }
+
+    private fun stopEditorFocusPulse() {
+        focusPulse?.cancel()
+        focusPulse = null
+        bubble?.scaleX = 1f
     }
 
     private fun startRecognitionPulse() {
         val view = bubble ?: return
-        if (pulse != null) return
+        if (pulse != null || !animationsAllowed()) return
         val opacity = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100) / 100f
         pulse = ObjectAnimator.ofFloat(view, View.ALPHA, opacity, opacity * .88f).apply {
             duration = 150
@@ -405,6 +446,9 @@ class AiBubbleService : AccessibilityService() {
         runCatching { root()?.let(block) }.getOrNull()
 
     private fun removeBubble() {
+        handler.removeCallbacks(checkEditorFocus)
+        insideEditor = false
+        stopEditorFocusPulse()
         stopDragAnalysis()
         closePanel()
         bubble?.let { runCatching { wm.removeViewImmediate(it) } }
@@ -419,6 +463,7 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun openPanel(source: BubbleCapture?, lensMiss: Boolean = false) {
+        stopEditorFocusPulse()
         stopDragAnalysis()
         closePanel()
         if (locked || bubble == null) return

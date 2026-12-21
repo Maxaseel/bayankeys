@@ -3,6 +3,10 @@ package com.example.bubble
 import android.content.Context
 import android.content.res.Configuration
 import android.view.MotionEvent
+import android.os.Looper
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -16,6 +20,11 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.Shadows
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAccessibilityService
+import org.robolectric.shadows.ShadowAccessibilityWindowInfo
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -74,6 +83,11 @@ class BubbleSizeOverlayTest {
             assertEquals("⌕", view.text.toString())
             assertTrue(params.height < 95 * service.resources.displayMetrics.density)
             assertTrue(params.y + params.height < y)
+            fun targetAxis(name: String) = service.javaClass.getDeclaredField(name)
+                .apply { isAccessible = true }.getInt(service)
+            assertEquals(params.x + params.width / 2, targetAxis("dragX"))
+            assertEquals(params.y + params.height / 2, targetAxis("dragY"))
+            assertNotEquals(y.toInt(), targetAxis("dragY"))
             touch(MotionEvent.ACTION_UP, end)
             assertEquals(tabWidth, params.width)
             assertEquals("", view.text.toString())
@@ -138,6 +152,61 @@ class BubbleSizeOverlayTest {
             assertAllowsScreenshots(reconnectedBubble)
             assertTrue(reconnectedBubble.performClick())
             assertAllowsScreenshots(window("panel"))
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test fun dockedBubblePulsesOnceOnEditorEntryAndNeverForPassword() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(service)
+        val serviceShadow = Shadow.extract<ShadowAccessibilityService>(service)
+        val window = AccessibilityWindowInfo.obtain()
+        val shadowWindow = Shadow.extract<ShadowAccessibilityWindowInfo>(window)
+        shadowWindow.setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+        shadowWindow.setFocused(true)
+        fun focus(editable: Boolean, password: Boolean = false, event: Int = AccessibilityEvent.TYPE_VIEW_FOCUSED) {
+            val node = AccessibilityNodeInfo().apply {
+                packageName = "example.editor"
+                isEditable = editable
+                isFocused = true
+                isVisibleToUser = true
+                isPassword = password
+            }
+            AccessibilityNodeInfo::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType).invoke(node, true)
+            shadowWindow.setRoot(node)
+            serviceShadow.setWindows(listOf(window))
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(event))
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(80))
+        }
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val tab = field("bubble") as TextView
+            val params = tab.layoutParams as WindowManager.LayoutParams
+            val originalSize = params.width to params.height
+            assertTrue(params.width < params.height)
+            focus(editable = true, password = true)
+            assertNull(field("focusPulse"))
+
+            focus(editable = true)
+            val firstPulse = field("focusPulse")
+            assertNotNull(firstPulse)
+            assertEquals(originalSize, params.width to params.height)
+            assertEquals("", tab.text.toString())
+            assertNull(field("panel"))
+
+            focus(editable = true, event = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
+            focus(editable = true)
+            assertSame(firstPulse, field("focusPulse"))
+
+            focus(editable = false)
+            assertNull(field("focusPulse"))
+            focus(editable = true)
+            assertNotNull(field("focusPulse"))
+            assertNotSame(firstPulse, field("focusPulse"))
         } finally {
             controller.destroy()
         }
