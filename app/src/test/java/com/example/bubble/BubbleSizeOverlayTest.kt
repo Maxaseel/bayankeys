@@ -284,6 +284,79 @@ class BubbleSizeOverlayTest {
             controller.destroy()
         }
     }
+    @Test fun keyboardFrameChangeDuringDockDoesNotRescaleReleaseHeight() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val frame = service.javaClass.getDeclaredMethod("screen").apply { isAccessible = true }
+                .invoke(service) as Rect
+            val params = field("bubbleParams").get(service) as WindowManager.LayoutParams
+            val view = field("bubble").get(service) as View
+            val keyboardTop = frame.top + frame.height() * 3 / 4
+            val keyboard = AccessibilityWindowInfo.obtain()
+            Shadow.extract<ShadowAccessibilityWindowInfo>(keyboard).apply {
+                setType(AccessibilityWindowInfo.TYPE_INPUT_METHOD)
+                setBoundsInScreen(Rect(frame.left, keyboardTop, frame.right, frame.bottom))
+            }
+            val shadow = Shadow.extract<ShadowAccessibilityService>(service)
+            fun touch(action: Int, x: Float, y: Float) {
+                val event = MotionEvent.obtain(0L, 20L, action, x, y, 0)
+                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            val tabHeight = params.height
+            val lensY = view.javaClass.getDeclaredField("lensY").apply { isAccessible = true }
+            for ((index, y) in listOf(frame.top + 4, frame.centerY(), keyboardTop - 4, frame.bottom - 4).withIndex()) {
+                val releaseX = frame.centerX().toFloat() + if (index % 2 == 0) -30 else 30
+                val source = AccessibilityNodeInfo().apply {
+                    packageName = "example.reader" + (index % 2)
+                    isVisibleToUser = true
+                    setBoundsInScreen(frame)
+                    text = "There are currently no recordings"
+                }
+                val appWindow = AccessibilityWindowInfo.obtain()
+                Shadow.extract<ShadowAccessibilityWindowInfo>(appWindow).apply {
+                    setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+                    setBoundsInScreen(frame)
+                    setRoot(source)
+                }
+                shadow.setWindows(listOf(appWindow))
+                touch(MotionEvent.ACTION_DOWN, params.x + params.width / 2f, params.y + tabHeight / 2f)
+                touch(MotionEvent.ACTION_MOVE, releaseX, y.toFloat())
+                val beforeRelease = field("dragY").getInt(service)
+                touch(MotionEvent.ACTION_UP, releaseX, frame.top.toFloat())
+                val animator = field("dockAnimation").get(service) as android.animation.ValueAnimator
+                assertEquals(beforeRelease, params.y + lensY.getInt(view))
+                animator.currentPlayTime = 70
+                val yDuringAnimation = params.y + lensY.getInt(view)
+                assertTrue(kotlin.math.abs(yDuringAnimation - beforeRelease) <= tabHeight / 2)
+                shadow.setWindows(listOf(appWindow, keyboard))
+                service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                val expectedY = (beforeRelease - tabHeight / 2).coerceIn(frame.top, keyboardTop - tabHeight)
+                animator.end()
+                assertEquals("Y at the end of docking for release at $beforeRelease", expectedY, params.y)
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                assertEquals("Y after geometry refresh for release at $beforeRelease", expectedY, params.y)
+                val inline = field("inlineView").get(service) as View
+                touch(MotionEvent.ACTION_DOWN, params.x + params.width / 2f, params.y + tabHeight / 2f)
+                val outside = MotionEvent.obtain(0L, 20L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+                try { inline.dispatchTouchEvent(outside) } finally { outside.recycle() }
+                touch(MotionEvent.ACTION_CANCEL, releaseX, y.toFloat())
+                assertNull(field("inlineView").get(service))
+                assertEquals(expectedY, params.y)
+                shadow.setWindows(listOf(appWindow))
+                service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                assertEquals((beforeRelease - tabHeight / 2).coerceIn(frame.top, frame.bottom - tabHeight), params.y)
+            }
+        } finally {
+            controller.destroy()
+        }
+    }
+
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun dragLensDrawsGlassAndHandleWithoutSquareBackground() {

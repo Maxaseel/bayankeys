@@ -309,7 +309,7 @@ class AiBubbleService : AccessibilityService() {
         val params = windowParams(tabWidth, size)
         val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
         params.x = if (right) (frame.right - tabWidth).coerceAtLeast(frame.left) else frame.left
-        params.y = bubbleDockY(frame, size, prefs.getFloat(BubblePreferences.POSITION, .44f))
+        params.y = dockY(frame, size)
         val view = DragLensView(this).apply {
             background = ColorDrawable(Color.TRANSPARENT)
             gravity = Gravity.CENTER
@@ -381,7 +381,7 @@ class AiBubbleService : AccessibilityService() {
         ), width, size)
         view.alpha = opacity / 100f
         val x = dock?.left ?: if (right) frame.right - width else frame.left
-        val y = dock?.top ?: bubbleDockY(frame, size, prefs.getFloat(BubblePreferences.POSITION, .44f))
+        val y = dock?.top ?: dockY(frame, size)
         val geometryChanged = params.width != width || params.height != size || frame != lastFrame
         val restoreTouch = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0
         if (geometryChanged || params.x != x || params.y != y || restoreTouch) {
@@ -391,6 +391,13 @@ class AiBubbleService : AccessibilityService() {
             params.height = size
             move(params, x, y, frame)
         }
+    }
+
+    private fun dockY(frame: Rect, height: Int): Int {
+        val stableFrame = screenWithoutKeyboard()
+        val stableHeight = fitBubbleSize(dp(BubblePreferences.size(prefs)), stableFrame)
+        val anchorY = bubbleDockY(stableFrame, stableHeight, prefs.getFloat(BubblePreferences.POSITION, .44f))
+        return anchorY.coerceIn(frame.top, (frame.bottom - height).coerceAtLeast(frame.top))
     }
 
     private fun dockedHandleWidth(frame: Rect): Int =
@@ -680,11 +687,14 @@ class AiBubbleService : AccessibilityService() {
         val width = dockedHandleWidth(frame)
         val height = fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
         val snap = bubbleSnap(frame, width, height, centerX, centerY)
-        val travel = (frame.height() - height).coerceAtLeast(1)
+        // Save in the system-bar frame, never as a fraction of the keyboard's temporary height.
+        val stableFrame = screenWithoutKeyboard()
+        val stableHeight = fitBubbleSize(dp(BubblePreferences.size(prefs)), stableFrame)
+        val travel = (stableFrame.height() - stableHeight).coerceAtLeast(1)
         savingDock = true
         try {
             prefs.edit().putBoolean(BubblePreferences.RIGHT, snap.right)
-                .putFloat(BubblePreferences.POSITION, (snap.y - frame.top).toFloat() / travel).apply()
+                .putFloat(BubblePreferences.POSITION, (snap.y - stableFrame.top).toFloat() / travel).apply()
         } finally {
             savingDock = false
         }
@@ -714,8 +724,11 @@ class AiBubbleService : AccessibilityService() {
             doOnEnd {
                 if (dockAnimation === it) {
                     dockAnimation = null
-                    styleBubble(screenFrame = frame, dock = dock)
-                    scheduleGeometryUpdate()
+                    val currentFrame = screen()
+                    // Commit one layout. If the available area changed, clamp the saved
+                    // screen anchor rather than applying the old target and then moving it.
+                    styleBubble(screenFrame = currentFrame, dock = dock.takeIf { currentFrame == frame })
+                    updatePanelGeometry(currentFrame)
                 }
             }
         }
@@ -1057,8 +1070,8 @@ class AiBubbleService : AccessibilityService() {
     }
 
     @Suppress("DEPRECATION")
-    private fun screen(): Rect {
-        val frame = if (Build.VERSION.SDK_INT >= 30) {
+    private fun screenWithoutKeyboard(): Rect =
+        if (Build.VERSION.SDK_INT >= 30) {
             val metrics = wm.currentWindowMetrics
             val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.systemGestures()
@@ -1078,6 +1091,8 @@ class AiBubbleService : AccessibilityService() {
                 metrics.heightPixels - maxOf(insets?.stableInsetBottom ?: dp(48), gestures?.bottom ?: 0, cutout?.safeInsetBottom ?: 0)
             )
         }
+    private fun screen(): Rect {
+        val frame = screenWithoutKeyboard()
         // The non-focusable overlay may not receive IME insets. Use only docked keyboard
         // geometry from accessibility windows, without accessing any keyboard nodes or text.
         val keyboard = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
