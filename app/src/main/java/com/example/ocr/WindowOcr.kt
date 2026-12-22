@@ -4,10 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.annotation.RequiresApi
-import com.googlecode.tesseract.android.TessBaseAPI
-import java.io.File
 import kotlin.math.abs
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -62,23 +59,3 @@ internal suspend fun AccessibilityService.captureOcrArea(windowId: Int, window: 
             continuation.resume(null) { _, _, _ -> }
         }
     }
-
-internal fun recognizeOcrArea(bitmap: Bitmap, modelRoot: File, model: OcrModel): String? {
-    try {
-        val api = TessBaseAPI()
-        try {
-            if (!api.init(modelRoot.absolutePath, model.language.code, TessBaseAPI.OEM_LSTM_ONLY)) return null
-            api.pageSegMode = TessBaseAPI.PageSegMode.PSM_AUTO
-            api.setImage(bitmap)
-            return api.utF8Text?.trim()?.takeIf { it.any(Char::isLetterOrDigit) }
-        } finally {
-            api.recycle()
-        }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: LinkageError) {
-        return null
-    } catch (_: RuntimeException) {
-        return null
-    }
-}

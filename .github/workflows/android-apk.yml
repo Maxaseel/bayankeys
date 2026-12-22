@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-debug-apk:
-    name: Build debug APK
+  build-release-apks:
+    name: Build unsigned release APKs
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -48,7 +48,7 @@ jobs:
           for attempt in 1 2 3; do
             repo="${repos[attempt - 1]}"
             if JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Drobolectric.dependency.repo.url=$repo" \
-               gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee "$test_log"; then
+               gradle --no-daemon :app:testVerificationUnitTest -PunsignedRelease=true 2>&1 | tee "$test_log"; then
               exit 0
             fi
             if [[ "$attempt" == 3 ]] ||
@@ -60,32 +60,24 @@ jobs:
             sleep "$((attempt * 10))"
           done
 
-      - name: Generate temporary debug keystore
-        run: >-
-          keytool -genkeypair -v -keystore debug.keystore -storepass android
-          -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US"
-          -keyalg RSA -keysize 2048 -validity 10000
+      - name: Build unsigned release APKs
+        run: gradle --no-daemon :app:assembleRelease :ocr-engine:assembleRelease -PunsignedRelease=true
 
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Check universal app APK size
+        run: test "$(stat -c %s app/build/outputs/apk/release/app-release-unsigned.apk)" -le 15000000
 
-      - name: Build unsigned release APK
-        run: gradle --no-daemon :app:assembleRelease -PunsignedRelease=true
-
-      - name: Upload debug APK artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bayan-keys-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload unsigned release APK artifact
-        if: always()
+      - name: Upload unsigned app APK
         uses: actions/upload-artifact@v4
         with:
           name: bayan-keys-unsigned-release-apk
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: warn
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload unsigned OCR add-on APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bayan-ocr-engine-unsigned-release-apk
+          path: ocr-engine/build/outputs/apk/release/ocr-engine-release-unsigned.apk
+          if-no-files-found: error
           retention-days: 14

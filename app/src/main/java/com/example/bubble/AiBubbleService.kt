@@ -74,6 +74,7 @@ import com.example.data.remote.AiTranslationService
 import com.example.ime.GradualPasteEngine
 import com.example.ime.BUBBLE_CLIP_KEY
 import com.example.ocr.OcrPreferences
+import com.example.ocr.hasTrustedOcrEngine
 import com.example.ocr.captureOcrArea
 import com.example.ocr.recognizeOcrArea
 import com.example.util.DiffKind
@@ -857,6 +858,10 @@ class AiBubbleService : AccessibilityService() {
 
     @androidx.annotation.RequiresApi(34)
     private fun scanDroppedArea(target: BubbleWindowTarget, x: Int, y: Int) {
+        if (!hasTrustedOcrEngine()) {
+            notifyUser(wording("ثبّت ملحق OCR الموقّع بالمفتاح نفسه من إعدادات الماسح.", "Install the OCR add-on signed with the same key from scanner settings."))
+            return
+        }
         val model = ocrPreferences.preferredModel()
         val directory = app.ocrModels.modelDirectory(model)
         if (directory == null) {
@@ -878,7 +883,7 @@ class AiBubbleService : AccessibilityService() {
             val image = captureOcrArea(target.id, target.bounds, area)
             val text = if (image == null) null else try {
                 withContext(Dispatchers.Default) {
-                    ocrMutex.withLock { recognizeOcrArea(image, directory, model) }
+                    ocrMutex.withLock { recognizeOcrArea(this@AiBubbleService, image, directory, model) }
                 }
             } finally {
                 image.recycle()
@@ -981,9 +986,9 @@ class AiBubbleService : AccessibilityService() {
             sourceText.apply {
                 setTextColor(this@AiBubbleService.textColor)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                gravity = Gravity.CENTER
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-                textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
                 maxLines = if (toolLoading) 5 else 4
                 ellipsize = TextUtils.TruncateAt.END
                 text = if (toolLoading) wording("جارٍ التحميل… ✕", "Loading… ✕") + "\n" + source.text

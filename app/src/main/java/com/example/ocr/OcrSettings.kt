@@ -1,6 +1,8 @@
 package com.example.ocr
 
 import android.os.Build
+import android.content.Intent
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,6 +68,13 @@ private fun OcrSettingsDialog(isAr: Boolean, onClose: () -> Unit) {
                 }
                 if (supported) {
                     item {
+                        Text(if (context.hasTrustedOcrEngine())
+                            label("محرك OCR مثبت ومتوافق.", "OCR engine installed and trusted.")
+                        else label("نزّل ملحق OCR وثبّته. يجب توقيعه بمفتاح التطبيق نفسه.",
+                            "Download and install the OCR add-on. It must be signed with the same key as the app."))
+                        TextButton(onClick = {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ENGINE_DOWNLOAD_URL)))
+                        }) { Text(label("تنزيل ملحق OCR", "Download OCR add-on")) }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(label("المسح عند غياب النص", "Scan when text is unavailable"), Modifier.weight(1f))
                             Switch(checked = enabled, onCheckedChange = { enabled = it; prefs.enabled = it })

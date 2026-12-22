@@ -109,13 +109,18 @@ class BubbleSizeSettingsTest {
             assertEquals("window sample", result.text)
             assertTrue(!result.canApply)
             assertEquals(node.packageName, result.packageName)
-            val summary = ShadowLog.getLogsForTag("BayanAccessibility").single().msg.orEmpty()
-            for (field in listOf("status=COMPLETE", "package=${context.packageName}", "visited=3", "withText=1",
-                "extracted=1", "inaccessibleBranches=1", "PROTECTED:1", "durationMs=")) {
-                assertTrue(summary, summary.contains(field))
+            val logs = ShadowLog.getLogsForTag("BayanAccessibility")
+            if (com.example.BuildConfig.DEBUG) {
+                val summary = logs.single().msg.orEmpty()
+                for (field in listOf("status=COMPLETE", "package=${context.packageName}", "visited=3", "withText=1",
+                    "extracted=1", "inaccessibleBranches=1", "PROTECTED:1", "durationMs=")) {
+                    assertTrue(summary, summary.contains(field))
+                }
+                assertTrue(!summary.contains("secret fixture"))
+                assertTrue(!summary.contains("window sample"))
+            } else {
+                assertTrue(logs.isEmpty())
             }
-            assertTrue(!summary.contains("secret fixture"))
-            assertTrue(!summary.contains("window sample"))
         } finally {
             controller.destroy()
         }

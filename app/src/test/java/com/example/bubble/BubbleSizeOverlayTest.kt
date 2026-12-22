@@ -51,9 +51,13 @@ class BubbleSizeOverlayTest {
             }
             service.onAccessibilityEvent(event)
             val logs = org.robolectric.shadows.ShadowLog.getLogsForTag("BayanA11y").map { it.msg.orEmpty() }
-            assertTrue(logs.any { it.contains("connected windows=") && it.contains("serviceInfo=") })
-            assertTrue(logs.any { it.contains("event type=${AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED}") &&
-                it.contains("pkg=${context.packageName}") && it.contains("root=") })
+            if (com.example.BuildConfig.DEBUG) {
+                assertTrue(logs.any { it.contains("connected windows=") && it.contains("serviceInfo=") })
+                assertTrue(logs.any { it.contains("event type=${AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED}") &&
+                    it.contains("pkg=${context.packageName}") && it.contains("root=") })
+            } else {
+                assertTrue(logs.isEmpty())
+            }
             assertTrue(logs.none { it.contains("synthetic private contents") })
         } finally {
             controller.destroy()

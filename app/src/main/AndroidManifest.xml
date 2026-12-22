@@ -12,6 +12,11 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <uses-permission android:name="com.aistudio.bayankeys.kxmpzq.ocr.permission.USE_ENGINE" />
+    <queries>
+        <package android:name="com.aistudio.bayankeys.kxmpzq.ocr" />
+    </queries>
+
     <application
         android:name=".BayanApplication"
         android:allowBackup="true"

@@ -27,4 +27,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Bayan Keys"
 
-include(":app")
+include(":app", ":ocr-engine")

@@ -54,6 +54,14 @@ android {
         signingConfigs.getByName("release")
       }
     }
+    create("verification") {
+      initWith(getByName("release"))
+      isDebuggable = false
+      isMinifyEnabled = false
+      isShrinkResources = false
+      signingConfig = null
+      matchingFallbacks += "release"
+    }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -66,12 +74,23 @@ android {
   }
   buildFeatures {
     compose = true
+    aidl = true
     buildConfig = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+}
+
+// Compress native libraries in the universal release APK.
+androidComponents {
+  beforeVariants(selector().withBuildType("verification")) { variant ->
+    (variant as com.android.build.api.variant.HasUnitTestBuilder).enableUnitTest = true
+  }
+  onVariants(selector().withBuildType("release")) { variant ->
+    variant.packaging.jniLibs.useLegacyPackaging.set(true)
   }
 }
 
@@ -133,10 +152,10 @@ dependencies {
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
+  add("verificationImplementation", libs.androidx.compose.ui.test.manifest)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)

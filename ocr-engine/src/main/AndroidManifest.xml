@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission
+        android:name="com.aistudio.bayankeys.kxmpzq.ocr.permission.USE_ENGINE"
+        android:protectionLevel="signature" />
+    <application android:allowBackup="false" android:label="BayanKeys OCR">
+        <service
+            android:name=".OcrEngineService"
+            android:exported="true"
+            android:permission="com.aistudio.bayankeys.kxmpzq.ocr.permission.USE_ENGINE" />
+    </application>
+</manifest>
