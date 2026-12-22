@@ -109,19 +109,23 @@ class BubbleSizeOverlayTest {
             assertNull(panelField.get(service))
             assertEquals("DRAG_LENS", field("state").get(service).toString()) // Same event time, no hold.
             assertTrue(kotlin.math.abs(field("dragY").getInt(service) - y) <= 2f)
-            val dragBounds = listOf(params.x, params.y, params.width, params.height)
+            val lens = field("dragLens").get(service) as View
+            val lensParams = lens.layoutParams as WindowManager.LayoutParams
+            val lensBounds = listOf(lensParams.x, lensParams.y, lensParams.width, lensParams.height)
+            assertEquals(listOf(frame.left, frame.top, frame.width(), frame.height()), lensBounds)
+            assertTrue(lensParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+            assertEquals(0f, params.alpha, 0f)
+            assertNotSame(view, lens)
             val lensSize = field("dragLensSize").getInt(service)
             assertEquals((40 * service.resources.displayMetrics.density).roundToInt(), lensSize)
             assertEquals("عدسة النص", view.contentDescription.toString())
-            assertEquals(android.graphics.Color.TRANSPARENT,
-                (view.background as android.graphics.drawable.ColorDrawable).color)
             assertSame(view, viewField.get(service))
-            assertNotEquals(tabBounds[0], params.x)
+            assertEquals(tabBounds, listOf(params.x, params.y, params.width, params.height))
             // Several large moves without advancing the looper. Each position must
             // track the newest input directly, even when window changes are reported.
             for (rawX in listOf(frame.left + lensSize.toFloat(), end - 12f, end)) {
                 touch(MotionEvent.ACTION_MOVE, rawX)
-                assertEquals(dragBounds, listOf(params.x, params.y, params.width, params.height))
+                assertEquals(tabBounds, listOf(params.x, params.y, params.width, params.height))
                 assertEquals(rawX.toInt(), field("dragX").getInt(service))
                 service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
                 assertEquals(rawX.toInt(), field("dragX").getInt(service))
@@ -153,28 +157,28 @@ class BubbleSizeOverlayTest {
                 setRoot(node)
             }
             Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
-            val preview = view.javaClass.getDeclaredMethod("getPreviewText").apply { isAccessible = true }
+            val preview = lens.javaClass.getDeclaredMethod("getPreviewText").apply { isAccessible = true }
             val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
             touch(MotionEvent.ACTION_MOVE, end)
             mainLooper.idleFor(Duration.ofMillis(32))
-            assertEquals("Target line", preview.invoke(view))
+            assertEquals("Target line", preview.invoke(lens))
             assertNull(field("inlineView").get(service))
             assertNull(field("captureFlash").get(service))
 
             node.isPassword = true
             touch(MotionEvent.ACTION_MOVE, end)
             mainLooper.idleFor(Duration.ofMillis(32))
-            assertNull(preview.invoke(view))
+            assertNull(preview.invoke(lens))
             node.isPassword = false
             touch(MotionEvent.ACTION_MOVE, end)
             mainLooper.idleFor(Duration.ofMillis(32))
-            assertEquals("Target line", preview.invoke(view))
+            assertEquals("Target line", preview.invoke(lens))
 
             // A release sample at the top of the screen must not move the visible lens.
             touch(MotionEvent.ACTION_UP, end, frame.top.toFloat())
-            assertNull(preview.invoke(view))
+            assertNull(preview.invoke(lens))
             assertEquals("", view.text.toString())
-            assertEquals(dragBounds, listOf(params.x, params.y, params.width, params.height))
+            assertEquals(tabBounds, listOf(params.x, params.y, params.width, params.height))
             assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
             val expectedY = (targetY - tabBounds[3] / 2).coerceIn(frame.top, frame.bottom - tabBounds[3])
             assertEquals("RESULT_INLINE", field("state").get(service).toString())
@@ -194,21 +198,22 @@ class BubbleSizeOverlayTest {
             assertEquals(targetX, flashParams.x + flashParams.width / 2)
             assertEquals(targetY, flashParams.y + flashParams.height / 2)
             assertTrue(flashParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
-            val scale = view.javaClass.getDeclaredMethod("getSettleScale").apply { isAccessible = true }
+            val scale = lens.javaClass.getDeclaredMethod("getSettleScale").apply { isAccessible = true }
             val docking = field("dockAnimation").get(service) as android.animation.ValueAnimator
-            val lensY = view.javaClass.getDeclaredField("lensY").apply { isAccessible = true }
-            assertEquals(targetY, params.y + lensY.getInt(view))
+            val lensY = lens.javaClass.getDeclaredField("lensY").apply { isAccessible = true }
+            assertEquals(targetY, lensParams.y + lensY.getInt(lens))
             assertEquals(220L, docking.duration)
             docking.currentPlayTime = 70
-            assertTrue(kotlin.math.abs(targetY - (params.y + lensY.getInt(view))) <= 1)
-            assertTrue((scale.invoke(view) as Float) < 1f)
-            assertEquals(dragBounds, listOf(params.x, params.y, params.width, params.height))
+            assertTrue(kotlin.math.abs(targetY - (lensParams.y + lensY.getInt(lens))) <= 1)
+            assertTrue((scale.invoke(lens) as Float) < 1f)
+            assertEquals(tabBounds, listOf(params.x, params.y, params.width, params.height))
             docking.end()
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
             assertSame(flash, field("captureFlash").get(service))
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
             assertNull(field("captureFlash").get(service))
-            assertEquals(1f, scale.invoke(view) as Float, 0f)
+            assertNull(field("dragLens").get(service))
+            assertEquals(1f, params.alpha, 0f)
             assertEquals("RESULT_INLINE", field("state").get(service).toString())
             assertEquals("Target line", sourceText.text.toString())
             inline.measure(View.MeasureSpec.makeMeasureSpec(inlineParams.width, View.MeasureSpec.EXACTLY),
@@ -239,12 +244,13 @@ class BubbleSizeOverlayTest {
             (field("dockAnimation").get(service) as android.animation.ValueAnimator).end()
             Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
 
+            val beforeCancel = listOf(params.x, params.y, params.width, params.height)
             touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
             touch(MotionEvent.ACTION_MOVE, frame.left + 30f)
             val cancelY = (field("dragY").getInt(service) - tabBounds[3] / 2)
                 .coerceIn(frame.top, frame.bottom - tabBounds[3])
             touch(MotionEvent.ACTION_CANCEL, 0f)
-            assertEquals(dragBounds, listOf(params.x, params.y, params.width, params.height))
+            assertEquals(beforeCancel, listOf(params.x, params.y, params.width, params.height))
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(160))
             assertEquals(frame.left, params.x)
             assertEquals(cancelY, params.y)
@@ -307,7 +313,6 @@ class BubbleSizeOverlayTest {
                 try { view.dispatchTouchEvent(event) } finally { event.recycle() }
             }
             val tabHeight = params.height
-            val lensY = view.javaClass.getDeclaredField("lensY").apply { isAccessible = true }
             for ((index, y) in listOf(frame.top + 4, frame.centerY(), keyboardTop - 4, frame.bottom - 4).withIndex()) {
                 val releaseX = frame.centerX().toFloat() + if (index % 2 == 0) -30 else 30
                 val source = AccessibilityNodeInfo().apply {
@@ -326,11 +331,14 @@ class BubbleSizeOverlayTest {
                 touch(MotionEvent.ACTION_DOWN, params.x + params.width / 2f, params.y + tabHeight / 2f)
                 touch(MotionEvent.ACTION_MOVE, releaseX, y.toFloat())
                 val beforeRelease = field("dragY").getInt(service)
+                val lens = field("dragLens").get(service) as View
+                val lensY = lens.javaClass.getDeclaredField("lensY").apply { isAccessible = true }
+                val canvasY = (lens.layoutParams as WindowManager.LayoutParams).y
                 touch(MotionEvent.ACTION_UP, releaseX, frame.top.toFloat())
                 val animator = field("dockAnimation").get(service) as android.animation.ValueAnimator
-                assertEquals(beforeRelease, params.y + lensY.getInt(view))
+                assertEquals(beforeRelease, canvasY + lensY.getInt(lens))
                 animator.currentPlayTime = 70
-                val yDuringAnimation = params.y + lensY.getInt(view)
+                val yDuringAnimation = canvasY + lensY.getInt(lens)
                 assertTrue(kotlin.math.abs(yDuringAnimation - beforeRelease) <= tabHeight / 2)
                 shadow.setWindows(listOf(appWindow, keyboard))
                 service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
@@ -362,9 +370,7 @@ class BubbleSizeOverlayTest {
     fun dragLensDrawsGlassAndHandleWithoutSquareBackground() {
         val type = Class.forName("com.example.bubble.AiBubbleService\$DragLensView")
         val constructor = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
-        val lens = constructor.newInstance(context) as TextView
-        type.getDeclaredMethod("beginLens", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-            .apply { isAccessible = true }.invoke(lens, 100, 100)
+        val lens = constructor.newInstance(context) as View
         type.getDeclaredMethod("setLensColor", Int::class.javaPrimitiveType)
             .apply { isAccessible = true }.invoke(lens, android.graphics.Color.BLUE)
         val spec = View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY)
@@ -383,46 +389,6 @@ class BubbleSizeOverlayTest {
             assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(4, 60)))
         } finally {
             bitmap.recycle()
-        }
-    }
-
-    @Test
-    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    fun dockHandleIsDrawnOnlyAfterTheDragWindowResizes() {
-        val type = Class.forName("com.example.bubble.AiBubbleService\$DragLensView")
-        val constructor = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
-        val int = Int::class.javaPrimitiveType
-        val begin = type.getDeclaredMethod("beginLens", int, int).apply { isAccessible = true }
-        val place = type.getDeclaredMethod("placeLens", int, int, int).apply { isAccessible = true }
-        val dock = type.getDeclaredMethod("showDock", android.graphics.drawable.Drawable::class.java, int, int)
-            .apply { isAccessible = true }
-        val color = android.graphics.Color.MAGENTA
-        for (y in listOf(20, 100, 180)) {
-            val view = constructor.newInstance(context) as View
-            val bitmap = android.graphics.Bitmap.createBitmap(100, 200, android.graphics.Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(bitmap)
-            try {
-                dock.invoke(view, android.graphics.drawable.ColorDrawable(color), 10, 60)
-                view.layout(0, 0, 10, 60)
-                begin.invoke(view, 100, 200)
-                place.invoke(view, 80, y, 40)
-                view.draw(canvas)
-                assertEquals(color, bitmap.getPixel(5, 5))
-                bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
-                view.layout(0, 0, 100, 200)
-                dock.invoke(view, android.graphics.drawable.ColorDrawable(color), 10, 60)
-                view.draw(canvas)
-                assertEquals(0, bitmap.getPixel(5, 5))
-                assertTrue(android.graphics.Color.alpha(bitmap.getPixel(80, y)) > 0)
-
-                bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
-                view.layout(0, 0, 10, 60)
-                view.draw(canvas)
-                assertEquals(color, bitmap.getPixel(5, 5))
-                assertEquals(0, bitmap.getPixel(80, y))
-            } finally {
-                bitmap.recycle()
-            }
         }
     }
 
