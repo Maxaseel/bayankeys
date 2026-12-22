@@ -98,6 +98,8 @@ class BubbleSizeOverlayTest {
             assertEquals(params.width, params.height)
             assertEquals((38 * service.resources.displayMetrics.density).roundToInt(), params.width)
             assertEquals("عدسة النص", view.contentDescription.toString())
+            assertEquals(android.graphics.Color.TRANSPARENT,
+                (view.background as android.graphics.drawable.ColorDrawable).color)
             assertSame(view, viewField.get(service))
             assertNotEquals(tabBounds[0], params.x)
             touch(MotionEvent.ACTION_MOVE, end)
@@ -183,6 +185,32 @@ class BubbleSizeOverlayTest {
             controller.destroy()
         }
     }
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun dragLensDrawsGlassAndHandleWithoutSquareBackground() {
+        val type = Class.forName("com.example.bubble.AiBubbleService\$DragLensView")
+        val constructor = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
+        val lens = constructor.newInstance(context) as TextView
+        type.getDeclaredMethod("setLensVisible", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(lens, true)
+        type.getDeclaredMethod("setLensColor", Int::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(lens, android.graphics.Color.BLUE)
+        val spec = View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY)
+        lens.measure(spec, spec)
+        lens.layout(0, 0, 100, 100)
+        val bitmap = android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            lens.draw(android.graphics.Canvas(bitmap))
+            assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(0, 0)))
+            assertTrue(android.graphics.Color.alpha(bitmap.getPixel(50, 50)) > 0)
+            val handle = bitmap.getPixel(85, 85)
+            assertTrue(android.graphics.Color.alpha(handle) > 0)
+            assertTrue(android.graphics.Color.blue(handle) > android.graphics.Color.red(handle))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun bubbleLensAndToolsAllowScreenshotsByDefault() {
         val prefs = BubblePreferences.get(context)
         prefs.edit().putBoolean(BubblePreferences.ENABLED, true).commit()

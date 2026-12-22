@@ -15,12 +15,14 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.LinearGradient
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -282,10 +284,9 @@ class AiBubbleService : AccessibilityService() {
         val rounded = dp(DOCKED_HANDLE_CORNER_DP).toFloat()
         val left = if (draggingBubble || right) rounded else 0f
         val outerRight = if (draggingBubble || !right) rounded else 0f
-        view.background = GradientDrawable().apply {
+        view.background = if (draggingBubble) ColorDrawable(Color.TRANSPARENT) else GradientDrawable().apply {
             setColor(color)
-            cornerRadii = if (draggingBubble) FloatArray(8) { dp(DRAG_LENS_SIZE_DP).toFloat() }
-                else floatArrayOf(left, left, outerRight, outerRight, outerRight, outerRight, left, left)
+            cornerRadii = floatArrayOf(left, left, outerRight, outerRight, outerRight, outerRight, left, left)
         }
         view.alpha = opacity / 100f
         val frame = screen()
@@ -388,7 +389,7 @@ class AiBubbleService : AccessibilityService() {
     private fun updateLensLabel() {
         val view = bubble as? DragLensView ?: return
         val color = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)
-        view.lensColor = if (ColorUtils.calculateLuminance(color) > .46) Color.BLACK else Color.WHITE
+        view.lensColor = color
         view.lensBlocked = dragMode == BubbleDragMode.BLOCKED
         view.contentDescription = if (draggingBubble) {
             if (view.lensBlocked) wording("عدسة النص: حقل محمي", "Text lens: protected field")
@@ -414,15 +415,43 @@ class AiBubbleService : AccessibilityService() {
             if (!lensVisible) return
             val size = minOf(width, height).toFloat()
             if (size <= 0f) return
-            val cx = width / 2f - size * .06f
-            val cy = height / 2f - size * .06f
-            val radius = size * .19f
+            val cx = width / 2f
+            val cy = height / 2f
+            val radius = size * .30f
+
+            // The rim and handle follow the chosen bubble color.
+            lensPaint.shader = null
+            lensPaint.style = Paint.Style.STROKE
+            lensPaint.strokeWidth = size * .14f
+            lensPaint.color = ColorUtils.blendARGB(lensColor, Color.BLACK, .20f)
+            canvas.drawLine(cx + radius * .68f, cy + radius * .68f,
+                cx + size * .36f, cy + size * .36f, lensPaint)
+            lensPaint.strokeWidth = size * .09f
             lensPaint.color = lensColor
-            lensPaint.strokeWidth = size * .065f
+            canvas.drawLine(cx + radius * .68f, cy + radius * .68f,
+                cx + size * .36f, cy + size * .36f, lensPaint)
+
+            // A translucent dark lens with a soft highlight, inside the colored rim.
+            lensPaint.style = Paint.Style.FILL
+            lensPaint.shader = RadialGradient(cx - radius * .35f, cy - radius * .48f,
+                radius * 1.65f, intArrayOf(0xCC91ADB8.toInt(), 0xE6263941.toInt(), 0xF20B1419.toInt()),
+                floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, cy, radius, lensPaint)
-            canvas.drawLine(cx + radius * .72f, cy + radius * .72f,
-                cx + size * .32f, cy + size * .32f, lensPaint)
+            lensPaint.shader = null
+            lensPaint.style = Paint.Style.STROKE
+            lensPaint.strokeWidth = size * .075f
+            lensPaint.color = ColorUtils.blendARGB(lensColor, Color.BLACK, .30f)
+            canvas.drawCircle(cx, cy, radius, lensPaint)
+            lensPaint.strokeWidth = size * .04f
+            lensPaint.color = ColorUtils.blendARGB(lensColor, Color.WHITE, .22f)
+            canvas.drawCircle(cx, cy, radius, lensPaint)
+            lensPaint.strokeWidth = size * .016f
+            lensPaint.color = ColorUtils.blendARGB(lensColor, Color.WHITE, .72f)
+            canvas.drawCircle(cx, cy, radius - size * .045f, lensPaint)
+
             if (lensBlocked) {
+                lensPaint.strokeWidth = size * .055f
+                lensPaint.color = Color.WHITE
                 canvas.drawLine(cx - radius * .65f, cy + radius * .65f,
                     cx + radius * .65f, cy - radius * .65f, lensPaint)
             }
