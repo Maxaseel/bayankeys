@@ -10,7 +10,6 @@ internal data class BubbleWindowTarget(
 
 internal fun bubbleWindowAt(
     windows: List<AccessibilityWindowInfo>,
-    ownPackage: String,
     x: Int,
     y: Int
 ): BubbleWindowTarget? {
@@ -23,7 +22,7 @@ internal fun bubbleWindowAt(
         if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) return null
         val root = window.root ?: return null
         val pkg = root.packageName?.toString() ?: return null
-        if (pkg == ownPackage || pkg == "android" || pkg == "com.android.settings" ||
+        if (pkg == "android" || pkg == "com.android.settings" ||
             pkg == "com.android.systemui" || pkg.endsWith(".permissioncontroller") ||
             pkg.endsWith(".packageinstaller")
         ) return null

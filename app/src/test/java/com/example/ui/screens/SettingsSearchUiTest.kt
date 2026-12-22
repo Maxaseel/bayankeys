@@ -8,6 +8,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -112,6 +115,9 @@ class SettingsSearchUiTest {
         compose.onNodeWithText("Search settings").performTextInput("Deepgram")
         compose.onNodeWithTag("settings_result_AUDIO__0").performClick()
         compose.onNodeWithText("Deepgram API key").assertExists()
+        compose.onNodeWithTag("audio_api_key_input").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        compose.onNodeWithContentDescription("Show or hide key").performClick()
+        compose.onNodeWithTag("audio_api_key_input").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
     }
 
     @Test fun aiSearchScrollsToTheTranslationSection() {

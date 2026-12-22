@@ -18,6 +18,34 @@ import org.robolectric.shadows.ShadowAccessibilityNodeInfo
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BubbleTextTest {
+    @Test fun ocrAreaRejectsProtectedContentAndInvalidWindowGeometry() {
+        val root = textNode("").apply { setBoundsInScreen(Rect(100, 200, 500, 600)) }
+        val sensitive = textNode("").apply {
+            setBoundsInScreen(Rect(300, 250, 400, 310))
+            isPassword = true
+        }
+        Shadow.extract<ShadowAccessibilityNodeInfo>(root).addChild(sensitive)
+        val clearArea = Rect(110, 220, 250, 320)
+        val window = Rect(100, 200, 500, 600)
+        assertTrue(root.allowsOcrIn(clearArea))
+        assertFalse(root.allowsOcrIn(Rect(280, 240, 390, 300)))
+        assertEquals(Rect(10, 20, 150, 120), com.example.ocr.ocrBitmapCrop(clearArea, window, 400, 400))
+        assertEquals(Rect(20, 40, 300, 240), com.example.ocr.ocrBitmapCrop(clearArea, window, 800, 800))
+        assertNull(com.example.ocr.ocrBitmapCrop(clearArea, window, 400, 300))
+        assertNull(com.example.ocr.ocrBitmapCrop(Rect(0, 0, 200, 250), window, 400, 400))
+    }
+
+    @Test fun dragPreviewStaysOnTheSideOfTheLensAwayFromTheFinger() {
+        fun top(lens: Float, finger: Float) =
+            bubbleLensPreviewTop(lens, 20f, finger, 24f, 360f, 4f, 40f)
+        assertEquals(112f, top(160f, 198f), 0f)
+        assertEquals(184f, top(160f, 122f), 0f)
+        // Dragging toward the top leaves no room above the lens.
+        assertEquals(92f, top(20f, 52f), 0f)
+        // The lens can stay above the finger and still hit the lower bound.
+        assertEquals(292f, top(340f, 360f), 0f)
+    }
+
     @Test fun visibleWindowCollectsNestedTextInScreenOrderWithoutReadingPrivateBranches() = kotlinx.coroutines.runBlocking {
         val host = EditText(ApplicationProvider.getApplicationContext())
         var id = 0
@@ -256,10 +284,14 @@ class BubbleTextTest {
         val reader = window(1, 1, AccessibilityWindowInfo.TYPE_APPLICATION, "reader.other", area)
         val second = window(2, 2, AccessibilityWindowInfo.TYPE_APPLICATION, "reader.right", Rect(100, 0, 200, 100))
         val overlay = window(3, 3, AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, "bayan", area)
-        assertEquals(1, bubbleWindowAt(listOf(second, overlay, reader), "bayan", 25, 25)?.id)
-        assertEquals(2, bubbleWindowAt(listOf(second, overlay, reader), "bayan", 125, 25)?.id)
+        assertEquals(1, bubbleWindowAt(listOf(second, overlay, reader), 25, 25)?.id)
+        assertEquals(2, bubbleWindowAt(listOf(second, overlay, reader), 125, 25)?.id)
         val own = window(4, 4, AccessibilityWindowInfo.TYPE_APPLICATION, "bayan", area)
-        assertNull(bubbleWindowAt(listOf(own, overlay, reader), "bayan", 25, 25))
+        assertEquals(4, bubbleWindowAt(listOf(own, overlay, reader), 25, 25)?.id)
+        val protected = window(5, 5, AccessibilityWindowInfo.TYPE_APPLICATION, "com.android.settings", area)
+        assertNull(bubbleWindowAt(listOf(protected, own, overlay, reader), 25, 25))
+        val keyboard = window(6, 6, AccessibilityWindowInfo.TYPE_INPUT_METHOD, "bayan", area)
+        assertNull(bubbleWindowAt(listOf(keyboard, own, overlay, reader), 25, 25))
     }
 
     private fun textNode(value: String) = AccessibilityNodeInfo().apply {

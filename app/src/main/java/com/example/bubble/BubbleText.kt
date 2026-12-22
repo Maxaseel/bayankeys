@@ -27,6 +27,23 @@ internal fun bubbleReplacement(
 
 internal fun snapBubbleRight(centerX: Int, screen: Rect): Boolean = centerX >= screen.centerX()
 
+internal fun bubbleLensPreviewTop(
+    lensY: Float, lensRadius: Float, fingerY: Float, chipHeight: Float, viewHeight: Float,
+    gap: Float, fingerClearance: Float
+): Float {
+    val lastTop = (viewHeight - chipHeight).coerceAtLeast(0f)
+    val above = minOf(lensY - lensRadius - gap, fingerY - fingerClearance) - chipHeight
+    val below = maxOf(lensY + lensRadius + gap, fingerY + fingerClearance)
+    val canPlaceAbove = above in 0f..lastTop
+    val canPlaceBelow = below in 0f..lastTop
+    return when {
+        canPlaceAbove && (fingerY >= lensY || !canPlaceBelow) -> above
+        canPlaceBelow -> below
+        fingerY >= viewHeight / 2 -> 0f
+        else -> lastTop
+    }
+}
+
 internal fun fitBubbleSize(requestedPx: Int, screen: Rect): Int =
     minOf(requestedPx, screen.width(), screen.height()).coerceAtLeast(1)
 

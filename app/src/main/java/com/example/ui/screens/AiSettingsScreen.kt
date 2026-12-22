@@ -64,6 +64,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.password
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -462,6 +464,7 @@ fun AiSettingsScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .semantics { password() }
                                 .testTag("ai_api_key_input")
                         )
 
@@ -821,7 +824,7 @@ fun AiSettingsScreen(
                                 visualTransformation = if (showTransKey) VisualTransformation.None else PasswordVisualTransformation(),
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().semantics { password() }
                             )
 
                             OutlinedTextField(
@@ -931,7 +934,7 @@ fun AiSettingsScreen(
                                 youSearchApiKey = it
                                 youSearchSavedBanner = false
                             },
-                            modifier = Modifier.fillMaxWidth().testTag("you_search_api_key_input"),
+                            modifier = Modifier.fillMaxWidth().semantics { password() }.testTag("you_search_api_key_input"),
                             singleLine = true,
                             label = { Text(pick(isAr, "مفتاح API الخاص بـ You.com", "You.com API key")) },
                             visualTransformation = if (showYouSearchKey) VisualTransformation.None else PasswordVisualTransformation(),

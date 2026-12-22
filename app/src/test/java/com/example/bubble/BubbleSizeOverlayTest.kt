@@ -38,6 +38,52 @@ class BubbleSizeOverlayTest {
     @After fun cleanup() { BubblePreferences.get(context).edit().clear().commit() }
 
     @Config(qualifiers = "ar-ldrtl")
+    @Test fun debugConnectionAndEventLogContainsMetadataWithoutEventText() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        org.robolectric.shadows.ShadowLog.clear()
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED).apply {
+                packageName = context.packageName
+                text.add("synthetic private contents")
+            }
+            service.onAccessibilityEvent(event)
+            val logs = org.robolectric.shadows.ShadowLog.getLogsForTag("BayanA11y").map { it.msg.orEmpty() }
+            assertTrue(logs.any { it.contains("connected windows=") && it.contains("serviceInfo=") })
+            assertTrue(logs.any { it.contains("event type=${AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED}") &&
+                it.contains("pkg=${context.packageName}") && it.contains("root=") })
+            assertTrue(logs.none { it.contains("synthetic private contents") })
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test fun serviceIsBoundByAndroidAndRequestsWindowContentEvents() {
+        val info = context.packageManager.getServiceInfo(
+            android.content.ComponentName(context, AiBubbleService::class.java), 0
+        )
+        assertEquals(android.Manifest.permission.BIND_ACCESSIBILITY_SERVICE, info.permission)
+        val xml = context.resources.getXml(com.example.R.xml.ai_bubble_service)
+        try {
+            while (xml.next() != org.xmlpull.v1.XmlPullParser.START_TAG) Unit
+            val ns = "http://schemas.android.com/apk/res/android"
+            val events = xml.getAttributeIntValue(ns, "accessibilityEventTypes", 0)
+            val flags = xml.getAttributeIntValue(ns, "accessibilityFlags", 0)
+            assertNull(xml.getAttributeValue(ns, "packageNames"))
+            assertTrue(xml.getAttributeBooleanValue(ns, "canRetrieveWindowContent", false))
+            assertTrue(xml.getAttributeBooleanValue(ns, "canTakeScreenshot", false))
+            for (event in listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
+                assertTrue(events and event != 0)
+            }
+            assertTrue(flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS != 0)
+        } finally {
+            xml.close()
+        }
+    }
+
     @Test fun activeBubbleUpdatesSizeAndStaysOnTheChosenEdge() {
         val prefs = BubblePreferences.get(context)
         prefs.edit().putBoolean(BubblePreferences.ENABLED, true)
@@ -74,6 +120,8 @@ class BubbleSizeOverlayTest {
             assertSame(view, viewField.get(service))
             assertEquals(95, BubblePreferences.size(prefs))
 
+            // Let the asynchronous language preference apply before comparing drawables.
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
             val background = view.background
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -459,6 +507,27 @@ class BubbleSizeOverlayTest {
         }
     }
 
+    @Test fun reconnectAfterServiceRecreationRestoresEnabledBubble() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        fun start(): org.robolectric.android.controller.ServiceController<AiBubbleService> {
+            val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+            AiBubbleService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }
+                .invoke(controller.get())
+            return controller
+        }
+        fun bubble(service: AiBubbleService): Any? = AiBubbleService::class.java.getDeclaredField("bubble")
+            .apply { isAccessible = true }.get(service)
+        val first = start()
+        assertNotNull(bubble(first.get()))
+        first.destroy()
+        val second = start()
+        try {
+            assertNotNull(bubble(second.get()))
+        } finally {
+            second.destroy()
+        }
+    }
+
     @Test fun bubbleLensAndToolsAllowScreenshotsByDefault() {
         val prefs = BubblePreferences.get(context)
         prefs.edit().putBoolean(BubblePreferences.ENABLED, true).commit()
@@ -796,7 +865,7 @@ class BubbleSizeOverlayTest {
         fun quickAction(en: String, ar: String): View = views(field("inlineView") as View)
             .filterIsInstance<android.widget.ImageButton>().single { it.contentDescription.toString() in setOf(en, ar) }
         val source = AccessibilityNodeInfo.obtain(TextView(context), 4).apply {
-            packageName = "example.reader"
+            packageName = context.packageName
             isVisibleToUser = true
             setBoundsInScreen(Rect(86, 90, 116, 120))
             text = "Target line"

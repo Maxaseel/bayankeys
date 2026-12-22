@@ -152,7 +152,12 @@ internal fun Node.bubbleHitAt(x: Int, y: Int): BubbleHit {
 private fun Node.visitBubbleTarget(x: Int, y: Int, candidate: (Node, Long) -> Unit): Boolean =
     walkBubbleBounds({ bounds -> bounds.contains(x, y) }, candidate = candidate)
 
-private fun Node.walkBubbleBounds(matches: (Rect) -> Boolean, candidate: (Node, Long) -> Unit): Boolean {
+internal fun Node.allowsOcrIn(area: Rect): Boolean =
+    walkBubbleBounds({ bounds -> Rect.intersects(bounds, area) }, rejectMissingChild = true) { _, _ -> }
+
+private fun Node.walkBubbleBounds(
+    matches: (Rect) -> Boolean, rejectMissingChild: Boolean = false, candidate: (Node, Long) -> Unit
+): Boolean {
     var visited = 0
     var blocked = false
     val bounds = Rect()
@@ -177,6 +182,7 @@ private fun Node.walkBubbleBounds(matches: (Rect) -> Boolean, candidate: (Node, 
             if (blocked) return
             val child = node.getChild(i)
             if (child != null) visit(child, depth + 1)
+            else if (rejectMissingChild) blocked = true
         }
         if (!blocked && hit) candidate(node, area)
     }

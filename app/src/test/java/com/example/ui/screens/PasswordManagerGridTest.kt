@@ -19,6 +19,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -93,6 +96,22 @@ class PasswordManagerGridTest {
         compose.onNodeWithTag("password_card_2").performClick()
         compose.onNodeWithText("Delete").performClick()
         compose.runOnIdle { assertEquals(2L, deletedId) }
+    }
+
+    @Test fun revealedPasswordRemainsMarkedPrivateToAccessibility() {
+        compose.setContent {
+            MaterialTheme {
+                PasswordManagerScreen(isAr = false, entries = entries,
+                    onSaveEntry = { _, _, _, _, _, _ -> }, onDeleteEntry = {})
+            }
+        }
+        val password = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
+        compose.onNodeWithTag("password_card_2").performClick()
+        compose.onNodeWithContentDescription("Toggle visibility").performClick()
+        compose.onNodeWithTag("vault_secret_container").assert(password)
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithContentDescription("Show password").performClick()
+        compose.onNodeWithTag("pw_secret_input").assert(password)
     }
 
     @Test fun lockSettingsOpenInBoundedDismissibleDialog() {

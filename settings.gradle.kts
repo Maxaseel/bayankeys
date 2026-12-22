@@ -19,6 +19,9 @@ dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
+    maven("https://jitpack.io") {
+      content { includeModule("cz.adaptech.tesseract4android", "tesseract4android") }
+    }
   }
 }
 

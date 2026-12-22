@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -239,7 +240,8 @@ internal fun VaultSetup(
             Text(pick(isAr, "رمز استرداد الخزنة", "Vault recovery code"), style = MaterialTheme.typography.titleMedium)
             Text(pick(isAr, "احتفظ بهذا الرمز خارج التطبيق. سيُعرض الآن فقط.", "Save this code outside the app. It is shown only now."))
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Text(recovery.first.chunked(4).joinToString(" "), style = MaterialTheme.typography.titleLarge)
+                Text(recovery.first.chunked(4).joinToString(" "), modifier = Modifier.semantics { password() },
+                    style = MaterialTheme.typography.titleLarge)
             }
             Button(onClick = { onSaved(recovery.second); pending = null }) {
                 Text(pick(isAr, "حفظت الرمز — تفعيل القفل", "I saved the code — enable lock"))

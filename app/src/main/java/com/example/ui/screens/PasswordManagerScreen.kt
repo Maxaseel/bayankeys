@@ -76,6 +76,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.password
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -447,7 +449,7 @@ private fun CredentialPopupDialog(
                     onClick = onCopyPassword,
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().semantics { password() }.testTag("vault_secret_container")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -461,7 +463,7 @@ private fun CredentialPopupDialog(
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).semantics { password() }.testTag("vault_secret_value")
                         )
                         IconButton(onClick = { reveal = !reveal }, modifier = Modifier.size(32.dp)) {
                             Icon(
@@ -774,7 +776,7 @@ private fun PasswordEntryEditorDialog(
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(0.62f).testTag("pw_secret_input")
+                                    modifier = Modifier.weight(0.62f).semantics { password() }.testTag("pw_secret_input")
                                 )
                                 Surface(
                                     onClick = { dialogToolbar.hide(); password = generatePassword(); showPassword = false },

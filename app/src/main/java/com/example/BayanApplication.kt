@@ -25,6 +25,9 @@ class BayanApplication : Application() {
         BayanRepository(database.bayanDao(), settingsRepository, DeepgramApiKeyStore(this), importedDictionaryStore)
     }
     val aiTranslationService: AiTranslationService by lazy { AiTranslationService(applicationContext) }
+    internal val ocrModels by lazy {
+        com.example.ocr.OcrModels(java.io.File(noBackupFilesDir, "ocr"), applicationScope)
+    }
 
     internal val transcriptionCenter by lazy { TranscriptionViewModel(this) }
 

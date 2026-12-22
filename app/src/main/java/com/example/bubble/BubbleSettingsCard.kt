@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.os.PowerManager
 import android.widget.Toast
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
@@ -62,6 +63,48 @@ internal fun openOverlaySettings(context: android.content.Context): Boolean {
         launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
 }
 
+internal fun openBatterySettings(context: android.content.Context): Boolean {
+    val intents = listOf(
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    )
+    return intents.any { intent ->
+        try {
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+}
+
+@Composable
+internal fun BubbleBackgroundRow(isAr: Boolean, ignoringOptimizations: Boolean, onOpen: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(if (isAr) "استمرار الفقاعة في الخلفية" else "Keep the bubble available in the background",
+            style = MaterialTheme.typography.labelLarge)
+        Text(
+            if (ignoringOptimizations) {
+                if (isAr) "استثناء تحسين البطارية مفعّل" else "Battery optimization exemption enabled"
+            } else {
+                if (isAr) "استثناء تحسين البطارية غير مفعّل" else "Battery optimization exemption not enabled"
+            },
+            modifier = Modifier.testTag("bubble_battery_status"),
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            if (isAr) "من إعدادات البطارية، اعرض كل التطبيقات واختر بيان كيز وأوقف التحسين. قد تختلف الخيارات حسب الجهاز وقد يزيد استهلاك البطارية."
+            else "In battery settings, show all apps, select Bayan Keys and turn off optimization. Options vary by device and may increase battery use.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        TextButton(onClick = onOpen, modifier = Modifier.testTag("bubble_battery_settings")) {
+            Text(if (isAr) "فتح إعدادات البطارية" else "Open battery settings")
+        }
+    }
+}
+
 @Composable
 internal fun OverlayPermissionRow(isAr: Boolean, granted: Boolean, onOpen: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -105,6 +148,9 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
     var approved by remember { mutableStateOf(prefs.getBoolean(BubblePreferences.ENABLED, false)) }
     var systemEnabled by remember { mutableStateOf(serviceEnabled()) }
     var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var ignoringOptimizations by remember {
+        mutableStateOf(context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
+    }
     var disclosure by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var color by remember { mutableIntStateOf(prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)) }
@@ -116,6 +162,8 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         systemEnabled = serviceEnabled()
         overlayGranted = Settings.canDrawOverlays(context)
+        ignoringOptimizations = context.getSystemService(PowerManager::class.java)
+            .isIgnoringBatteryOptimizations(context.packageName)
     }
     DisposableEffect(prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -167,15 +215,21 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
                     }
                 })
             }
-            OverlayPermissionRow(isAr = isAr, granted = overlayGranted) {
-                if (!openOverlaySettings(context)) {
-                    Toast.makeText(context, label("تعذّر فتح إعدادات الظهور.", "Could not open overlay settings."), Toast.LENGTH_SHORT).show()
-                }
-            }
             TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) label("إخفاء التخصيص", "Hide customization") else label("تخصيص الفقاعة", "Customize bubble"))
+                Text(if (expanded) label("طيّ إعدادات الفقاعة", "Hide bubble settings") else label("إعدادات الفقاعة", "Bubble settings"))
             }
             if (expanded) {
+                com.example.ocr.LensOcrSettings(isAr)
+                OverlayPermissionRow(isAr = isAr, granted = overlayGranted) {
+                    if (!openOverlaySettings(context)) {
+                        Toast.makeText(context, label("تعذّر فتح إعدادات الظهور.", "Could not open overlay settings."), Toast.LENGTH_SHORT).show()
+                    }
+                }
+                BubbleBackgroundRow(isAr, ignoringOptimizations) {
+                    if (!openBatterySettings(context)) {
+                        Toast.makeText(context, label("تعذّر فتح إعدادات البطارية.", "Could not open battery settings."), Toast.LENGTH_SHORT).show()
+                    }
+                }
                 Text(label("اللون", "Color"), style = MaterialTheme.typography.labelLarge)
                 val colorNames = listOf(
                     label("أزرق", "Blue"), label("سماوي", "Cyan"), label("أخضر", "Green"),

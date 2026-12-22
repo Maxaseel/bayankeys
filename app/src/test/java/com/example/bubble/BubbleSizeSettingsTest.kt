@@ -69,19 +69,19 @@ class BubbleSizeSettingsTest {
             compose.onNodeWithTag("read_window_text").performClick()
             assertEquals(null, field("capture"))
             val node = AccessibilityNodeInfo.obtain(TextView(context), 1).apply {
-                packageName = "example.reader"
+                packageName = context.packageName
                 text = "window sample"
                 isVisibleToUser = true
                 setBoundsInScreen(Rect(20, 30, 200, 60))
             }
             val editor = AccessibilityNodeInfo.obtain(TextView(context), 2).apply {
-                packageName = "example.reader"
+                packageName = context.packageName
                 text = "window sample"
                 isVisibleToUser = true
                 setBoundsInScreen(Rect(20, 30, 200, 60))
             }
             val password = AccessibilityNodeInfo.obtain(TextView(context), 3).apply {
-                packageName = "example.reader"
+                packageName = context.packageName
                 text = "secret fixture"
                 isPassword = true
             }
@@ -110,7 +110,7 @@ class BubbleSizeSettingsTest {
             assertTrue(!result.canApply)
             assertEquals(node.packageName, result.packageName)
             val summary = ShadowLog.getLogsForTag("BayanAccessibility").single().msg.orEmpty()
-            for (field in listOf("status=COMPLETE", "package=example.reader", "visited=3", "withText=1",
+            for (field in listOf("status=COMPLETE", "package=${context.packageName}", "visited=3", "withText=1",
                 "extracted=1", "inaccessibleBranches=1", "PROTECTED:1", "durationMs=")) {
                 assertTrue(summary, summary.contains(field))
             }
@@ -134,7 +134,11 @@ class BubbleSizeSettingsTest {
                 }
             }
         }
-        compose.onNodeWithText("Customize bubble").performClick()
+        compose.onNodeWithTag("overlay_permission_settings").assertDoesNotExist()
+        compose.onNodeWithTag("bubble_battery_settings").assertDoesNotExist()
+        compose.onNodeWithText("Bubble settings").performClick()
+        compose.onNodeWithTag("overlay_permission_settings").assertExists()
+        compose.onNodeWithTag("bubble_battery_settings").assertExists()
         compose.onNodeWithTag("bubble_size_preview").performScrollTo().assertWidthIsEqualTo(64.dp)
         compose.onNodeWithTag("bubble_size_slider").performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(95f) }
@@ -144,11 +148,14 @@ class BubbleSizeSettingsTest {
             visible = false
         }
         compose.runOnIdle { visible = true }
-        compose.onNodeWithText("Customize bubble").performClick()
+        compose.onNodeWithText("Bubble settings").performClick()
         compose.onNodeWithTag("bubble_size_preview").performScrollTo().assertWidthIsEqualTo(95.dp)
         compose.onNodeWithText("Small").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(48, prefs.getInt(BubblePreferences.SIZE, -1)) }
         compose.onNodeWithTag("bubble_size_preview").performScrollTo().assertWidthIsEqualTo(48.dp)
+        compose.onNodeWithText("Hide bubble settings").performScrollTo().performClick()
+        compose.onNodeWithTag("bubble_battery_settings").assertDoesNotExist()
+        compose.onNodeWithTag("bubble_size_preview").assertDoesNotExist()
     }
 
     @Test fun overlayStatusUpdatesAndButtonOpensSystemSettings() {
@@ -193,6 +200,45 @@ class BubbleSizeSettingsTest {
         assertTrue(openOverlaySettings(wrapper))
         assertEquals(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, started.single().action)
         assertEquals(null, started.single().data)
+    }
+
+    @Test fun backgroundStatusAndSettingsAreControlledByTheUser() {
+        var exempt by mutableStateOf(false)
+        var opened = false
+        compose.setContent {
+            MaterialTheme {
+                BubbleBackgroundRow(isAr = false, ignoringOptimizations = exempt) { opened = true }
+            }
+        }
+        compose.onNodeWithTag("bubble_battery_status").assertTextContains("Battery optimization exemption not enabled")
+        compose.onNodeWithTag("bubble_battery_settings").performClick()
+        compose.runOnIdle {
+            assertTrue(opened)
+            exempt = true
+        }
+        compose.onNodeWithTag("bubble_battery_status").assertTextContains("Battery optimization exemption enabled")
+    }
+
+    @Test fun batterySettingsFallBackToThisAppsDetails() {
+        val started = mutableListOf<android.content.Intent>()
+        var reject = false
+        var rejectAll = false
+        val wrapper = object : android.content.ContextWrapper(context) {
+            override fun startActivity(intent: android.content.Intent) {
+                if (rejectAll || (reject && intent.action == android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    throw android.content.ActivityNotFoundException()
+                started += intent
+            }
+        }
+        assertTrue(openBatterySettings(wrapper))
+        assertEquals(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, started.single().action)
+        started.clear()
+        reject = true
+        assertTrue(openBatterySettings(wrapper))
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, started.single().action)
+        assertEquals(context.packageName, started.single().data?.schemeSpecificPart)
+        rejectAll = true
+        assertTrue(!openBatterySettings(wrapper))
     }
 
     @Test fun corruptSizesAreClampedAndFitWithinTheScreen() {
