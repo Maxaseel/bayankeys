@@ -97,11 +97,12 @@ class BubbleSizeOverlayTest {
             assertEquals("DOCKED", field("state").get(service).toString())
             view.performClick()
             touch(MotionEvent.ACTION_DOWN, start - tabWidth / 2f + 1f)
-            touch(MotionEvent.ACTION_MOVE, start - tabWidth / 2f + 2f)
+            touch(MotionEvent.ACTION_MOVE, start - tabWidth / 2f + 1.5f)
             assertNull(panelField.get(service))
             assertEquals("DRAG_LENS", field("state").get(service).toString()) // Same event time, no hold.
-            assertEquals(params.width, params.height)
-            assertEquals((38 * service.resources.displayMetrics.density).roundToInt(), params.width)
+            val dragBounds = listOf(params.x, params.y, params.width, params.height)
+            val lensSize = field("dragLensSize").getInt(service)
+            assertEquals((38 * service.resources.displayMetrics.density).roundToInt(), lensSize)
             assertEquals("عدسة النص", view.contentDescription.toString())
             assertEquals(android.graphics.Color.TRANSPARENT,
                 (view.background as android.graphics.drawable.ColorDrawable).color)
@@ -109,17 +110,14 @@ class BubbleSizeOverlayTest {
             assertNotEquals(tabBounds[0], params.x)
             // Several large moves without advancing the looper. Each position must
             // track the newest input directly, even when window changes are reported.
-            for (rawX in listOf(frame.left + params.width.toFloat(), end - 12f, end)) {
+            for (rawX in listOf(frame.left + lensSize.toFloat(), end - 12f, end)) {
                 touch(MotionEvent.ACTION_MOVE, rawX)
-                assertEquals(rawX.toInt(), params.x + params.width / 2)
+                assertEquals(dragBounds, listOf(params.x, params.y, params.width, params.height))
+                assertEquals(rawX.toInt(), field("dragX").getInt(service))
                 service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
                 assertEquals(rawX.toInt(), field("dragX").getInt(service))
             }
             assertSame(view, viewField.get(service))
-            assertTrue(params.width > tabWidth)
-            assertEquals(params.width, params.height)
-            assertNotEquals(tabBounds[0], params.x)
-            assertNotEquals(tabBounds[1], params.y)
             assertEquals("", view.text.toString())
             assertEquals("عدسة النص", view.contentDescription.toString())
             assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_SECURE)
@@ -128,12 +126,9 @@ class BubbleSizeOverlayTest {
             assertNull(field("pulse").get(service))
             touch(MotionEvent.ACTION_MOVE, end)
             assertNotNull(field("pulse").get(service))
-            assertTrue(params.y + params.height < y)
-            val targetX = params.x + params.width / 2
-            val targetY = params.y + params.height / 2
-            assertEquals(targetX, field("dragX").getInt(service))
-            assertEquals(targetY, field("dragY").getInt(service))
-            assertNotEquals(y.toInt(), targetY)
+            val targetX = field("dragX").getInt(service)
+            val targetY = field("dragY").getInt(service)
+            assertTrue(targetY + lensSize / 2 < y)
 
             val target = Rect(targetX - 20, targetY - 8, targetX + 20, targetY + 8)
             val node = AccessibilityNodeInfo().apply {
@@ -160,11 +155,12 @@ class BubbleSizeOverlayTest {
             val inline = field("inlineView").get(service) as android.view.ViewGroup
             val sourceText = inline.getChildAt(0) as TextView
             assertEquals(View.LAYOUT_DIRECTION_RTL, inline.layoutDirection)
-            assertNotNull((0 until inline.childCount).map(inline::getChildAt)
+            val actions = inline.getChildAt(1) as android.view.ViewGroup
+            assertNotNull((0 until actions.childCount).map(actions::getChildAt)
                 .filterIsInstance<android.widget.ImageButton>()
                 .singleOrNull { it.contentDescription == "نسخ النص الأصلي" })
             val inlineParams = inline.layoutParams as WindowManager.LayoutParams
-            assertEquals(target.left, inlineParams.x)
+            assertEquals(target.left.coerceIn(frame.left, frame.right - inlineParams.width), inlineParams.x)
             assertEquals(target.top, inlineParams.y)
             assertEquals("", sourceText.text.toString())
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
@@ -215,12 +211,14 @@ class BubbleSizeOverlayTest {
         val spec = View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY)
         lens.measure(spec, spec)
         lens.layout(0, 0, 100, 100)
+        type.getDeclaredMethod("placeLens", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(lens, 30, 60, 50)
         val bitmap = android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888)
         try {
             lens.draw(android.graphics.Canvas(bitmap))
             assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(0, 0)))
-            assertTrue(android.graphics.Color.alpha(bitmap.getPixel(50, 50)) > 0)
-            val handle = bitmap.getPixel(85, 85)
+            assertTrue(android.graphics.Color.alpha(bitmap.getPixel(30, 60)) > 0)
+            val handle = bitmap.getPixel(47, 77)
             assertTrue(android.graphics.Color.alpha(handle) > 0)
             assertTrue(android.graphics.Color.blue(handle) > android.graphics.Color.red(handle))
         } finally {
@@ -341,6 +339,10 @@ class BubbleSizeOverlayTest {
             is android.view.ViewGroup -> (0 until view.childCount).flatMap { labels(view.getChildAt(it)) }
             else -> emptyList()
         }
+        fun views(view: View): List<View> = listOf(view) + when (view) {
+            is android.view.ViewGroup -> (0 until view.childCount).flatMap { views(view.getChildAt(it)) }
+            else -> emptyList()
+        }
         val root = AccessibilityNodeInfo().apply { packageName = "example.editor" }
         val editor = AccessibilityNodeInfo.obtain(android.widget.EditText(context), 7).apply {
             packageName = "example.editor"
@@ -368,10 +370,31 @@ class BubbleSizeOverlayTest {
         try {
             service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
             val item = checkNotNull(root.captureEditor())
-            service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java, String::class.java)
-                .apply { isAccessible = true }.invoke(service, item, "there")
+            var regenerated = false
+            service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java,
+                String::class.java, Function0::class.java)
+                .apply { isAccessible = true }.invoke(service, item, "there", { regenerated = true })
             val card = field("inlineView") as View
-            val apply = labels(card).single { it.text.toString() in setOf("Apply", "تطبيق") }
+            val scroll = views(card).filterIsInstance<android.widget.HorizontalScrollView>().single()
+            val icons = views(scroll).filterIsInstance<android.widget.ImageButton>()
+            fun icon(en: String, ar: String) = icons.single { it.contentDescription.toString() in setOf(en, ar) }
+            assertEquals(4, icons.size)
+            val density = service.resources.displayMetrics.density
+            val viewport = (96 * density).roundToInt()
+            val height = (48 * density).roundToInt()
+            scroll.measure(View.MeasureSpec.makeMeasureSpec(viewport, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            scroll.layout(0, 0, viewport, height)
+            assertTrue(scroll.getChildAt(0).width > scroll.width)
+            scroll.scrollTo(scroll.getChildAt(0).width, 0)
+            assertTrue(scroll.scrollX > 0)
+            icon("Regenerate", "إعادة إنشاء").performClick()
+            assertTrue(regenerated)
+            icon("Copy", "نسخ").performClick()
+            assertEquals("there", service.getSystemService(android.content.ClipboardManager::class.java)
+                .primaryClip?.getItemAt(0)?.text.toString())
+            assertNotNull(icon("Gradual paste", "لصق تدريجي"))
+            val apply = icon("Apply", "تطبيق")
             apply.performClick()
             assertSame(card, field("inlineView"))
             accept = true
@@ -389,6 +412,20 @@ class BubbleSizeOverlayTest {
             assertNull(field("panel"))
             assertEquals("hello world", editorShadow.performedActionsWithArgs.last().second
                 .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
+            editor.text = "hello world"
+            editor.setTextSelection(6, 11)
+            val paste = checkNotNull(item.gradualReplacement("there"))
+            assertNotNull(paste(root, "the"))
+            assertEquals("hello the", editorShadow.performedActionsWithArgs.last().second
+                .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
+            editor.text = "hello the"
+            assertNotNull(paste(root, "re"))
+            assertEquals("hello there", editorShadow.performedActionsWithArgs.last().second
+                .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
+            editor.text = "hello changed"
+            val calls = editorShadow.performedActionsWithArgs.size
+            assertNull(paste(root, "!"))
+            assertEquals(calls, editorShadow.performedActionsWithArgs.size)
         } finally {
             controller.destroy()
         }
@@ -519,6 +556,12 @@ class BubbleSizeOverlayTest {
             is android.view.ViewGroup -> (0 until view.childCount).flatMap { labels(view.getChildAt(it)) }
             else -> emptyList()
         }
+        fun views(view: View): List<View> = listOf(view) + when (view) {
+            is android.view.ViewGroup -> (0 until view.childCount).flatMap { views(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        fun quickAction(en: String, ar: String): View = views(field("inlineView") as View)
+            .filterIsInstance<android.widget.ImageButton>().single { it.contentDescription.toString() in setOf(en, ar) }
         val source = AccessibilityNodeInfo.obtain(TextView(context), 4).apply {
             packageName = "example.reader"
             isVisibleToUser = true
@@ -536,10 +579,11 @@ class BubbleSizeOverlayTest {
         val shadow = Shadow.extract<ShadowAccessibilityService>(service)
         shadow.setWindows(listOf(window))
         var submitted: String? = null
+        var submittedAction: com.example.data.model.BuiltinBotAction? = null
         val response = kotlinx.coroutines.CompletableDeferred<String>()
         service.executeTool = { _, text, action, language, _, _ ->
             assertEquals("Target line", text)
-            assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, action)
+            submittedAction = action
             submitted = language.code
             response.await()
         }
@@ -551,11 +595,7 @@ class BubbleSizeOverlayTest {
             val looper = Shadows.shadowOf(Looper.getMainLooper())
             assertEquals("LOADING_INLINE", field("state")?.toString())
             // Copy directly from the source preview without opening the tools or sending a request.
-            val preview = field("inlineView") as android.view.ViewGroup
-            val copyButton = (0 until preview.childCount).map(preview::getChildAt)
-                .filterIsInstance<android.widget.ImageButton>().single()
-            assertTrue(copyButton.contentDescription.toString() in setOf("Copy original text", "نسخ النص الأصلي"))
-            copyButton.performClick()
+            quickAction("Copy original text", "نسخ النص الأصلي").performClick()
             val directClip = checkNotNull(service.getSystemService(android.content.ClipboardManager::class.java).primaryClip)
             assertEquals("Target line", directClip.getItemAt(0).text.toString())
             assertTrue(directClip.description.extras?.getBoolean(com.example.ime.SENSITIVE_CLIP_KEY) == true)
@@ -574,9 +614,8 @@ class BubbleSizeOverlayTest {
             assertNull(submitted)
 
             drop.invoke(service, 100, 100)
-            (field("bubble") as View).performClick()
+            quickAction("Translate text", "ترجمة النص").performClick()
             assertNotNull(field("panel"))
-            labels(field("panel") as View).single { it.text.toString() in setOf("Translate", "ترجمة", "الترجمة") }.performClick()
             assertNull(submitted)
             labels(field("panel") as View).first { it.text.toString().contains("French") ||
                 it.text.toString().contains("الفرنسية") }.performClick()
@@ -586,6 +625,7 @@ class BubbleSizeOverlayTest {
                 Thread.sleep(5)
             }
             assertEquals("fr", submitted)
+            assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, submittedAction)
             shadow.setWindows(emptyList())
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
             response.complete("Réponse traduite")
@@ -607,7 +647,9 @@ class BubbleSizeOverlayTest {
                 it.text.toString().contains("الفرنسية") }.performClick()
             assertEquals("fr", BubblePreferences.get(context).getString(BubblePreferences.TRANSLATION_TARGET, null))
             assertNull(submitted)
-            labels(field("panel") as View).single { it.text.toString() in setOf("Translate", "ترجمة", "الترجمة") }.performClick()
+            (field("bubble") as View).performClick()
+            drop.invoke(service, 100, 100)
+            quickAction("Translate text", "ترجمة النص").performClick()
             assertNull(field("panel"))
             val pinnedDeadline = System.nanoTime() + 5_000_000_000
             while (submitted == null && System.nanoTime() < pinnedDeadline) {
@@ -615,7 +657,54 @@ class BubbleSizeOverlayTest {
                 Thread.sleep(5)
             }
             assertEquals("fr", submitted)
+            assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, submittedAction)
             assertTrue(labels(field("inlineView") as View).any { it.text.toString() == "Réponse traduite" })
+
+            submittedAction = null
+            drop.invoke(service, 100, 100)
+            quickAction("Correct grammar", "تصحيح القواعد").performClick()
+            assertNull(field("panel"))
+            val grammarDeadline = System.nanoTime() + 5_000_000_000
+            while (submittedAction == null && System.nanoTime() < grammarDeadline) {
+                looper.idle()
+                Thread.sleep(5)
+            }
+            assertEquals(com.example.data.model.BuiltinBotAction.GRAMMAR, submittedAction)
+
+            val comparison = labels(field("inlineView") as View)
+            fun assertHighlight(text: CharSequence, word: String, color: Int) {
+                val styled = text as android.text.Spanned
+                val span = styled.getSpans(0, styled.length, android.text.style.ForegroundColorSpan::class.java)
+                    .first { it.foregroundColor == color &&
+                        styled.subSequence(styled.getSpanStart(it), styled.getSpanEnd(it)).toString() == word }
+                assertEquals(color, span.foregroundColor)
+            }
+            assertHighlight(comparison.first { it.text.toString() == "Réponse traduite" }.text,
+                "Réponse", 0xFF20B99B.toInt())
+            assertHighlight(comparison.first { it.text.toString().endsWith("Target line") }.text,
+                "Target", 0xFFEF5350.toInt())
+            val resultIcons = views(field("inlineView") as View).filterIsInstance<android.widget.ImageButton>()
+            assertFalse(resultIcons.any { it.contentDescription.toString() in setOf("Apply", "تطبيق", "Gradual paste", "لصق تدريجي") })
+            submittedAction = null
+            resultIcons.single { it.contentDescription.toString() in setOf("Regenerate", "إعادة إنشاء") }.performClick()
+            val retryDeadline = System.nanoTime() + 5_000_000_000
+            while (submittedAction == null && System.nanoTime() < retryDeadline) {
+                looper.idle()
+                Thread.sleep(5)
+            }
+            assertEquals(com.example.data.model.BuiltinBotAction.GRAMMAR, submittedAction)
+
+            submittedAction = null
+            drop.invoke(service, 100, 100)
+            shadow.setWindows(emptyList())
+            quickAction("Correct grammar", "تصحيح القواعد").performClick()
+            val staleDeadline = System.nanoTime() + 5_000_000_000
+            while (field("inlineView") != null && System.nanoTime() < staleDeadline) {
+                looper.idle()
+                Thread.sleep(5)
+            }
+            assertNull(submittedAction)
+            assertNull(field("inlineView"))
 
         } finally {
             controller.destroy()

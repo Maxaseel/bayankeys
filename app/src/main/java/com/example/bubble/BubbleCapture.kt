@@ -38,6 +38,27 @@ internal class BubbleCapture(
         return current
     }
 
+    fun gradualReplacement(result: String): ((Node, String) -> ((Node) -> Boolean)?)? {
+        if (!canApply || original.length - selection.count() + result.length > MAX_BUBBLE_TEXT) return null
+        var expected = original
+        val inserted = StringBuilder()
+        fun matchingEditor(root: Node, value: String): Node? {
+            if (root.windowId != windowId || root.packageName?.toString() != packageName) return null
+            return root.focusedEditor()?.takeIf {
+                it == source && it.writable() && !it.hasPrivateAncestor() && it.availableText() == value
+            }
+        }
+        return step@ { root, chunk ->
+            val editor = (if (inserted.isEmpty()) currentSource(root)?.takeIf { it.isFocused && it.writable() }
+                else matchingEditor(root, expected)) ?: return@step null
+            val updated = original.replaceRange(selection.first, selection.last + 1, inserted.append(chunk))
+            if (!editor.setBubbleText(updated)) return@step null
+            expected = updated
+            val undo: (Node) -> Boolean = { matchingEditor(it, updated)?.setBubbleText(original) == true }
+            undo
+        }
+    }
+
     fun applyTo(root: Node, result: String): Boolean = applyWithUndo(root, result) != null
 
     fun applyWithUndo(root: Node, result: String): ((Node) -> Boolean)? {
