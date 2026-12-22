@@ -55,6 +55,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.example.BayanApplication
@@ -103,7 +104,8 @@ class AiBubbleService : AccessibilityService() {
     private var botEditorPanel: ScrollView? = null
     private var botSaveJob: Job? = null
     private var body: LinearLayout? = null
-    private var touchingBubble = false
+    private var activeDragPointer = MotionEvent.INVALID_POINTER_ID
+    private val touchingBubble get() = activeDragPointer != MotionEvent.INVALID_POINTER_ID
     private enum class OverlayState { DOCKED, DRAG_LENS, LOADING_INLINE, RESULT_INLINE }
     private var state = OverlayState.DOCKED
     private val draggingBubble get() = state == OverlayState.DRAG_LENS
@@ -115,7 +117,7 @@ class AiBubbleService : AccessibilityService() {
     private var dragX = 0
     private var dragY = 0
     private var dragLensSize = 0
-    private var pulse: ObjectAnimator? = null
+    private var dragLensAbove = true
     private var focusPulse: ObjectAnimator? = null
     private var dockAnimation: ValueAnimator? = null
     private var savingDock = false
@@ -133,13 +135,17 @@ class AiBubbleService : AccessibilityService() {
             dragMode = runCatching {
                 targetAt(dragX, dragY)?.root?.dragModeAt(dragX, dragY)
             }.getOrNull() ?: BubbleDragMode.LENS
-            stopRecognitionPulse()
             updateLensLabel()
         }
     }
     private var lastFrame: Rect? = null
     private var legacyInsets: WindowInsets? = null
     private val updateGeometry = Runnable {
+        if (draggingBubble && screen() != lastFrame) {
+            // The drop target moved (for example, the keyboard appeared).
+            // Ignore the rest of this gesture and restore the saved edge.
+            endDrag()
+        }
         styleBubble()
         updatePanelGeometry()
     }
@@ -197,6 +203,7 @@ class AiBubbleService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        dockAnimation?.end()
         endDrag()
         closeInline()
         closePanel()
@@ -211,9 +218,6 @@ class AiBubbleService : AccessibilityService() {
             removeBubble()
             return
         }
-        // Moving the lens can itself generate window events. Use the drag frame
-        // until release instead of triggering another layout or focus traversal.
-        if (draggingBubble) return
         // React to window changes only. Never read event text or a text-changed event.
         // Overlay changes can briefly invalidate the windows list. Recheck the source
         // before sending or editing; keep completed results available to copy.
@@ -221,7 +225,8 @@ class AiBubbleService : AccessibilityService() {
             event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (bubble == null) refreshBubble()
         else if (windowChanged) scheduleGeometryUpdate()
-        if (bubble != null && (windowChanged || event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
+        if (bubble != null && !touchingBubble && !draggingBubble &&
+            (windowChanged || event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
             handler.removeCallbacks(checkEditorFocus)
             handler.postDelayed(checkEditorFocus, 70)
         }
@@ -231,7 +236,9 @@ class AiBubbleService : AccessibilityService() {
         gradualWork?.cancel()
         val wasDragging = draggingBubble
         endDrag()
-        if (wasDragging) snapToEdge(dragX, dragY)
+        if (wasDragging) {
+            if (lastFrame == screen()) snapToEdge(dragX, dragY) else styleBubble()
+        }
         closeInline()
         closePanel()
     }
@@ -304,6 +311,7 @@ class AiBubbleService : AccessibilityService() {
     private fun styleBubble(dragStartX: Int? = null, dragStartY: Int? = null) {
         val view = bubble ?: return
         val params = bubbleParams ?: return
+        if (dockAnimation != null) return
         val color = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)
         val opacity = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100)
         val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
@@ -322,6 +330,7 @@ class AiBubbleService : AccessibilityService() {
                 val frame = screen()
                 lastFrame = frame
                 dragLensSize = fitBubbleSize(dp(DRAG_LENS_SIZE_DP), frame)
+                dragLensAbove = dragStartY - dp(18) - dragLensSize >= frame.top
                 params.width = frame.width().coerceAtLeast(1)
                 params.height = frame.height().coerceAtLeast(1)
                 view.background = ColorDrawable(Color.TRANSPARENT)
@@ -344,9 +353,7 @@ class AiBubbleService : AccessibilityService() {
         val x = if (right) frame.right - width else frame.left
         val y = bubbleDockY(frame, size, prefs.getFloat(BubblePreferences.POSITION, .44f))
         val geometryChanged = params.width != width || params.height != size || frame != lastFrame
-        if (dockAnimation?.isRunning == true && !geometryChanged) return
         if (geometryChanged || params.x != x || params.y != y) {
-            dockAnimation?.cancel()
             lastFrame = frame
             params.width = width
             params.height = size
@@ -360,23 +367,20 @@ class AiBubbleService : AccessibilityService() {
     private fun makeDragListener(): View.OnTouchListener {
         var downX = 0f
         var downY = 0f
-        var pointer = MotionEvent.INVALID_POINTER_ID
         return View.OnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     dockAnimation?.end()
-                    touchingBubble = true
                     stopEditorFocusPulse()
                     downX = event.rawX
                     downY = event.rawY
                     dragMode = BubbleDragMode.LENS
-                    pointer = event.getPointerId(0)
+                    activeDragPointer = event.getPointerId(0)
                     v.isPressed = true
                     // Only this small floating pointer requests unbatched touch delivery.
                     v.requestUnbufferedDispatch(event)
-                    v.alpha *= .88f
                 }
-                MotionEvent.ACTION_MOVE -> if (event.getPointerId(0) == pointer) {
+                MotionEvent.ACTION_MOVE -> if (event.getPointerId(0) == activeDragPointer) {
                     if (!draggingBubble && (event.rawX != downX || event.rawY != downY)) {
                         closeInline()
                         closePanel()
@@ -389,31 +393,29 @@ class AiBubbleService : AccessibilityService() {
                         placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
                         handler.removeCallbacks(detectDragMode)
                         handler.postDelayed(detectDragMode, 120)
-                        startRecognitionPulse()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    touchingBubble = false
-                    v.isPressed = false
-                    if (draggingBubble && event.getPointerId(0) == pointer) {
-                        placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
-                        endDrag()
+                    val isActivePointer = event.getPointerId(0) == activeDragPointer
+                    val wasDragging = draggingBubble
+                    val validDrop = wasDragging && isActivePointer && lastFrame == screen()
+                    if (validDrop) placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
+                    endDrag()
+                    if (validDrop) {
                         snapToEdge(dragX, dragY)
                         inspectDrop(dragX, dragY)
-                    } else {
-                        stopRecognitionPulse()
-                        if (event.getPointerId(0) == pointer) v.performClick()
+                    } else if (wasDragging) {
+                        styleBubble()
+                    } else if (isActivePointer) {
+                        v.performClick()
                     }
-                    pointer = MotionEvent.INVALID_POINTER_ID
                 }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
-                    pointer = MotionEvent.INVALID_POINTER_ID
-                    touchingBubble = false
                     val wasDragging = draggingBubble
-                    v.isPressed = false
                     endDrag()
                     // Cancellation may lack valid event coordinates; use the last displayed handle center.
-                    if (wasDragging) snapToEdge(dragX, dragY)
+                    if (wasDragging && lastFrame == screen()) snapToEdge(dragX, dragY)
+                    else if (wasDragging) styleBubble()
                 }
             }
             true
@@ -425,8 +427,7 @@ class AiBubbleService : AccessibilityService() {
         val view = bubble as? DragLensView ?: return
         val size = dragLensSize
         val gap = dp(18)
-        val above = y - gap - size
-        val top = if (above >= frame.top) above else y + gap
+        val top = if (dragLensAbove) y - gap - size else y + gap
         val left = (x - size / 2).coerceIn(frame.left, (frame.right - size).coerceAtLeast(frame.left))
         val clampedTop = top.coerceIn(frame.top, (frame.bottom - size).coerceAtLeast(frame.top))
         dragX = left + size / 2
@@ -527,19 +528,20 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun endDrag() {
+        activeDragPointer = MotionEvent.INVALID_POINTER_ID
+        bubble?.isPressed = false
         stopDragAnalysis()
         if (draggingBubble) state = OverlayState.DOCKED
     }
 
     private fun snapToEdge(centerX: Int, centerY: Int) {
+        val view = bubble as? DragLensView ?: return
         val params = bubbleParams ?: return
         val frame = screen()
-        params.width = dockedHandleWidth(frame)
-        params.height = fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
-        lastFrame = frame
-        val snap = bubbleSnap(frame, params.width, params.height, centerX, centerY)
-        val travel = (frame.height() - params.height).coerceAtLeast(1)
-        dockAnimation?.cancel()
+        val width = dockedHandleWidth(frame)
+        val height = fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
+        val snap = bubbleSnap(frame, width, height, centerX, centerY)
+        val travel = (frame.height() - height).coerceAtLeast(1)
         savingDock = true
         try {
             prefs.edit().putBoolean(BubblePreferences.RIGHT, snap.right)
@@ -547,20 +549,36 @@ class AiBubbleService : AccessibilityService() {
         } finally {
             savingDock = false
         }
-        if (!animationsAllowed() || snap.startX == snap.targetX) {
-            move(params, snap.targetX, snap.y, frame)
+        if (!animationsAllowed()) {
             styleBubble()
             return
         }
-        // Set the new edge styling without redocking during setup, then animate X only.
-        val animator = ValueAnimator.ofInt(snap.startX, snap.targetX).apply {
+
+        // Animate the drawing inside the drag window. Let touches reach the underlying
+        // app while the full-size window settles, then restore the narrow touch target.
+        val barWidth = minOf(width, dp(DOCKED_HANDLE_WIDTH_DP))
+        val targetX = snap.targetX + (if (snap.right) width - barWidth else 0) + barWidth / 2
+        val targetY = snap.y + height / 2
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 140
-            addUpdateListener { move(params, it.animatedValue as Int, snap.y, frame) }
+            addUpdateListener {
+                val fraction = it.animatedFraction
+                val x = centerX + ((targetX - centerX) * fraction).toInt()
+                val y = centerY + ((targetY - centerY) * fraction).toInt()
+                view.placeLens(x - params.x, y - params.y, dragLensSize)
+            }
+            doOnEnd {
+                if (dockAnimation === it) {
+                    dockAnimation = null
+                    params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                    styleBubble()
+                }
+            }
         }
         dockAnimation = animator
-        move(params, snap.startX, snap.y, frame)
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { wm.updateViewLayout(view, params) }
         animator.start()
-        styleBubble()
     }
 
     private fun animationsAllowed(): Boolean =
@@ -584,27 +602,13 @@ class AiBubbleService : AccessibilityService() {
         bubble?.scaleX = 1f
     }
 
-    private fun startRecognitionPulse() {
-        val view = bubble ?: return
-        if (pulse != null || !animationsAllowed()) return
-        val opacity = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100) / 100f
-        pulse = ObjectAnimator.ofFloat(view, View.ALPHA, opacity, opacity * .88f).apply {
-            duration = 150
-            repeatMode = ValueAnimator.REVERSE
-            repeatCount = ValueAnimator.INFINITE
-            start()
-        }
-    }
-
-    private fun stopRecognitionPulse() {
-        pulse?.cancel()
-        pulse = null
+    private fun restoreBubbleOpacity() {
         bubble?.alpha = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100) / 100f
     }
 
     private fun stopDragAnalysis() {
         handler.removeCallbacks(detectDragMode)
-        stopRecognitionPulse()
+        restoreBubbleOpacity()
     }
 
     private fun scheduleGeometryUpdate() {
@@ -654,8 +658,9 @@ class AiBubbleService : AccessibilityService() {
     private fun removeBubble() {
         gradualWork?.cancel()
         undoLastApply = null
-        dockAnimation?.cancel()
+        val animation = dockAnimation
         dockAnimation = null
+        animation?.cancel()
         handler.removeCallbacks(checkEditorFocus)
         insideEditor = false
         stopEditorFocusPulse()
@@ -665,7 +670,6 @@ class AiBubbleService : AccessibilityService() {
         bubble?.let { runCatching { wm.removeViewImmediate(it) } }
         bubble = null
         bubbleParams = null
-        touchingBubble = false
         lastFrame = null
         legacyInsets = null
         handler.removeCallbacks(updateGeometry)
@@ -1308,7 +1312,7 @@ class AiBubbleService : AccessibilityService() {
             layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(6), dp(4), dp(6), dp(4))
         }
-        val card = object : ScrollView(this) {
+        val card = object : LinearLayout(this) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                     closeInline()
@@ -1317,9 +1321,14 @@ class AiBubbleService : AccessibilityService() {
                 return super.dispatchTouchEvent(event)
             }
         }.apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = content.layoutDirection
             background = shape(if (regenerate != null) 0xFF1E1E1E.toInt() else cardColor, 14)
             clipToOutline = true
-            addView(content)
+        }
+        val textScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            addView(content, FrameLayout.LayoutParams(-1, -2))
         }
         fun applyResult() {
             gradualWork?.cancel()
@@ -1335,8 +1344,9 @@ class AiBubbleService : AccessibilityService() {
                 text = value
                 if (regenerate != null) setTextColor(0xFFF5F5F5.toInt())
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                textAlignment = View.TEXT_ALIGNMENT_TEXT_START
                 setPadding(dp(8), dp(5), dp(8), dp(5))
-            })
+            }, LinearLayout.LayoutParams(-1, -2))
         }
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1360,15 +1370,13 @@ class AiBubbleService : AccessibilityService() {
                 pasteResultGradually(item, result)
             }
         }
-        fun addControls() {
-            content.addView(HorizontalScrollView(this).apply {
-                layoutDirection = content.layoutDirection
-                isHorizontalScrollBarEnabled = true
-                addView(controls)
-            }, LinearLayout.LayoutParams(-2, dp(48)))
+        card.addView(textScroll, LinearLayout.LayoutParams(-1, -2))
+        val actionScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            addView(controls)
         }
+        card.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(48)))
         if (regenerate == null) {
-            addControls()
             addText(result)
         } else {
             // Bound the keyboard's quadratic word diff before running it on the overlay thread.
@@ -1391,13 +1399,19 @@ class AiBubbleService : AccessibilityService() {
                 }
             addText(line(DiffKind.WRONG_REMOVED, DiffKind.CORRECTED_ADDED, 0xFF20B99B.toInt()))
             addText(line(DiffKind.CORRECTED_ADDED, DiffKind.WRONG_REMOVED, 0xFFEF5350.toInt(), wording("الأصلي: ", "Original: ")))
-            addControls()
         }
         val maxWidth = minOf(dp(360), frame.width().coerceAtLeast(1))
-        val maxHeight = minOf(dp(if (regenerate != null) 340 else 200), frame.height().coerceAtLeast(1))
-        card.measure(View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST))
-        val width = card.measuredWidth.coerceIn(1, maxWidth)
+        val maxHeight = minOf(dp(360), frame.height().coerceAtLeast(1))
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST)
+        card.measure(View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST), heightSpec)
+        val width = card.measuredWidth.coerceIn(minOf(dp(220), maxWidth), maxWidth)
+        // Reserve the footer before sizing the scrollable text at its displayed width.
+        val footerHeight = minOf(dp(48), maxHeight - 1).coerceAtLeast(0)
+        actionScroll.layoutParams.height = footerHeight
+        textScroll.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(maxHeight - footerHeight, View.MeasureSpec.AT_MOST))
+        textScroll.layoutParams.height = textScroll.measuredHeight
+        card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec)
         val height = card.measuredHeight.coerceIn(1, maxHeight)
         val params = windowParams(width, height).apply {
             flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH

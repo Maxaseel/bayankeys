@@ -121,11 +121,10 @@ class BubbleSizeOverlayTest {
             assertEquals("", view.text.toString())
             assertEquals("عدسة النص", view.contentDescription.toString())
             assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_SECURE)
-            assertNotNull(field("pulse").get(service))
+            val dragAlpha = view.alpha
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(121))
-            assertNull(field("pulse").get(service))
             touch(MotionEvent.ACTION_MOVE, end)
-            assertNotNull(field("pulse").get(service))
+            assertEquals(dragAlpha, view.alpha, 0.001f)
             val targetX = field("dragX").getInt(service)
             val targetY = field("dragY").getInt(service)
             assertTrue(targetY + lensSize / 2 < y)
@@ -146,11 +145,10 @@ class BubbleSizeOverlayTest {
             }
             Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
             touch(MotionEvent.ACTION_UP, end)
-            assertNull(field("pulse").get(service))
             assertEquals("", view.text.toString())
-            assertNotEquals("عدسة النص", view.contentDescription.toString())
+            assertEquals(dragBounds, listOf(params.x, params.y, params.width, params.height))
+            assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
             val expectedY = (targetY - tabBounds[3] / 2).coerceIn(frame.top, frame.bottom - tabBounds[3])
-            assertEquals(expectedY, params.y)
             assertEquals("LOADING_INLINE", field("state").get(service).toString())
             val inline = field("inlineView").get(service) as android.view.ViewGroup
             val sourceText = inline.getChildAt(0) as TextView
@@ -169,6 +167,8 @@ class BubbleSizeOverlayTest {
             assertEquals(frame.right - tabWidth, params.x)
             assertEquals(expectedY, params.y)
             assertEquals(tabWidth, params.width)
+            assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+            assertNotEquals("عدسة النص", view.contentDescription.toString())
             assertTrue(prefs.getBoolean(BubblePreferences.RIGHT, false))
             assertNull(panelField.get(service))
             val outside = MotionEvent.obtain(0L, 20L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
@@ -182,12 +182,36 @@ class BubbleSizeOverlayTest {
             val cancelY = (field("dragY").getInt(service) - tabBounds[3] / 2)
                 .coerceIn(frame.top, frame.bottom - tabBounds[3])
             touch(MotionEvent.ACTION_CANCEL, 0f)
-            assertEquals(cancelY, params.y)
+            assertEquals(dragBounds, listOf(params.x, params.y, params.width, params.height))
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(160))
             assertEquals(frame.left, params.x)
             assertEquals(cancelY, params.y)
             assertEquals(tabWidth, params.width)
             assertNull(field("inlineView").get(service))
+
+            // If the usable screen changes during a drag, a late UP must not
+            // read from the old target or be interpreted as a click.
+            touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
+            touch(MotionEvent.ACTION_MOVE, end)
+            assertEquals("DRAG_LENS", field("state").get(service).toString())
+            val keyboard = AccessibilityWindowInfo.obtain()
+            Shadow.extract<ShadowAccessibilityWindowInfo>(keyboard).apply {
+                setType(AccessibilityWindowInfo.TYPE_INPUT_METHOD)
+                setBoundsInScreen(Rect(frame.left, frame.centerY(), frame.right, frame.bottom))
+            }
+            Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window, keyboard))
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("DOCKED", field("state").get(service).toString())
+            assertEquals(tabWidth, params.width)
+            assertTrue(params.y + params.height <= frame.centerY())
+            assertFalse(view.isPressed)
+            touch(MotionEvent.ACTION_UP, end)
+            assertNull(field("inlineView").get(service))
+            assertNull(panelField.get(service))
+            touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
+            touch(MotionEvent.ACTION_UP, params.x + tabWidth / 2f)
+            assertNotNull(panelField.get(service))
 
             service.onUnbind(null)
             assertNull(viewField.get(service))
@@ -565,7 +589,7 @@ class BubbleSizeOverlayTest {
         val source = AccessibilityNodeInfo.obtain(TextView(context), 4).apply {
             packageName = "example.reader"
             isVisibleToUser = true
-            setBoundsInScreen(Rect(50, 50, 200, 200))
+            setBoundsInScreen(Rect(86, 90, 116, 120))
             text = "Target line"
         }
         AccessibilityNodeInfo::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType).invoke(source, true)
@@ -580,6 +604,7 @@ class BubbleSizeOverlayTest {
         shadow.setWindows(listOf(window))
         var submitted: String? = null
         var submittedAction: com.example.data.model.BuiltinBotAction? = null
+        val translatedLabel = "مدير MT Manager"
         val response = kotlinx.coroutines.CompletableDeferred<String>()
         service.executeTool = { _, text, action, language, _, _ ->
             assertEquals("Target line", text)
@@ -628,13 +653,49 @@ class BubbleSizeOverlayTest {
             assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, submittedAction)
             shadow.setWindows(emptyList())
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
-            response.complete("Réponse traduite")
+            response.complete(translatedLabel)
             looper.idle()
             val resultCard = field("inlineView") as View
-            assertTrue(labels(resultCard).any { it.text.toString() == "Réponse traduite" })
+            assertTrue(labels(resultCard).any { it.text.toString() == translatedLabel })
             val resultParams = resultCard.layoutParams as WindowManager.LayoutParams
             assertTrue(resultParams.width < 240 * service.resources.displayMetrics.density)
             assertTrue(resultParams.height < 200 * service.resources.displayMetrics.density)
+            resultCard.measure(View.MeasureSpec.makeMeasureSpec(resultParams.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(resultParams.height, View.MeasureSpec.EXACTLY))
+            resultCard.layout(0, 0, resultParams.width, resultParams.height)
+            val shortText = views(resultCard).filterIsInstance<android.widget.ScrollView>().single()
+            val shortControls = views(resultCard).filterIsInstance<android.widget.HorizontalScrollView>().single()
+            assertTrue(shortText.bottom <= shortControls.top)
+            assertTrue(shortControls.bottom <= resultCard.height)
+            val label = labels(shortText).single { it.text.toString() == translatedLabel }
+            val lastLine = label.lineCount - 1
+            assertEquals(translatedLabel.length, label.layout.getLineEnd(lastLine))
+            assertTrue(shortText.getChildAt(0).height <= shortText.height)
+            assertTrue(resultParams.width >= (220 * service.resources.displayMetrics.density).roundToInt())
+
+            val longResult = "هذه نتيجة طويلة للترجمة يجب أن تظهر كاملة داخل البطاقة.\n".repeat(40) + "نهاية النص"
+            val item = checkNotNull(source.captureAt(100, 100))
+            val showResult = service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java,
+                String::class.java, Function0::class.java).apply { isAccessible = true }
+            for (regenerate in listOf(null, { Unit })) {
+                showResult.invoke(service, item, longResult, regenerate)
+                val longCard = field("inlineView") as View
+                val params = longCard.layoutParams as WindowManager.LayoutParams
+                longCard.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY))
+                longCard.layout(0, 0, params.width, params.height)
+                val scroll = views(longCard).filterIsInstance<android.widget.ScrollView>().single()
+                val text = labels(scroll).first { it.text.toString() == longResult }
+                assertEquals(text.text.length, text.layout.getLineEnd(text.lineCount - 1))
+                assertTrue(scroll.height > 0)
+                val controls = views(longCard).filterIsInstance<android.widget.HorizontalScrollView>().single()
+                assertTrue(scroll.bottom <= controls.top)
+                assertTrue(controls.bottom <= longCard.height)
+                scroll.scrollTo(0, scroll.getChildAt(0).height)
+                assertTrue("Viewport ${scroll.height}, content ${scroll.getChildAt(0).height}", scroll.scrollY > 0)
+                assertEquals(scroll.getChildAt(0).height, scroll.scrollY + scroll.height)
+                assertTrue(scroll.bottom <= controls.top)
+            }
 
             shadow.setWindows(listOf(window))
             submitted = null
@@ -658,7 +719,7 @@ class BubbleSizeOverlayTest {
             }
             assertEquals("fr", submitted)
             assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, submittedAction)
-            assertTrue(labels(field("inlineView") as View).any { it.text.toString() == "Réponse traduite" })
+            assertTrue(labels(field("inlineView") as View).any { it.text.toString() == translatedLabel })
 
             submittedAction = null
             drop.invoke(service, 100, 100)
@@ -679,8 +740,8 @@ class BubbleSizeOverlayTest {
                         styled.subSequence(styled.getSpanStart(it), styled.getSpanEnd(it)).toString() == word }
                 assertEquals(color, span.foregroundColor)
             }
-            assertHighlight(comparison.first { it.text.toString() == "Réponse traduite" }.text,
-                "Réponse", 0xFF20B99B.toInt())
+            assertHighlight(comparison.first { it.text.toString() == translatedLabel }.text,
+                "مدير", 0xFF20B99B.toInt())
             assertHighlight(comparison.first { it.text.toString().endsWith("Target line") }.text,
                 "Target", 0xFFEF5350.toInt())
             val resultIcons = views(field("inlineView") as View).filterIsInstance<android.widget.ImageButton>()
