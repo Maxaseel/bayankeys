@@ -338,9 +338,10 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
-    internal val vaultLockFlow = context.bayanDataStore.data.map {
-        com.example.util.VaultLock(it[Keys.VAULT_LOCK] ?: false, it[Keys.VAULT_METHOD])
-    }
+    internal fun vaultLockFromPreferences(preferences: Preferences) =
+        com.example.util.VaultLock(preferences[Keys.VAULT_LOCK] ?: false, preferences[Keys.VAULT_METHOD])
+
+    internal val vaultLockFlow = context.bayanDataStore.data.map(::vaultLockFromPreferences)
 
     internal suspend fun setVaultLock(enabled: Boolean, encoded: String?) {
         context.bayanDataStore.edit {

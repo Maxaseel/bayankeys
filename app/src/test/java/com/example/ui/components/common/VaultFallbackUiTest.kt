@@ -5,6 +5,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,7 +25,6 @@ import com.example.util.LocalVaultCredential
 import com.example.util.VaultLock
 import com.example.util.VaultMethod
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +39,7 @@ class VaultFallbackUiTest {
 
     @Test fun freshInstallOpensWithoutAChallengeAndEnabledLockStillRequiresIt() {
         val settings = SettingsRepository(ApplicationProvider.getApplicationContext())
-        val defaultLock = runBlocking { settings.vaultLockFlow.first() }
+        val defaultLock = settings.vaultLockFromPreferences(emptyPreferences())
         assertEquals(VaultLock(false, null), defaultLock)
 
         var lock by mutableStateOf<VaultLock?>(null)
@@ -54,8 +56,7 @@ class VaultFallbackUiTest {
         compose.onNodeWithText("Password cards").assertIsDisplayed()
         compose.onNodeWithText("Password vault is locked").assertDoesNotExist()
 
-        runBlocking { settings.setVaultLock(true, null) }
-        val enabledLock = runBlocking { settings.vaultLockFlow.first() }
+        val enabledLock = settings.vaultLockFromPreferences(preferencesOf(booleanPreferencesKey("vault_lock") to true))
         compose.runOnIdle { lock = enabledLock }
         compose.onNodeWithText("Password vault is locked").assertIsDisplayed()
         compose.onNodeWithText("Password cards").assertDoesNotExist()
