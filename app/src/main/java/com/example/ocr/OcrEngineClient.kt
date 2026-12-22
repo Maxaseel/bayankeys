@@ -5,10 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.graphics.Bitmap
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import com.example.ocripc.IOcrEngine
+import com.example.bubble.AccessibleText
+import com.example.bubble.opticalLine
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -19,15 +22,26 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val ENGINE_PACKAGE = "com.aistudio.bayankeys.kxmpzq.ocr"
 private const val ENGINE_SERVICE = "com.example.ocrengine.OcrEngineService"
-internal const val ENGINE_DOWNLOAD_URL = "https://github.com/Maxaseel/bayankeys/releases/latest/download/bayan-ocr-engine.apk"
+internal const val ENGINE_DOWNLOAD_URL = "https://t.me/bayankeys/19"
 
 internal fun Context.hasTrustedOcrEngine(): Boolean =
     packageManager.checkSignatures(packageName, ENGINE_PACKAGE) == PackageManager.SIGNATURE_MATCH
 
-internal suspend fun recognizeOcrArea(context: Context, image: Bitmap, modelRoot: File, model: OcrModel): String? =
+@Suppress("DEPRECATION")
+internal fun Context.supportsOcrLines(): Boolean = runCatching {
+    packageManager.getPackageInfo(ENGINE_PACKAGE, 0).versionCode >= 2
+}.getOrDefault(false)
+
+internal suspend fun recognizeOcrArea(context: Context, image: Bitmap, area: Rect,
+    models: List<Pair<OcrModel, File>>): List<AccessibleText>? =
     withContext(Dispatchers.IO) {
         if (!context.hasTrustedOcrEngine()) return@withContext null
-        val modelFile = File(modelRoot, "tessdata/${model.language.code}.traineddata")
+        fun openModel(entry: Pair<OcrModel, File>) =
+            ParcelFileDescriptor.open(File(entry.second, "tessdata/${entry.first.language.code}.traineddata"),
+                ParcelFileDescriptor.MODE_READ_ONLY)
+        val primary = models.first()
+        val secondary = models.getOrNull(1)
+        val supportsLines = context.supportsOcrLines()
         try {
             val connection = EngineConnection(context)
             val remote = withTimeoutOrNull(10_000) { connection.connect() } ?: return@withContext null
@@ -44,12 +58,25 @@ internal suspend fun recognizeOcrArea(context: Context, image: Bitmap, modelRoot
                                 false
                             }
                         }
-                        val result = ParcelFileDescriptor.open(modelFile, ParcelFileDescriptor.MODE_READ_ONLY).use { modelFd ->
-                            remote.recognize(pipe[0], modelFd, model.language.code)
+                        val result = openModel(primary).use { modelFd ->
+                            if (supportsLines) {
+                                secondary?.let(::openModel).use { secondFd ->
+                                    remote.recognizeLines(pipe[0], modelFd, primary.first.language.code,
+                                        secondFd, secondary?.first?.language?.code)
+                                }?.mapNotNull { line ->
+                                    val bounds = line.getIntArray("bounds")?.takeIf { it.size == 4 } ?: return@mapNotNull null
+                                    opticalLine(line.getString("text").orEmpty(),
+                                        Rect(bounds[0], bounds[1], bounds[2], bounds[3]), image.width, image.height, area)
+                                }
+                            } else {
+                                remote.recognize(pipe[0], modelFd, primary.first.language.code)
+                                    ?.trim()?.takeIf { it.any(Char::isLetterOrDigit) }
+                                    ?.let { listOf(AccessibleText(it, area)) }
+                            }
                         }
                         pipe[0].close()
                         writer.await()
-                        result?.trim()?.takeIf { it.any(Char::isLetterOrDigit) }
+                        result
                     } finally {
                         runCatching { pipe[0].close() }
                         runCatching { pipe[1].close() }

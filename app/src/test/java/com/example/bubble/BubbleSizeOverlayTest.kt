@@ -464,6 +464,25 @@ class BubbleSizeOverlayTest {
         }
     }
 
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun searchIndicatorDrawsBrightArcWithoutObscuringCenter() {
+        val type = Class.forName("com.example.bubble.AiBubbleService\$CaptureFlashView")
+        val view = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
+            .newInstance(context) as View
+        type.getMethod("setSearching", Boolean::class.javaPrimitiveType).invoke(view, true)
+        type.getMethod("setAnimateSearch", Boolean::class.javaPrimitiveType).invoke(view, false)
+        view.layout(0, 0, 100, 100)
+        val bitmap = android.graphics.Bitmap.createBitmap(100, 100, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            view.draw(android.graphics.Canvas(bitmap))
+            assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(50, 50)))
+            assertEquals(android.graphics.Color.WHITE, bitmap.getPixel(50, 7))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun copiedBubbleTextUsesClipboardHistoryAndPrivacySettings() = kotlinx.coroutines.runBlocking {
         val app = context as com.example.BayanApplication
         val settings = app.settingsRepository

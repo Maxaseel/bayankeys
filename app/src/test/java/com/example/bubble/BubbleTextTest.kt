@@ -18,6 +18,39 @@ import org.robolectric.shadows.ShadowAccessibilityNodeInfo
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BubbleTextTest {
+    @Test fun imageAndOrdinaryTextOnSameScreenAreIndependentLensTargets() {
+        val picture = Rect(20, 100, 220, 250)
+        val root = textNode("Window title").apply { setBoundsInScreen(Rect(0, 0, 400, 600)) }
+        val title = textNode("Header").apply { setBoundsInScreen(Rect(20, 10, 180, 50)) }
+        val image = textNode("").apply {
+            className = "android.widget.ImageView"
+            contentDescription = "Photo"
+            setBoundsInScreen(picture)
+        }
+        val partial = textNode("Hello").apply { setBoundsInScreen(Rect(30, 110, 70, 130)) }
+        Shadow.extract<ShadowAccessibilityNodeInfo>(root).apply {
+            addChild(title)
+            addChild(image)
+            addChild(partial)
+        }
+
+        val ordinary = root.bubbleHitAt(25, 25) as BubbleHit.Text
+        assertEquals("Header", ordinary.capture.text)
+        assertNull(ordinary.visualBounds)
+        val visual = root.bubbleHitAt(100, 140) as BubbleHit.Text
+        assertEquals(picture, visual.visualBounds)
+        root.text = null
+        assertEquals(BubbleHit.Visual(picture), root.bubbleHitAt(100, 140))
+        val complete = opticalLine("Hello مرحبًا", Rect(10, 10, 120, 30), 200, 150, picture)!!
+        val repeatedElsewhere = opticalLine("Hello", Rect(10, 80, 60, 100), 200, 150, picture)!!
+        val duplicate = opticalLine("Hello", Rect(10, 10, 50, 30), 200, 150, picture)!!
+        val accessibility = root.lensTextIn(picture)
+        assertEquals(listOf("Hello"), accessibility.map { it.text })
+        assertEquals(accessibility, mergeLensText(accessibility, listOf(duplicate)))
+        assertEquals(listOf(complete, repeatedElsewhere), mergeLensText(accessibility, listOf(complete, repeatedElsewhere)))
+        assertEquals(Rect(30, 110, 140, 130), complete.bounds)
+    }
+
     @Test fun ocrAreaRejectsProtectedContentAndInvalidWindowGeometry() {
         val root = textNode("").apply { setBoundsInScreen(Rect(100, 200, 500, 600)) }
         val sensitive = textNode("").apply {

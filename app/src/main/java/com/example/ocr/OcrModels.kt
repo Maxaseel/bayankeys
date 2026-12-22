@@ -171,5 +171,13 @@ internal class OcrPreferences(context: Context) {
             .putString("quality_${model.language.name}", model.quality.name).apply()
     }
 
+    fun secondaryModel(): OcrModel? = OcrCatalog.models.firstOrNull {
+        "${it.language.name}:${it.quality.name}" == prefs.getString("secondary_model", null)
+    }?.takeUnless { it.language == language }
+
+    fun selectSecondary(model: OcrModel?) {
+        prefs.edit().putString("secondary_model", model?.let { "${it.language.name}:${it.quality.name}" }).apply()
+    }
+
     fun preferredModel() = language.let { OcrCatalog.model(it, quality(it)) }
 }

@@ -130,7 +130,8 @@ internal fun Node.dragModeAt(x: Int, y: Int): BubbleDragMode {
 }
 
 internal sealed interface BubbleHit {
-    data class Text(val capture: BubbleCapture) : BubbleHit
+    data class Text(val capture: BubbleCapture, val visualBounds: Rect? = null) : BubbleHit
+    data class Visual(val bounds: Rect) : BubbleHit
     data object Empty : BubbleHit
     data object Blocked : BubbleHit
 }
@@ -146,7 +147,17 @@ internal fun Node.bubbleHitAt(x: Int, y: Int): BubbleHit {
     val editor = ordered.firstOrNull { (node, _) -> node.bubbleEditor() && (node.isFocused || node == focus) }
     val capture = if (editor != null) editor.first.captureNode(anchor = Point(x, y), focused = true)
         else ordered.firstNotNullOfOrNull { (node, _) -> node.captureNode(allowDescription = true, anchor = Point(x, y)) }
-    return if (capture == null) BubbleHit.Empty else BubbleHit.Text(capture)
+    val visual = if (editor != null) null else ordered.firstOrNull { (node, _) ->
+        node.isVisibleToUser && node.className?.toString() in setOf(
+            "android.widget.ImageView", "android.widget.ImageButton", "android.view.SurfaceView",
+            "android.view.TextureView", "android.widget.VideoView"
+        )
+    }?.first?.let { node -> Rect().also(node::getBoundsInScreen) }
+    return when {
+        capture != null -> BubbleHit.Text(capture, visual)
+        visual != null -> BubbleHit.Visual(visual)
+        else -> BubbleHit.Empty
+    }
 }
 
 private fun Node.visitBubbleTarget(x: Int, y: Int, candidate: (Node, Long) -> Unit): Boolean =
@@ -154,6 +165,18 @@ private fun Node.visitBubbleTarget(x: Int, y: Int, candidate: (Node, Long) -> Un
 
 internal fun Node.allowsOcrIn(area: Rect): Boolean =
     walkBubbleBounds({ bounds -> Rect.intersects(bounds, area) }, rejectMissingChild = true) { _, _ -> }
+
+internal fun Node.lensTextIn(area: Rect): List<AccessibleText> {
+    val blocks = mutableListOf<AccessibleText>()
+    val safe = walkBubbleBounds({ Rect.intersects(it, area) }, rejectMissingChild = true) { node, _ ->
+        val bounds = Rect().also(node::getBoundsInScreen)
+        if (area.contains(bounds.centerX(), bounds.centerY()) && node.childCount == 0) {
+            node.readableText(descriptions = false)?.trim()?.take(MAX_BUBBLE_TEXT)
+                ?.let { blocks += AccessibleText(it, bounds) }
+        }
+    }
+    return if (safe) blocks.distinct() else emptyList()
+}
 
 private fun Node.walkBubbleBounds(
     matches: (Rect) -> Boolean, rejectMissingChild: Boolean = false, candidate: (Node, Long) -> Unit

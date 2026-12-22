@@ -75,8 +75,10 @@ import com.example.ime.GradualPasteEngine
 import com.example.ime.BUBBLE_CLIP_KEY
 import com.example.ocr.OcrPreferences
 import com.example.ocr.hasTrustedOcrEngine
+import com.example.ocr.supportsOcrLines
 import com.example.ocr.captureOcrArea
 import com.example.ocr.recognizeOcrArea
+import com.example.ocr.requestLegacyCapture
 import com.example.util.DiffKind
 import com.example.util.DiffSegment
 import com.example.util.WordDiffUtil
@@ -86,6 +88,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -154,6 +158,7 @@ class AiBubbleService : AccessibilityService() {
     private val ocrPreferences by lazy { OcrPreferences(this) }
     private val ocrMutex = Mutex()
     private var ocrWork: Job? = null
+    private val windowEpoch = MutableStateFlow(0L)
     private val updateDragPreview = Runnable {
         dragPreviewQueued = false
         if (draggingBubble) {
@@ -169,6 +174,7 @@ class AiBubbleService : AccessibilityService() {
                     lastLensDiagnostic = state
                 }
             }
+            dragLens?.searching = dragMode != BubbleDragMode.BLOCKED && dragLens?.previewText == null
             updateLensLabel()
         }
     }
@@ -284,6 +290,7 @@ class AiBubbleService : AccessibilityService() {
         // Tool requests use the captured text. Editing still verifies the live editor.
         val windowChanged = event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (windowChanged) windowEpoch.value++
         if (bubble == null) refreshBubble()
         else if (windowChanged) {
             scheduleGeometryUpdate()
@@ -434,6 +441,8 @@ class AiBubbleService : AccessibilityService() {
         }
         val lens = DragLensView(this).apply {
             alpha = handle.alpha
+            animateSearch = animationsAllowed()
+            searching = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         if (runCatching { wm.addView(lens, params) }.isFailure) return false
@@ -610,6 +619,12 @@ class AiBubbleService : AccessibilityService() {
         var settleScale = 1f
             set(value) { field = value; invalidate() }
 
+        var searching = false
+            set(value) {
+                if (field != value) { field = value; invalidate() }
+            }
+        var animateSearch = true
+
         fun placeLens(x: Int, y: Int, size: Int) {
             if (lensX == x && lensY == y && lensSize == size) return
             lensX = x
@@ -668,6 +683,13 @@ class AiBubbleService : AccessibilityService() {
             lensPaint.color = ColorUtils.blendARGB(lensColor, Color.WHITE, .72f)
             canvas.drawCircle(cx, cy, radius - size * .045f, lensPaint)
 
+            if (searching && !lensBlocked) {
+                val angle = if (animateSearch) (android.os.SystemClock.uptimeMillis() % 1200L) * .3f else -90f
+                lensPaint.strokeWidth = size * .055f
+                lensPaint.color = Color.WHITE
+                canvas.drawArc(-radius, -radius, radius, radius, angle, 90f, false, lensPaint)
+                if (animateSearch && isAttachedToWindow) postInvalidateOnAnimation()
+            }
             if (lensBlocked) {
                 lensPaint.strokeWidth = size * .055f
                 lensPaint.color = Color.WHITE
@@ -710,6 +732,7 @@ class AiBubbleService : AccessibilityService() {
         activeDragPointer = MotionEvent.INVALID_POINTER_ID
         bubble?.isPressed = false
         stopDragAnalysis()
+        dragLens?.searching = false
         if (draggingBubble) state = OverlayState.DOCKED
     }
 
@@ -827,22 +850,28 @@ class AiBubbleService : AccessibilityService() {
         val hit = runCatching { target?.root?.bubbleHitAt(x, y) }.getOrNull()
         val picked = (hit as? BubbleHit.Text)?.capture
         if (com.example.BuildConfig.DEBUG) android.util.Log.d("BayanA11y", "drop captured=${picked != null}")
-        if (picked != null) {
-            val shown = showInline(picked)
-            if (com.example.BuildConfig.DEBUG) android.util.Log.d("BayanA11y", "inline shown=$shown")
-            if (!shown) {
-                notifyUser(wording("تعذّر عرض النص الملتقط.", "Could not display the captured text."))
-                return false
-            }
-            showCaptureFlash(x, y)
-            return true
+        val visualBounds = when (hit) {
+            is BubbleHit.Visual -> hit.bounds
+            is BubbleHit.Text -> hit.visualBounds
+            else -> null
         }
-        if (Build.VERSION.SDK_INT >= 34 && target != null && hit == BubbleHit.Empty && ocrPreferences.enabled) {
-            scanDroppedArea(target, x, y)
-            return false
+        if (target != null && ocrPreferences.enabled &&
+            (hit == BubbleHit.Empty || visualBounds != null)) {
+            if (scanDroppedArea(target, x, y, visualBounds, picked)) return false
         }
+        if (picked != null) return showLensCapture(picked, x, y)
+        if (ocrPreferences.enabled && (hit == BubbleHit.Empty || visualBounds != null)) return false
         notifyUser(wording("لا يوجد نص قابل للقراءة هنا.", "No readable text here."))
         return false
+    }
+
+    private fun showLensCapture(capture: BubbleCapture, x: Int, y: Int): Boolean {
+        if (!showInline(capture)) {
+            notifyUser(wording("تعذّر عرض النص الملتقط.", "Could not display the captured text."))
+            return false
+        }
+        showCaptureFlash(x, y)
+        return true
     }
 
     private fun cancelOcr() {
@@ -856,34 +885,73 @@ class AiBubbleService : AccessibilityService() {
                 Rect.intersects(area, Rect().also(window::getBoundsInScreen))
         }
 
-    @androidx.annotation.RequiresApi(34)
-    private fun scanDroppedArea(target: BubbleWindowTarget, x: Int, y: Int) {
+    private fun scanDroppedArea(target: BubbleWindowTarget, x: Int, y: Int,
+        visualBounds: Rect?, fallback: BubbleCapture?): Boolean {
         if (!hasTrustedOcrEngine()) {
-            notifyUser(wording("ثبّت ملحق OCR الموقّع بالمفتاح نفسه من إعدادات الماسح.", "Install the OCR add-on signed with the same key from scanner settings."))
-            return
+            if (fallback == null) notifyUser(wording("ثبّت ملحق OCR الموقّع بالمفتاح نفسه من إعدادات الماسح.", "Install the OCR add-on signed with the same key from scanner settings."))
+            return false
         }
-        val model = ocrPreferences.preferredModel()
-        val directory = app.ocrModels.modelDirectory(model)
-        if (directory == null) {
-            notifyUser(wording("نزّل ملف اللغة الافتراضية من إعدادات OCR.", "Download the default language model in OCR settings."))
-            return
+        val primary = ocrPreferences.preferredModel()
+        val secondary = ocrPreferences.secondaryModel()
+        if (secondary != null && !supportsOcrLines()) {
+            notifyUser(wording("حدّث ملحق OCR للمسح بلغتين.", "Update the OCR add-on to scan in two languages."))
+            return false
         }
-        val owner = target.root.packageName?.toString() ?: return
+        val models = listOfNotNull(primary, secondary).map { model ->
+            val directory = app.ocrModels.modelDirectory(model)
+            if (directory == null) {
+                if (fallback == null) notifyUser(wording("نزّل نماذج اللغات المختارة من إعدادات OCR.", "Download the selected language models in OCR settings."))
+                return false
+            }
+            model to directory
+        }
+        val owner = target.root.packageName?.toString() ?: return false
         val area = Rect(x - dp(180), y - dp(80), x + dp(180), y + dp(80))
-        if (!area.intersect(target.bounds) || !area.intersect(screen()) || !runCatching {
+        if ((visualBounds != null && !area.intersect(visualBounds)) ||
+            !area.intersect(target.bounds) || !area.intersect(screen()) || !runCatching {
                 ocrAreaUncovered(target, area) && target.root.allowsOcrIn(area)
             }.getOrDefault(false)) {
-            notifyUser(wording("لا يمكن مسح هذه المنطقة.", "This area cannot be scanned."))
-            return
+            if (fallback == null) notifyUser(wording("لا يمكن مسح هذه المنطقة.", "This area cannot be scanned."))
+            return false
         }
         cancelOcr()
         val scanFrame = screen()
-        notifyUser(wording("جارٍ قراءة الصورة…", "Reading image…"))
+        val searchIndicator = showCaptureFlash(x, y, searching = true)
         ocrWork = scope.launch {
-            val image = captureOcrArea(target.id, target.bounds, area)
-            val text = if (image == null) null else try {
+            try {
+            fun currentTarget(): BubbleWindowTarget? {
+                val candidate = runCatching { targetAt(x, y) }.getOrNull() ?: return null
+                return candidate.takeIf {
+                    it.id == target.id && it.bounds == target.bounds && screen() == scanFrame &&
+                        it.root.packageName?.toString() == owner && ocrPreferences.enabled &&
+                        runCatching { ocrAreaUncovered(it, area) && it.root.allowsOcrIn(area) }.getOrDefault(false)
+                }
+            }
+            val image = if (Build.VERSION.SDK_INT >= 34) {
+                captureOcrArea(target.id, target.bounds, area)
+            } else {
+                val session = requestLegacyCapture(this@AiBubbleService)
+                if (session == null) {
+                    val current = currentTarget()
+                    val existing = (current?.root?.bubbleHitAt(x, y) as? BubbleHit.Text)?.capture
+                    if (existing != null) showLensCapture(existing, x, y)
+                    else notifyUser(wording("لم يُسمح بالتقاط الصورة.", "Screen capture was not allowed."))
+                    return@launch
+                }
+                try {
+                    // Wait for the system consent activity to leave, and never capture a different target.
+                    val restored = withTimeoutOrNull(5_000) { windowEpoch.first { currentTarget() != null } }
+                    if (restored == null || currentTarget() == null) null else {
+                        searchIndicator?.visibility = View.INVISIBLE
+                        try { session.capture(area) } finally { searchIndicator?.visibility = View.VISIBLE }
+                    }
+                } finally {
+                    session.stopSelf()
+                }
+            }
+            val optical = if (image == null) null else try {
                 withContext(Dispatchers.Default) {
-                    ocrMutex.withLock { recognizeOcrArea(this@AiBubbleService, image, directory, model) }
+                    ocrMutex.withLock { recognizeOcrArea(this@AiBubbleService, image, area, models) }
                 }
             } finally {
                 image.recycle()
@@ -892,14 +960,21 @@ class AiBubbleService : AccessibilityService() {
             if (current.id != target.id || current.bounds != target.bounds || screen() != scanFrame ||
                 current.root.packageName?.toString() != owner || !ocrPreferences.enabled ||
                 !runCatching { ocrAreaUncovered(current, area) && current.root.allowsOcrIn(area) }.getOrDefault(false)) return@launch
-            if (text == null) {
-                notifyUser(wording("لم يجد الماسح نصًا متاحًا.", "The scanner found no available text."))
-                return@launch
+            val accessible = runCatching { current.root.lensTextIn(area) }.getOrDefault(emptyList())
+            val blocks = mergeLensText(accessible, optical.orEmpty())
+            if (blocks.isEmpty()) {
+                val currentText = (runCatching { current.root.bubbleHitAt(x, y) }.getOrNull() as? BubbleHit.Text)?.capture
+                if (currentText != null) showLensCapture(currentText, x, y)
+                else notifyUser(wording("لم يجد الماسح نصًا متاحًا.", "The scanner found no available text."))
+            } else {
+                val value = blocks.joinToString("\n") { it.text }.take(MAX_BUBBLE_TEXT)
+                showLensCapture(BubbleCapture(current.id, owner, value, null, blocks = blocks), x, y)
             }
-            val value = text.take(MAX_BUBBLE_TEXT)
-            val result = BubbleCapture(current.id, owner, value, null, blocks = listOf(AccessibleText(value, area)))
-            if (showInline(result)) showCaptureFlash(x, y)
+            } finally {
+                if (searchIndicator != null && captureFlash === searchIndicator) clearCaptureFlash()
+            }
         }
+        return true
     }
 
     private fun focusedApplication(): AccessibilityWindowInfo? = windows.firstOrNull {
@@ -1078,13 +1153,15 @@ class AiBubbleService : AccessibilityService() {
         if (state == OverlayState.LOADING_INLINE || state == OverlayState.RESULT_INLINE) state = OverlayState.DOCKED
     }
 
-    private fun showCaptureFlash(x: Int, y: Int) {
+    private fun showCaptureFlash(x: Int, y: Int, searching: Boolean = false): View? {
         clearCaptureFlash()
         val size = dragLensSize
-        if (size <= 0) return
+        if (size <= 0) return null
         // This small window sits above the result card. Its brief, static outline also
         // works when system animations are disabled and never intercepts a touch.
         val view = CaptureFlashView(this).apply {
+            this.searching = searching
+            animateSearch = animationsAllowed()
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val params = windowParams(size, size).apply {
@@ -1092,9 +1169,10 @@ class AiBubbleService : AccessibilityService() {
             this.x = x - size / 2
             this.y = y - size / 2
         }
-        if (runCatching { wm.addView(view, params) }.isFailure) return
+        if (runCatching { wm.addView(view, params) }.isFailure) return null
         captureFlash = view
-        handler.postDelayed(hideCaptureFlash, CAPTURE_FLASH_MS)
+        if (!searching) handler.postDelayed(hideCaptureFlash, CAPTURE_FLASH_MS)
+        return view
     }
 
     private fun clearCaptureFlash() {
@@ -1104,11 +1182,29 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private class CaptureFlashView(context: Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        var searching = false
+        var animateSearch = true
 
         override fun onDraw(canvas: Canvas) {
             val size = minOf(width, height).toFloat()
             val radius = size * .43f
+            if (searching) {
+                val cx = width / 2f
+                val cy = height / 2f
+                val angle = if (animateSearch) (android.os.SystemClock.uptimeMillis() % 1200L) * .3f else -90f
+                paint.strokeWidth = size * .08f
+                paint.color = 0x88FFFFFF.toInt()
+                canvas.drawCircle(cx, cy, radius, paint)
+                paint.strokeWidth = size * .13f
+                paint.color = Color.WHITE
+                canvas.drawArc(cx - radius, cy - radius, cx + radius, cy + radius, angle, 90f, false, paint)
+                if (animateSearch && isAttachedToWindow) postInvalidateOnAnimation()
+                return
+            }
             paint.strokeWidth = size * .13f
             paint.color = Color.WHITE
             canvas.drawCircle(width / 2f, height / 2f, radius, paint)
