@@ -60,8 +60,8 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
             title = { Text(label("كيف تصل الفقاعة إلى النص؟", "How the bubble accesses text")) },
             text = {
                 Text(label(
-                    "تستخدم فقاعة بيان خدمة تسهيل الوصول لقراءة الحقل النشط أو النص الذي تختاره بالعدسة. لا يقرأ التطبيق ما تكتبه باستمرار ولا يحفظ النص في سجل الفقاعة. إذا لم يوفّر التطبيق النص، تقرأ الفقاعة المنطقة حول العدسة باستخدام لقطة مؤقتة تُحلّل على الجهاز دون حفظ الصورة. يؤدي اختيار أداة ذكية إلى إرسال النص المعروض فورًا إلى مزوّدك لإنتاج النتيجة، ويخضع النص لسياسة المزوّد. قد تُرسل أيضًا مراجع البوت المخصص التي أضفتها إليه. تُتجاهل حقول كلمات المرور، ولا يُستبدل النص إلا عندما تضغط «تطبيق».",
-                    "Bayan Bubble uses Accessibility to read the focused field or text you select with the lens. It does not monitor typing or keep a bubble history. If an app does not expose text, a temporary screenshot around the lens is processed on-device without saving the image. Choosing an AI tool immediately sends the displayed text to your provider to produce a result, subject to that provider’s policy. References you added to a custom bot may also be sent. Password fields are skipped; text changes only when you tap Apply."
+                    "تستخدم فقاعة بيان خدمة تسهيل الوصول لقراءة الحقل النشط أو النص الذي تختاره بالعدسة. لا يقرأ التطبيق ما تكتبه باستمرار ولا يحفظ النص في سجل الفقاعة. يؤدي اختيار أداة ذكية إلى إرسال النص المعروض فورًا إلى مزوّدك لإنتاج النتيجة، ويخضع النص لسياسة المزوّد. قد تُرسل أيضًا مراجع البوت المخصص التي أضفتها إليه. تُتجاهل حقول كلمات المرور، ولا يُستبدل النص إلا عندما تضغط «تطبيق».",
+                    "Bayan Bubble uses Accessibility to read the focused field or text you select with the lens. It does not monitor typing or keep a bubble history. Choosing an AI tool immediately sends the displayed text to your provider to produce a result, subject to that provider’s policy. References you added to a custom bot may also be sent. Password fields are skipped; text changes only when you tap Apply."
                 ))
             },
             confirmButton = {

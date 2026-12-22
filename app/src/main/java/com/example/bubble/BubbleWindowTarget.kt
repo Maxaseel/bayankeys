@@ -31,9 +31,3 @@ internal fun bubbleWindowAt(
     }
     return null
 }
-
-internal fun bubbleLoadingY(frame: Rect, crop: Rect, height: Int): Int? = when {
-    crop.top - height >= frame.top -> crop.top - height
-    crop.bottom <= frame.bottom - height -> crop.bottom
-    else -> null
-}

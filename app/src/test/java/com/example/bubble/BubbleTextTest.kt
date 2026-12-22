@@ -149,7 +149,7 @@ class BubbleTextTest {
         assertEquals(674, bubbleSnap(frame, 10, 70, 810, 742).y)
     }
 
-    @Test fun deepDescriptionWinsOverParentTextAndOnlyEmptyHitsPermitOcr() {
+    @Test fun deepDescriptionWinsOverParentTextAndDistinguishesProtectedHits() {
         val root = textNode("parent").apply { setBoundsInScreen(Rect(0, 0, 160, 160)) }
         val child = textNode("").apply { contentDescription = "deep text" }
         Shadow.extract<ShadowAccessibilityNodeInfo>(root).addChild(child)
@@ -160,12 +160,7 @@ class BubbleTextTest {
         val password = textNode("protected").apply { isPassword = true }
         Shadow.extract<ShadowAccessibilityNodeInfo>(empty).addChild(password)
         assertEquals(BubbleHit.Empty, empty.bubbleHitAt(100, 25))
-        assertTrue(empty.canOcrBubbleArea(Rect(92, 10, 150, 30)))
-        assertFalse(empty.canOcrBubbleArea(Rect(80, 10, 150, 30))) // Password overlaps the crop, not the lens.
         assertEquals(BubbleHit.Blocked, empty.bubbleHitAt(25, 25))
-        val ocr = checkNotNull(empty.ocrBubbleCapture(Rect(92, 10, 150, 30), "locally recognized"))
-        assertFalse(ocr.canApply)
-        assertTrue(ocr.isCurrentSource(empty))
     }
 
     @Test fun windowRoutingSkipsBubbleAndFindsNonFocusedApplicationUnderPoint() {
@@ -188,13 +183,6 @@ class BubbleTextTest {
         assertEquals(2, bubbleWindowAt(listOf(second, overlay, reader), "bayan", 125, 25)?.id)
         val own = window(4, 4, AccessibilityWindowInfo.TYPE_APPLICATION, "bayan", area)
         assertNull(bubbleWindowAt(listOf(own, overlay, reader), "bayan", 25, 25))
-    }
-
-    @Test fun legacyLoadingPillStaysOutsideScreenshotCrop() {
-        val frame = Rect(8, 24, 392, 750)
-        assertEquals(64, bubbleLoadingY(frame, Rect(20, 100, 320, 250), 36))
-        assertEquals(174, bubbleLoadingY(frame, Rect(20, 24, 320, 174), 36))
-        assertNull(bubbleLoadingY(frame, Rect(20, 24, 320, 750), 36))
     }
 
     private fun textNode(value: String) = AccessibilityNodeInfo().apply {

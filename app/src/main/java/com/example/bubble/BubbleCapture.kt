@@ -1,5 +1,6 @@
 package com.example.bubble
 
+import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -16,17 +17,17 @@ internal class BubbleCapture(
     private val original: String = text,
     private val selection: IntRange = text.indices,
     private val descriptionSource: Boolean = false,
-    internal val ocrBounds: Rect? = null
+    internal val anchor: Point? = null
 ) {
-    val boundsInScreen: Rect = ocrBounds?.let(::Rect) ?: Rect().also(source::getBoundsInScreen)
+    val boundsInScreen: Rect = Rect().also(source::getBoundsInScreen)
     val canApply: Boolean get() = fromFocusedEditor && source.writable()
 
     fun isCurrentSource(root: Node): Boolean = currentSource(root) != null
 
     private fun currentSource(root: Node): Node? {
         if (root.windowId != windowId || root.packageName?.toString() != packageName) return null
-        if (ocrBounds != null) return root.takeIf { it.canOcrBubbleArea(ocrBounds) }
-        val current = if (fromFocusedEditor) root.focusedEditor() else source.takeIf { it.refresh() }
+        val current = if (anchor != null) root.captureAt(anchor.x, anchor.y)?.source
+            else if (fromFocusedEditor) root.focusedEditor() else null
         if (current == null || current != source || current.windowId != windowId ||
             current.packageName?.toString() != packageName || current.hasPrivateAncestor() ||
             current.availableText(allowDescription = descriptionSource) != original
@@ -116,18 +117,15 @@ internal fun Node.bubbleHitAt(x: Int, y: Int): BubbleHit {
     if (!visitBubbleTarget(x, y) { node, area -> candidates += node to area }) return BubbleHit.Blocked
     val ordered = candidates.sortedBy { it.second }
     val editor = ordered.firstOrNull { (node, _) -> node.isFocused && node.isEditable && node.isVisibleToUser }
-    val capture = if (editor != null) editor.first.captureNode()
-        else ordered.firstNotNullOfOrNull { (node, _) -> node.captureNode(allowDescription = true) }
+    val capture = if (editor != null) editor.first.captureNode(anchor = Point(x, y))
+        else ordered.firstNotNullOfOrNull { (node, _) -> node.captureNode(allowDescription = true, anchor = Point(x, y)) }
     return if (capture == null) BubbleHit.Empty else BubbleHit.Text(capture)
 }
 
 private fun Node.visitBubbleTarget(x: Int, y: Int, candidate: (Node, Long) -> Unit): Boolean =
     walkBubbleBounds({ bounds -> bounds.contains(x, y) }, candidate = candidate)
 
-internal fun Node.canOcrBubbleArea(area: Rect): Boolean =
-    !area.isEmpty && walkBubbleBounds({ bounds -> Rect.intersects(bounds, area) }, strict = true) { _, _ -> }
-
-private fun Node.walkBubbleBounds(matches: (Rect) -> Boolean, strict: Boolean = false, candidate: (Node, Long) -> Unit): Boolean {
+private fun Node.walkBubbleBounds(matches: (Rect) -> Boolean, candidate: (Node, Long) -> Unit): Boolean {
     var visited = 0
     var blocked = false
     val bounds = Rect()
@@ -140,7 +138,7 @@ private fun Node.walkBubbleBounds(matches: (Rect) -> Boolean, strict: Boolean = 
         val hit = matches(bounds)
         if (!hit && !bounds.isEmpty && depth != 0) return
         if (node.packageName != packageName) {
-            if (strict || hit) blocked = true
+            if (hit) blocked = true
             return
         }
         if (node.privateNode()) {
@@ -152,7 +150,6 @@ private fun Node.walkBubbleBounds(matches: (Rect) -> Boolean, strict: Boolean = 
             if (blocked) return
             val child = node.getChild(i)
             if (child != null) visit(child, depth + 1)
-            else if (strict) { blocked = true; return }
         }
         if (!blocked && hit) candidate(node, area)
     }
@@ -160,13 +157,7 @@ private fun Node.walkBubbleBounds(matches: (Rect) -> Boolean, strict: Boolean = 
     return !blocked
 }
 
-internal fun Node.ocrBubbleCapture(area: Rect, recognized: String): BubbleCapture? {
-    val pkg = packageName?.toString() ?: return null
-    if (recognized.length !in 1..MAX_BUBBLE_TEXT || recognized.isBlank()) return null
-    return BubbleCapture(windowId, pkg, recognized, this, ocrBounds = Rect(area))
-}
-
-private fun Node.captureNode(allowDescription: Boolean = false): BubbleCapture? {
+private fun Node.captureNode(allowDescription: Boolean = false, anchor: Point? = null): BubbleCapture? {
     val literalText = availableText()
     val fromDescription = allowDescription && !isEditable && literalText.isNullOrBlank()
     val value = availableText(allowDescription = fromDescription)?.takeIf(String::isNotBlank) ?: return null
@@ -174,9 +165,9 @@ private fun Node.captureNode(allowDescription: Boolean = false): BubbleCapture? 
     return if (isEditable && isFocused) {
         val selection = bubbleSelection(value, textSelectionStart, textSelectionEnd)
         val selected = value.substring(selection).takeIf(String::isNotBlank) ?: return null
-        BubbleCapture(windowId, pkg, selected, this, true, value, selection)
+        BubbleCapture(windowId, pkg, selected, this, true, value, selection, anchor = anchor)
     } else {
-        BubbleCapture(windowId, pkg, value, this, descriptionSource = fromDescription)
+        BubbleCapture(windowId, pkg, value, this, descriptionSource = fromDescription, anchor = anchor)
     }
 }
 

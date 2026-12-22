@@ -95,14 +95,25 @@ class BubbleSizeOverlayTest {
             touch(MotionEvent.ACTION_DOWN, start)
             touch(MotionEvent.ACTION_MOVE, start - service.resources.displayMetrics.density.roundToInt())
             assertEquals("DRAG_LENS", field("state").get(service).toString()) // Same event time, no hold.
+            assertEquals(params.width, params.height)
+            assertEquals((38 * service.resources.displayMetrics.density).roundToInt(), params.width)
+            assertEquals("عدسة النص", view.contentDescription.toString())
+            assertSame(view, viewField.get(service))
             assertNotEquals(tabBounds[0], params.x)
             touch(MotionEvent.ACTION_MOVE, end)
             assertSame(view, viewField.get(service))
-            assertEquals(tabWidth, params.width)
-            assertEquals(tabBounds[3], params.height)
+            assertTrue(params.width > tabWidth)
+            assertEquals(params.width, params.height)
             assertNotEquals(tabBounds[0], params.x)
             assertNotEquals(tabBounds[1], params.y)
-            assertEquals("⌕", view.text.toString())
+            assertEquals("", view.text.toString())
+            assertEquals("عدسة النص", view.contentDescription.toString())
+            assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_SECURE)
+            assertNotNull(field("pulse").get(service))
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(121))
+            assertNull(field("pulse").get(service))
+            touch(MotionEvent.ACTION_MOVE, end)
+            assertNotNull(field("pulse").get(service))
             assertTrue(params.y + params.height < y)
             val targetX = params.x + params.width / 2
             val targetY = params.y + params.height / 2
@@ -126,7 +137,9 @@ class BubbleSizeOverlayTest {
             }
             Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
             touch(MotionEvent.ACTION_UP, end)
+            assertNull(field("pulse").get(service))
             assertEquals("", view.text.toString())
+            assertNotEquals("عدسة النص", view.contentDescription.toString())
             val expectedY = (targetY - tabBounds[3] / 2).coerceIn(frame.top, frame.bottom - tabBounds[3])
             assertEquals(expectedY, params.y)
             assertEquals("LOADING_INLINE", field("state").get(service).toString())
@@ -151,8 +164,8 @@ class BubbleSizeOverlayTest {
 
             touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
             touch(MotionEvent.ACTION_MOVE, frame.left + 30f)
-            val cancelY = (field("dragY").getInt(service) - params.height / 2)
-                .coerceIn(frame.top, frame.bottom - params.height)
+            val cancelY = (field("dragY").getInt(service) - tabBounds[3] / 2)
+                .coerceIn(frame.top, frame.bottom - tabBounds[3])
             touch(MotionEvent.ACTION_CANCEL, 0f)
             assertEquals(cancelY, params.y)
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(160))
@@ -272,49 +285,79 @@ class BubbleSizeOverlayTest {
         }
     }
 
-    @Test
-    @Config(sdk = [34])
-    fun emptyAccessibilityHitStartsInlineOcrButProtectedHitDoesNot() {
-        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+    @Test fun translationChoosesLanguageThenShowsProviderReply() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true)
+            .putStringSet(BubblePreferences.TOOLS, setOf("translate")).commit()
         val controller = Robolectric.buildService(AiBubbleService::class.java).create()
         val service = controller.get()
         fun field(name: String) = service.javaClass.getDeclaredField(name)
             .apply { isAccessible = true }.get(service)
-        val area = Rect(0, 0, 300, 500)
-        val root = AccessibilityNodeInfo().apply {
+        fun labels(view: View): List<TextView> = when (view) {
+            is TextView -> listOf(view)
+            is android.view.ViewGroup -> (0 until view.childCount).flatMap { labels(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        val source = AccessibilityNodeInfo.obtain(TextView(context), 4).apply {
             packageName = "example.reader"
             isVisibleToUser = true
-            setBoundsInScreen(area)
+            setBoundsInScreen(Rect(50, 50, 200, 200))
+            text = "Target line"
         }
+        AccessibilityNodeInfo::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType).invoke(source, true)
+        assertTrue(checkNotNull(source.captureAt(100, 100)).isCurrentSource(source))
         val window = AccessibilityWindowInfo.obtain()
         Shadow.extract<ShadowAccessibilityWindowInfo>(window).apply {
-            setId(9)
             setType(AccessibilityWindowInfo.TYPE_APPLICATION)
-            setFocused(true)
-            setBoundsInScreen(area)
-            setRoot(root)
+            setBoundsInScreen(Rect(0, 0, 300, 500))
+            setRoot(source)
         }
-        Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
+        val shadow = Shadow.extract<ShadowAccessibilityService>(service)
+        shadow.setWindows(listOf(window))
+        var submitted: String? = null
+        val response = kotlinx.coroutines.CompletableDeferred<String>()
+        service.executeTool = { _, text, action, language, _, _ ->
+            assertEquals("Target line", text)
+            assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, action)
+            submitted = language.code
+            response.await()
+        }
         try {
             service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
             val drop = service.javaClass.getDeclaredMethod("inspectDrop", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
                 .apply { isAccessible = true }
-            root.isPassword = true
-            drop.invoke(service, 140, 180)
-            assertNull(field("ocrWork"))
-            assertNull(field("inlineView"))
-            root.isPassword = false
-            drop.invoke(service, 140, 180)
-            assertNotNull(field("ocrWork"))
-            assertNotNull(field("inlineView"))
-            assertEquals("LOADING_INLINE", field("state").toString())
-            // Cancel before the scheduled screenshot, so no real screen or OCR is needed in this test.
+            drop.invoke(service, 100, 100)
+            val looper = Shadows.shadowOf(Looper.getMainLooper())
+            assertEquals("LOADING_INLINE", field("state")?.toString())
+            // Tap before advancing the clock: the shimmer must not block the tools.
             (field("inlineView") as View).performClick()
-            assertNull(field("ocrWork"))
-            assertNull(field("inlineView"))
+            labels(field("panel") as View).single { it.text.toString() in setOf("Copy original", "نسخ الأصل") }.performClick()
+            val clipboard = service.getSystemService(android.content.ClipboardManager::class.java)
+            val copied = checkNotNull(clipboard.primaryClip)
+            assertEquals("Target line", copied.getItemAt(0).text.toString())
+            assertTrue(copied.description.extras?.getBoolean(com.example.ime.SENSITIVE_CLIP_KEY) == true)
+            assertNull(field("panel"))
+            assertNull(submitted)
+
+            drop.invoke(service, 100, 100)
+            (field("bubble") as View).performClick()
+            assertNotNull(field("panel"))
+            labels(field("panel") as View).single { it.text.toString() in setOf("Translate", "ترجمة", "الترجمة") }.performClick()
+            assertNull(submitted)
+            labels(field("panel") as View).first { it.text.toString().contains("French") ||
+                it.text.toString().contains("الفرنسية") }.performClick()
+            val deadline = System.nanoTime() + 5_000_000_000
+            while (submitted == null && System.nanoTime() < deadline) {
+                looper.idle()
+                Thread.sleep(5)
+            }
+            assertEquals("fr", submitted)
+            shadow.setWindows(emptyList())
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            response.complete("Réponse traduite")
+            looper.idle()
+            assertTrue(labels(field("inlineView") as View).any { it.text.toString() == "Réponse traduite" })
         } finally {
             controller.destroy()
         }
     }
-
 }
