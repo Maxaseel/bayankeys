@@ -23,6 +23,13 @@ interface BayanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertClipboardItem(item: ClipboardEntity): Long
 
+    @Transaction
+    suspend fun captureClipboardText(text: String) {
+        val existing = findClipboardByText(text)
+        if (existing != null) touchClipboardTimestamp(existing.id)
+        else insertClipboardItem(ClipboardEntity(text = text, isPinned = false))
+    }
+
     @Query("UPDATE clipboard_items SET isPinned = :pinned, timestamp = :timestamp, pinOrder = :pinOrder WHERE id = :id")
     suspend fun updateClipboardPinned(id: Long, pinned: Boolean, pinOrder: Long = 0L, timestamp: Long = System.currentTimeMillis())
 

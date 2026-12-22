@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo as Node
 
-/** Holds only the explicitly requested source. Never write a capture to disk or app history. */
+/** Holds the requested source in memory; explicitly copied text may enter clipboard history. */
 internal class BubbleCapture(
     val windowId: Int,
     val packageName: String,

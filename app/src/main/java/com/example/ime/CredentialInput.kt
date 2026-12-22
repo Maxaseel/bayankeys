@@ -22,6 +22,7 @@ internal fun InputConnection.insertCredential(
 }
 
 internal const val SENSITIVE_CLIP_KEY = "android.content.extra.IS_SENSITIVE"
+internal const val BUBBLE_CLIP_KEY = "com.example.bayankeys.BUBBLE_CLIP"
 
 internal fun isCredentialEditor(inputType: Int?): Boolean {
     val type = inputType ?: return false

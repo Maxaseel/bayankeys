@@ -26,6 +26,7 @@ import org.robolectric.shadows.ShadowAccessibilityService
 import org.robolectric.shadows.ShadowAccessibilityWindowInfo
 import java.time.Duration
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
@@ -289,8 +290,8 @@ class BubbleSizeOverlayTest {
         val type = Class.forName("com.example.bubble.AiBubbleService\$DragLensView")
         val constructor = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
         val lens = constructor.newInstance(context) as TextView
-        type.getDeclaredMethod("setLensVisible", Boolean::class.javaPrimitiveType)
-            .apply { isAccessible = true }.invoke(lens, true)
+        type.getDeclaredMethod("beginLens", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(lens, 100, 100)
         type.getDeclaredMethod("setLensColor", Int::class.javaPrimitiveType)
             .apply { isAccessible = true }.invoke(lens, android.graphics.Color.BLUE)
         val spec = View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY)
@@ -314,6 +315,46 @@ class BubbleSizeOverlayTest {
 
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun dockHandleIsDrawnOnlyAfterTheDragWindowResizes() {
+        val type = Class.forName("com.example.bubble.AiBubbleService\$DragLensView")
+        val constructor = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
+        val int = Int::class.javaPrimitiveType
+        val begin = type.getDeclaredMethod("beginLens", int, int).apply { isAccessible = true }
+        val place = type.getDeclaredMethod("placeLens", int, int, int).apply { isAccessible = true }
+        val dock = type.getDeclaredMethod("showDock", android.graphics.drawable.Drawable::class.java, int, int)
+            .apply { isAccessible = true }
+        val color = android.graphics.Color.MAGENTA
+        for (y in listOf(20, 100, 180)) {
+            val view = constructor.newInstance(context) as View
+            val bitmap = android.graphics.Bitmap.createBitmap(100, 200, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            try {
+                dock.invoke(view, android.graphics.drawable.ColorDrawable(color), 10, 60)
+                view.layout(0, 0, 10, 60)
+                begin.invoke(view, 100, 200)
+                place.invoke(view, 80, y, 40)
+                view.draw(canvas)
+                assertEquals(color, bitmap.getPixel(5, 5))
+                bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+                view.layout(0, 0, 100, 200)
+                dock.invoke(view, android.graphics.drawable.ColorDrawable(color), 10, 60)
+                view.draw(canvas)
+                assertEquals(0, bitmap.getPixel(5, 5))
+                assertTrue(android.graphics.Color.alpha(bitmap.getPixel(80, y)) > 0)
+
+                bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+                view.layout(0, 0, 10, 60)
+                view.draw(canvas)
+                assertEquals(color, bitmap.getPixel(5, 5))
+                assertEquals(0, bitmap.getPixel(80, y))
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun captureFlashDrawsHighContrastRingOnTransparentBackground() {
         val type = Class.forName("com.example.bubble.AiBubbleService\$CaptureFlashView")
         val view = type.getDeclaredConstructor(Context::class.java).apply { isAccessible = true }
@@ -329,6 +370,53 @@ class BubbleSizeOverlayTest {
             assertEquals(android.graphics.Color.WHITE, bitmap.getPixel(2, 50))
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    @Test fun copiedBubbleTextUsesClipboardHistoryAndPrivacySettings() = kotlinx.coroutines.runBlocking {
+        val app = context as com.example.BayanApplication
+        val settings = app.settingsRepository
+        val dao = app.database.bayanDao()
+        val oldSize = settings.sizeConfigFlow.first()
+        val oldPrivacy = settings.clipboardPrivacyFlow.first()
+        val text = "Bubble history test unique 378492"
+        val excludedText = "Bubble excluded test unique 378492"
+        val privateText = "Bubble incognito test unique 378492"
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        suspend fun remove(value: String) {
+            dao.findClipboardByText(value)?.let { dao.deleteClipboardItem(it.id) }
+        }
+        try {
+            listOf(text, excludedText, privateText).forEach { remove(it) }
+            settings.updateSizeConfig { it.copy(incognitoMode = false) }
+            settings.setClipboardPrivacy(0, "")
+            val copy = service.javaClass.getDeclaredMethod(
+                "copy", String::class.java, String::class.java, Boolean::class.javaPrimitiveType
+            ).apply { isAccessible = true }
+            assertEquals(true, copy.invoke(service, text, "example.reader", true))
+            val clip = checkNotNull(service.getSystemService(android.content.ClipboardManager::class.java).primaryClip)
+            assertEquals(text, clip.getItemAt(0).text.toString())
+            assertFalse(clip.description.extras?.getBoolean(com.example.ime.SENSITIVE_CLIP_KEY) == true)
+            kotlinx.coroutines.withTimeout(5000) {
+                while (dao.findClipboardByText(text) == null) kotlinx.coroutines.delay(20)
+            }
+            kotlinx.coroutines.coroutineScope {
+                repeat(5) { launch { service.saveCopiedText(text, "example.reader").join() } }
+            }
+            assertEquals(1, dao.getClipboardItemsOnce(1000).count { it.text == text })
+
+            settings.setClipboardPrivacy(0, "example.excluded")
+            service.saveCopiedText(excludedText, "example.excluded").join()
+            assertNull(dao.findClipboardByText(excludedText))
+            settings.updateSizeConfig { it.copy(incognitoMode = true) }
+            service.saveCopiedText(privateText, "example.reader").join()
+            assertNull(dao.findClipboardByText(privateText))
+        } finally {
+            listOf(text, excludedText, privateText).forEach { remove(it) }
+            settings.updateSizeConfig { it.copy(incognitoMode = oldSize.incognitoMode) }
+            settings.setClipboardPrivacy(oldPrivacy.retentionMinutes, oldPrivacy.excludedEditors.joinToString(","))
+            controller.destroy()
         }
     }
 
@@ -705,7 +793,7 @@ class BubbleSizeOverlayTest {
             quickAction("Copy original text", "نسخ النص الأصلي").performClick()
             val directClip = checkNotNull(service.getSystemService(android.content.ClipboardManager::class.java).primaryClip)
             assertEquals("Target line", directClip.getItemAt(0).text.toString())
-            assertTrue(directClip.description.extras?.getBoolean(com.example.ime.SENSITIVE_CLIP_KEY) == true)
+            assertFalse(directClip.description.extras?.getBoolean(com.example.ime.SENSITIVE_CLIP_KEY) == true)
             assertNull(field("panel"))
             assertNull(field("inlineView"))
             assertNull(submitted)
@@ -716,7 +804,7 @@ class BubbleSizeOverlayTest {
             val clipboard = service.getSystemService(android.content.ClipboardManager::class.java)
             val copied = checkNotNull(clipboard.primaryClip)
             assertEquals("Target line", copied.getItemAt(0).text.toString())
-            assertTrue(copied.description.extras?.getBoolean(com.example.ime.SENSITIVE_CLIP_KEY) == true)
+            assertFalse(copied.description.extras?.getBoolean(com.example.ime.SENSITIVE_CLIP_KEY) == true)
             assertNull(field("panel"))
             assertNull(submitted)
 

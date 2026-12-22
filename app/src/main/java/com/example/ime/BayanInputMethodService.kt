@@ -779,7 +779,10 @@ class BayanInputMethodService :
                             keyboardState.value = keyboardState.value.copy(recentClipSuggestion = null)
                         }
                     }
-                    serviceScope.launch { repository.captureClipboardText(text) }
+                    // Bubble copies are saved with their source app's privacy settings by the bubble.
+                    if (clip.description.extras?.getBoolean(BUBBLE_CLIP_KEY) != true) {
+                        serviceScope.launch { repository.captureClipboardText(text) }
+                    }
                 }
             }
         }

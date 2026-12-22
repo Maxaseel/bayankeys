@@ -130,12 +130,7 @@ class BayanRepository(
     suspend fun captureClipboardText(rawText: String) = withContext(Dispatchers.IO) {
         val text = rawText.trim()
         if (text.isBlank()) return@withContext
-        val existing = dao.findClipboardByText(text)
-        if (existing != null) {
-            dao.touchClipboardTimestamp(existing.id)
-        } else {
-            dao.insertClipboardItem(ClipboardEntity(text = text, isPinned = false))
-        }
+        dao.captureClipboardText(text)
     }
 
     suspend fun addManualClip(text: String, pinned: Boolean) = withContext(Dispatchers.IO) {
