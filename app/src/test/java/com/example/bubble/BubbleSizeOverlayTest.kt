@@ -73,6 +73,13 @@ class BubbleSizeOverlayTest {
             assertSame(view, viewField.get(service))
             assertEquals(95, BubblePreferences.size(prefs))
 
+            val background = view.background
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertSame(background, view.background)
+            prefs.edit().putStringSet(BubblePreferences.TOOLS, setOf("translate")).commit()
+            assertSame(background, view.background)
+
             assertTrue(view.performClick())
             val panelField = service.javaClass.getDeclaredField("panel").apply { isAccessible = true }
             assertNotNull(panelField.get(service))
@@ -100,6 +107,7 @@ class BubbleSizeOverlayTest {
             touch(MotionEvent.ACTION_MOVE, start - tabWidth / 2f + 1.5f)
             assertNull(panelField.get(service))
             assertEquals("DRAG_LENS", field("state").get(service).toString()) // Same event time, no hold.
+            assertTrue(kotlin.math.abs(field("dragY").getInt(service) - y) <= 2f)
             val dragBounds = listOf(params.x, params.y, params.width, params.height)
             val lensSize = field("dragLensSize").getInt(service)
             assertEquals((38 * service.resources.displayMetrics.density).roundToInt(), lensSize)
@@ -161,9 +169,31 @@ class BubbleSizeOverlayTest {
             assertEquals(target.left.coerceIn(frame.left, frame.right - inlineParams.width), inlineParams.x)
             assertEquals(target.top, inlineParams.y)
             assertEquals("", sourceText.text.toString())
+            val scale = view.javaClass.getDeclaredMethod("getSettleScale").apply { isAccessible = true }
+            val flash = view.javaClass.getDeclaredMethod("getCaptureFlash").apply { isAccessible = true }
+            val previewFlash = inline.javaClass.getDeclaredField("flashOpacity").apply { isAccessible = true }
+            val docking = field("dockAnimation").get(service) as android.animation.ValueAnimator
+            assertEquals(1f, flash.invoke(view) as Float, 0f)
+            assertEquals(1f, previewFlash.getFloat(inline), 0f)
+            assertEquals(220L, docking.duration)
+            docking.currentPlayTime = 70
+            assertTrue((scale.invoke(view) as Float) < 1f)
+            assertTrue((flash.invoke(view) as Float) > 0f && (flash.invoke(view) as Float) < 1f)
+            assertEquals(flash.invoke(view) as Float, previewFlash.getFloat(inline), 0f)
+            assertEquals(dragBounds, listOf(params.x, params.y, params.width, params.height))
+            docking.end()
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+            assertEquals(1f, scale.invoke(view) as Float, 0f)
+            assertEquals(0f, flash.invoke(view) as Float, 0f)
+            assertEquals(0f, previewFlash.getFloat(inline), 0f)
             assertEquals("RESULT_INLINE", field("state").get(service).toString())
             assertEquals("Target line", sourceText.text.toString())
+            inline.measure(View.MeasureSpec.makeMeasureSpec(inlineParams.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(inlineParams.height, View.MeasureSpec.EXACTLY))
+            inline.layout(0, 0, inlineParams.width, inlineParams.height)
+            assertEquals(inline.width, sourceText.width)
+            assertTrue(sourceText.bottom <= actions.top)
+            assertTrue(actions.bottom <= inline.height)
             assertEquals(frame.right - tabWidth, params.x)
             assertEquals(expectedY, params.y)
             assertEquals(tabWidth, params.width)
@@ -176,6 +206,15 @@ class BubbleSizeOverlayTest {
             assertEquals("DOCKED", field("state").get(service).toString())
             assertNull(field("inlineView").get(service))
             assertSame(view, viewField.get(service))
+
+            Shadow.extract<ShadowAccessibilityService>(service).setWindows(emptyList())
+            touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
+            touch(MotionEvent.ACTION_MOVE, frame.left + 30f)
+            touch(MotionEvent.ACTION_UP, frame.left + 30f)
+            assertEquals(0f, flash.invoke(view) as Float, 0f)
+            assertEquals(140L, (field("dockAnimation").get(service) as android.animation.ValueAnimator).duration)
+            (field("dockAnimation").get(service) as android.animation.ValueAnimator).end()
+            Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
 
             touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
             touch(MotionEvent.ACTION_MOVE, frame.left + 30f)
@@ -245,6 +284,14 @@ class BubbleSizeOverlayTest {
             val handle = bitmap.getPixel(47, 77)
             assertTrue(android.graphics.Color.alpha(handle) > 0)
             assertTrue(android.graphics.Color.blue(handle) > android.graphics.Color.red(handle))
+            assertEquals(0, android.graphics.Color.alpha(bitmap.getPixel(4, 60)))
+            type.getDeclaredMethod("setCaptureFlash", Float::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(lens, 1f)
+            bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+            lens.draw(android.graphics.Canvas(bitmap))
+            val flashPixel = bitmap.getPixel(4, 60)
+            assertTrue(android.graphics.Color.alpha(flashPixel) > 200)
+            assertTrue(android.graphics.Color.green(flashPixel) > android.graphics.Color.red(flashPixel))
         } finally {
             bitmap.recycle()
         }
