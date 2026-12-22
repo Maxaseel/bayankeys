@@ -33,6 +33,8 @@ import android.os.PersistableBundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.text.TextUtils
 import android.text.InputType
 import android.text.InputFilter
@@ -84,22 +86,10 @@ import kotlinx.coroutines.withContext
 
 private const val DOCKED_HANDLE_WIDTH_DP = 10
 private const val DOCKED_TOUCH_WIDTH_DP = 36
-private const val DRAG_LENS_SIZE_DP = 38
+private const val DRAG_LENS_SIZE_DP = 40
 private const val DOCKED_HANDLE_CORNER_DP = 8
 
-private fun drawCaptureFlash(canvas: Canvas, paint: Paint, x: Float, y: Float, size: Float, opacity: Float) {
-    if (opacity <= 0f || size <= 0f) return
-    paint.shader = null
-    paint.style = Paint.Style.STROKE
-    paint.strokeWidth = size * .13f
-    paint.color = Color.WHITE
-    paint.alpha = (255 * opacity.coerceIn(0f, 1f)).toInt()
-    canvas.drawCircle(x, y, size * .52f, paint)
-    paint.strokeWidth = size * .07f
-    paint.color = 0xFF00A85A.toInt()
-    paint.alpha = (255 * opacity.coerceIn(0f, 1f)).toInt()
-    canvas.drawCircle(x, y, size * .52f, paint)
-}
+private const val CAPTURE_FLASH_MS = 260L
 
 class AiBubbleService : AccessibilityService() {
     private val app get() = application as BayanApplication
@@ -125,7 +115,8 @@ class AiBubbleService : AccessibilityService() {
     private val draggingBubble get() = state == OverlayState.DRAG_LENS
     private var inlineView: View? = null
     private var inlineSource: BubbleCapture? = null
-    private var revealInline: Runnable? = null
+    private var captureFlash: View? = null
+    private val hideCaptureFlash = Runnable { clearCaptureFlash() }
     private var shimmer: ValueAnimator? = null
     private var dragMode = BubbleDragMode.LENS
     private var dragX = 0
@@ -147,14 +138,25 @@ class AiBubbleService : AccessibilityService() {
             startEditorFocusPulse()
         } else if (!focused) stopEditorFocusPulse()
     }
-    private val detectDragMode = Runnable {
+    private var dragPreviewQueued = false
+    private val updateDragPreview = Runnable {
+        dragPreviewQueued = false
         if (draggingBubble) {
-            dragMode = runCatching {
-                targetAt(dragX, dragY)?.root?.dragModeAt(dragX, dragY)
-            }.getOrNull() ?: BubbleDragMode.LENS
+            val hit = runCatching { targetAt(dragX, dragY)?.root?.bubbleHitAt(dragX, dragY) }.getOrNull()
+            dragMode = if (hit == BubbleHit.Blocked) BubbleDragMode.BLOCKED else BubbleDragMode.LENS
+            (bubble as? DragLensView)?.previewText = (hit as? BubbleHit.Text)?.capture?.text
+                ?.take(160)?.replace('\n', ' ')?.replace('\r', ' ')
             updateLensLabel()
         }
     }
+
+    private fun queueDragPreview() {
+        if (dragPreviewQueued) return
+        val view = bubble ?: return
+        dragPreviewQueued = true
+        view.postOnAnimation(updateDragPreview)
+    }
+
     private var lastFrame: Rect? = null
     private var legacyInsets: WindowInsets? = null
     private val updateGeometry = Runnable {
@@ -246,7 +248,13 @@ class AiBubbleService : AccessibilityService() {
         val windowChanged = event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (bubble == null) refreshBubble()
-        else if (windowChanged) scheduleGeometryUpdate()
+        else if (windowChanged) {
+            scheduleGeometryUpdate()
+            if (draggingBubble) {
+                (bubble as? DragLensView)?.previewText = null
+                queueDragPreview()
+            }
+        }
         if (bubble != null && !touchingBubble && !draggingBubble &&
             (windowChanged || event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
             handler.removeCallbacks(checkEditorFocus)
@@ -421,19 +429,21 @@ class AiBubbleService : AccessibilityService() {
                         val distance = kotlin.math.hypot(event.rawX - downX, event.rawY - downY)
                         dragProgress = maxOf(dragProgress, (distance / dp(24).coerceAtLeast(1)).coerceAtMost(1f))
                         placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
-                        handler.removeCallbacks(detectDragMode)
-                        handler.postDelayed(detectDragMode, 120)
+                        // Coalesce touch samples, but read before the next draw even while moving.
+                        queueDragPreview()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     val isActivePointer = event.getPointerId(0) == activeDragPointer
                     val wasDragging = draggingBubble
                     val validDrop = wasDragging && isActivePointer && lastFrame == screen()
-                    if (validDrop) placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
+                    // Capture and dock from the lens position the user saw before lifting.
+                    val dropX = dragX
+                    val dropY = dragY
                     endDrag()
                     if (validDrop) {
-                        val captured = inspectDrop(dragX, dragY)
-                        snapToEdge(dragX, dragY, captured)
+                        val captured = inspectDrop(dropX, dropY)
+                        snapToEdge(dropX, dropY, captured)
                     } else if (wasDragging) {
                         styleBubble()
                     } else if (isActivePointer) {
@@ -474,10 +484,11 @@ class AiBubbleService : AccessibilityService() {
         val color = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)
         view.lensColor = color
         view.lensBlocked = dragMode == BubbleDragMode.BLOCKED
-        view.contentDescription = if (draggingBubble) {
+        val label = if (draggingBubble) {
             if (view.lensBlocked) wording("عدسة النص: حقل محمي", "Text lens: protected field")
             else wording("عدسة النص", "Text lens")
         } else wording("أدوات الكتابة بالذكاء الاصطناعي", "AI writing tools")
+        if (view.contentDescription != label) view.contentDescription = label
     }
 
     /** Draw the magnifier independently of the font selected by the user. */
@@ -490,9 +501,21 @@ class AiBubbleService : AccessibilityService() {
         private var lensX = 0
         private var lensY = 0
         private var lensSize = 0
+        private val previewPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 14f * resources.displayMetrics.scaledDensity
+        }
+        private val previewBackground = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF01A2233.toInt() }
+        private var previewLayout: StaticLayout? = null
+        var previewText: String? = null
+            set(value) {
+                if (field == value) return
+                field = value
+                previewLayout = null
+                invalidate()
+            }
+
         var settleScale = 1f
-            set(value) { field = value; invalidate() }
-        var captureFlash = 0f
             set(value) { field = value; invalidate() }
 
         fun placeLens(x: Int, y: Int, size: Int) {
@@ -563,7 +586,35 @@ class AiBubbleService : AccessibilityService() {
                     cx + radius * .65f, cy - radius * .65f, lensPaint)
             }
             canvas.restoreToCount(saved)
-            drawCaptureFlash(canvas, lensPaint, lensX.toFloat(), lensY.toFloat(), size, captureFlash)
+            drawPreview(canvas)
+        }
+
+        private fun drawPreview(canvas: Canvas) {
+            val text = previewText ?: return
+            val density = resources.displayMetrics.density
+            val padding = 8f * density
+            val gap = 4f * density
+            val maxTextWidth = (minOf(width.toFloat(), 220f * density) - padding * 2).toInt()
+            if (maxTextWidth <= 0) return
+            val layout = previewLayout?.takeIf { it.width <= maxTextWidth } ?: run {
+                val textWidth = kotlin.math.ceil(previewPaint.measureText(text)).toInt().coerceIn(1, maxTextWidth)
+                StaticLayout.Builder.obtain(text, 0, text.length, previewPaint, textWidth)
+                    .setMaxLines(1)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .build().also { previewLayout = it }
+            }
+            val chipWidth = layout.width + 2 * padding
+            val chipHeight = layout.height + 2 * gap
+            if (chipHeight > height) return
+            val x = (lensX - chipWidth / 2).coerceIn(0f, (width - chipWidth).coerceAtLeast(0f))
+            val below = lensY + lensSize / 2f + gap
+            val y = if (below + chipHeight <= height) below else lensY - lensSize / 2f - gap - chipHeight
+            if (y < 0f) return
+            canvas.drawRoundRect(x, y, x + chipWidth, y + chipHeight, padding, padding, previewBackground)
+            val saved = canvas.save()
+            canvas.translate(x + padding, y + gap)
+            layout.draw(canvas)
+            canvas.restoreToCount(saved)
         }
     }
 
@@ -599,14 +650,6 @@ class AiBubbleService : AccessibilityService() {
         val barWidth = minOf(width, dp(DOCKED_HANDLE_WIDTH_DP))
         val targetX = snap.targetX + (if (snap.right) width - barWidth else 0) + barWidth / 2
         val targetY = snap.y + height / 2
-        val preview = inlineView as? InlineResultView
-        fun updateFlash(x: Int, y: Int, opacity: Float) {
-            view.captureFlash = opacity
-            val previewParams = preview?.layoutParams as? WindowManager.LayoutParams
-            if (preview != null && previewParams != null) {
-                preview.updateCaptureFlash(x - previewParams.x, y - previewParams.y, dragLensSize, opacity)
-            }
-        }
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = if (captured) 220 else 140
             addUpdateListener {
@@ -615,20 +658,17 @@ class AiBubbleService : AccessibilityService() {
                 val y = centerY + ((targetY - centerY) * fraction).toInt()
                 view.settleScale = 1f - fraction * (1f - (barWidth.toFloat() / dragLensSize).coerceAtMost(1f))
                 view.placeLens(x - params.x, y - params.y, dragLensSize)
-                if (captured) updateFlash(x, y, 1f - fraction)
             }
             doOnEnd {
                 if (dockAnimation === it) {
                     dockAnimation = null
                     view.settleScale = 1f
-                    updateFlash(targetX, targetY, 0f)
                     params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
                     styleBubble()
                 }
             }
         }
         dockAnimation = animator
-        if (captured) updateFlash(centerX, centerY, 1f)
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { wm.updateViewLayout(view, params) }
         animator.start()
@@ -660,7 +700,9 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun stopDragAnalysis() {
-        handler.removeCallbacks(detectDragMode)
+        bubble?.removeCallbacks(updateDragPreview)
+        dragPreviewQueued = false
+        (bubble as? DragLensView)?.previewText = null
         restoreBubbleOpacity()
     }
 
@@ -682,7 +724,14 @@ class AiBubbleService : AccessibilityService() {
 
     private fun inspectDrop(x: Int, y: Int): Boolean {
         val picked = runCatching { targetAt(x, y)?.root?.captureAt(x, y) }.getOrNull()
-        if (picked != null) return showInline(picked)
+        if (picked != null) {
+            if (!showInline(picked)) {
+                notifyUser(wording("تعذّر عرض النص الملتقط.", "Could not display the captured text."))
+                return false
+            }
+            showCaptureFlash(x, y)
+            return true
+        }
         notifyUser(wording("لا يوجد نص قابل للقراءة هنا.", "No readable text here."))
         return false
     }
@@ -796,7 +845,6 @@ class AiBubbleService : AccessibilityService() {
         }
         val height = (view.sourceText.measuredHeight + actionSize)
             .coerceIn(minOf(availableHeight, dp(36) + actionSize), availableHeight)
-        if (!toolLoading) view.sourceText.text = ""
         val params = windowParams(width, height).apply {
             flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
             x = target.left.coerceIn(frame.left, (frame.right - width).coerceAtLeast(frame.left))
@@ -805,28 +853,16 @@ class AiBubbleService : AccessibilityService() {
         if (runCatching { wm.addView(view, params) }.isFailure) return false
         inlineView = view
         inlineSource = source
-        state = OverlayState.LOADING_INLINE
-        val reveal = Runnable {
-            if (inlineView === view) {
-                shimmer?.cancel()
-                shimmer = null
-                view.sourceText.shimmerPosition = -1f
-                view.sourceText.text = source.text
-                state = OverlayState.RESULT_INLINE
-                revealInline = null
-            }
-        }
-        if (!toolLoading) revealInline = reveal
+        state = if (toolLoading) OverlayState.LOADING_INLINE else OverlayState.RESULT_INLINE
         handler.postDelayed(expireInline, 120_000)
-        if (animationsAllowed()) {
+        if (toolLoading && animationsAllowed()) {
             shimmer = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = if (toolLoading) 360 else 180
-                if (toolLoading) repeatCount = ValueAnimator.INFINITE
+                duration = 360
+                repeatCount = ValueAnimator.INFINITE
                 addUpdateListener { view.sourceText.shimmerPosition = it.animatedValue as Float }
                 start()
             }
-            if (!toolLoading) handler.postDelayed(reveal, 180)
-        } else if (!toolLoading) handler.post(reveal)
+        }
         return true
     }
 
@@ -836,8 +872,7 @@ class AiBubbleService : AccessibilityService() {
         request = null
         toolWork?.cancel()
         toolWork = null
-        revealInline?.let(handler::removeCallbacks)
-        revealInline = null
+        clearCaptureFlash()
         shimmer?.cancel()
         shimmer = null
         inlineView?.let { runCatching { wm.removeViewImmediate(it) } }
@@ -846,26 +881,48 @@ class AiBubbleService : AccessibilityService() {
         if (state == OverlayState.LOADING_INLINE || state == OverlayState.RESULT_INLINE) state = OverlayState.DOCKED
     }
 
+    private fun showCaptureFlash(x: Int, y: Int) {
+        clearCaptureFlash()
+        val size = dragLensSize
+        if (size <= 0) return
+        // This small window sits above the result card. Its brief, static outline also
+        // works when system animations are disabled and never intercepts a touch.
+        val view = CaptureFlashView(this).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val params = windowParams(size, size).apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            this.x = x - size / 2
+            this.y = y - size / 2
+        }
+        if (runCatching { wm.addView(view, params) }.isFailure) return
+        captureFlash = view
+        handler.postDelayed(hideCaptureFlash, CAPTURE_FLASH_MS)
+    }
+
+    private fun clearCaptureFlash() {
+        handler.removeCallbacks(hideCaptureFlash)
+        captureFlash?.let { runCatching { wm.removeViewImmediate(it) } }
+        captureFlash = null
+    }
+
+    private class CaptureFlashView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+        override fun onDraw(canvas: Canvas) {
+            val size = minOf(width, height).toFloat()
+            val radius = size * .43f
+            paint.strokeWidth = size * .13f
+            paint.color = Color.WHITE
+            canvas.drawCircle(width / 2f, height / 2f, radius, paint)
+            paint.strokeWidth = size * .07f
+            paint.color = 0xFF00A85A.toInt()
+            canvas.drawCircle(width / 2f, height / 2f, radius, paint)
+        }
+    }
+
     private class InlineResultView(context: Context, val showsSource: Boolean) : FrameLayout(context) {
         val sourceText = ShimmerTextView(context)
-        private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var flashX = 0
-        private var flashY = 0
-        private var flashSize = 0
-        private var flashOpacity = 0f
-
-        fun updateCaptureFlash(x: Int, y: Int, size: Int, opacity: Float) {
-            flashX = x
-            flashY = y
-            flashSize = size
-            flashOpacity = opacity
-            invalidate()
-        }
-
-        override fun dispatchDraw(canvas: Canvas) {
-            super.dispatchDraw(canvas)
-            drawCaptureFlash(canvas, flashPaint, flashX.toFloat(), flashY.toFloat(), flashSize.toFloat(), flashOpacity)
-        }
     }
 
     private class ShimmerTextView(context: Context) : TextView(context) {
