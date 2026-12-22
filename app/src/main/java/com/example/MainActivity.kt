@@ -3,7 +3,11 @@ package com.example
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -148,6 +152,11 @@ class MainActivity : ComponentActivity() {
     private val pendingOpenBots = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val pendingCreateBot = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val micGrantedState = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val imeSettingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            viewModel.refreshImeStatus(this@MainActivity)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -254,6 +263,18 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshImeStatus(this)
         refreshMicStatus()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD), false, imeSettingsObserver)
+        contentResolver.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS), false, imeSettingsObserver)
+        viewModel.refreshImeStatus(this)
+    }
+
+    override fun onStop() {
+        contentResolver.unregisterContentObserver(imeSettingsObserver)
+        super.onStop()
     }
 
     private fun refreshMicStatus() {

@@ -16,6 +16,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.LinearGradient
 import android.graphics.RadialGradient
+import android.graphics.BitmapFactory
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -54,6 +56,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -205,6 +208,7 @@ class AiBubbleService : AccessibilityService() {
     private var undoLastApply: ((AccessibilityNodeInfo) -> Boolean)? = null
     private var work: Job? = null
     private var toolWork: Job? = null
+    private var inlineBotWork: Job? = null
     private var gradualWork: Job? = null
     private val expireInline = Runnable { closeInline() }
     private var request: AiTranslationService.WritingToolRequest? = null
@@ -220,7 +224,8 @@ class AiBubbleService : AccessibilityService() {
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (!savingDock && key != BubblePreferences.CUSTOM_BOTS &&
-            key != BubblePreferences.TRANSLATION_TARGET && key != BubblePreferences.TOOLS) refreshBubble()
+            key != BubblePreferences.PREVIEW_BOTS && key != BubblePreferences.TRANSLATION_TARGET &&
+            key != BubblePreferences.TOOLS) refreshBubble()
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -588,6 +593,9 @@ class AiBubbleService : AccessibilityService() {
 
     /** Draw the magnifier independently of the font selected by the user. */
     private class DragLensView(context: Context) : View(context) {
+        private val emblem = BitmapFactory.decodeResource(resources, com.example.R.drawable.bubble_emblem)
+        private val emblemPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val emblemBounds = RectF()
         private val lensPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
@@ -632,6 +640,7 @@ class AiBubbleService : AccessibilityService() {
             if (lensSize != size) {
                 lensSize = size
                 val radius = size * .30f
+                emblemBounds.set(-radius, -radius, radius, radius)
                 glass = if (radius > 0) RadialGradient(-radius * .35f, -radius * .48f,
                     radius * 1.65f, intArrayOf(0xCC91ADB8.toInt(), 0xE6263941.toInt(), 0xF20B1419.toInt()),
                     floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP) else null
@@ -671,6 +680,7 @@ class AiBubbleService : AccessibilityService() {
             lensPaint.style = Paint.Style.FILL
             lensPaint.shader = glass
             canvas.drawCircle(cx, cy, radius, lensPaint)
+            emblem?.let { canvas.drawBitmap(it, null, emblemBounds, emblemPaint) }
             lensPaint.shader = null
             lensPaint.style = Paint.Style.STROKE
             lensPaint.strokeWidth = size * .075f
@@ -1054,6 +1064,7 @@ class AiBubbleService : AccessibilityService() {
             .coerceAtMost(frame.width().coerceAtLeast(1))
         val availableHeight = frame.height().coerceAtLeast(1)
         val actionSize = if (toolLoading) 0 else minOf(dp(48), width / 3, availableHeight / 2)
+        var previewActions: LinearLayout? = null
         val view = InlineResultView(this, showsSource = !toolLoading).apply preview@ {
             background = shape(cardColor, 14)
             clipToOutline = true
@@ -1080,7 +1091,7 @@ class AiBubbleService : AccessibilityService() {
             })
             if (!toolLoading) {
                 val actions = LinearLayout(this@AiBubbleService).apply {
-                    gravity = Gravity.CENTER_VERTICAL
+                    gravity = Gravity.CENTER
                     fun addAction(icon: Int, description: String, onClick: () -> Unit) {
                         addView(ImageButton(this@AiBubbleService).apply {
                             setImageResource(icon)
@@ -1103,7 +1114,13 @@ class AiBubbleService : AccessibilityService() {
                         runTool(action = BuiltinBotAction.GRAMMAR)
                     }
                 }
-                addView(actions, FrameLayout.LayoutParams(actionSize * 3, actionSize, Gravity.END or Gravity.BOTTOM))
+                previewActions = actions
+                val actionScroll = HorizontalScrollView(this@AiBubbleService).apply {
+                    isHorizontalScrollBarEnabled = false
+                    isFillViewport = true
+                    addView(actions, FrameLayout.LayoutParams(-2, -1))
+                }
+                addView(actionScroll, FrameLayout.LayoutParams(-1, actionSize, Gravity.BOTTOM))
             }
             contentDescription = if (toolLoading) wording("جارٍ تجهيز النتيجة، اضغط للإلغاء", "Preparing the result, tap to cancel")
                 else wording("فتح أدوات الكتابة", "Open writing tools")
@@ -1126,6 +1143,50 @@ class AiBubbleService : AccessibilityService() {
         inlineView = view
         inlineSource = source
         state = if (toolLoading) OverlayState.LOADING_INLINE else OverlayState.RESULT_INLINE
+        val botActions = previewActions
+        if (botActions != null && !prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()).isNullOrEmpty()) {
+            inlineBotWork = scope.launch {
+                val bots = loadPreviewBots()
+                if (inlineView !== view) return@launch
+                val selected = prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()).orEmpty()
+                bots.filter { it.id.toString() in selected }.forEach { bot ->
+                    botActions.addView(LinearLayout(this@AiBubbleService).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        contentDescription = wording("تشغيل البوت: ${bot.name}", "Run bot: ${bot.name}")
+                        isClickable = true
+                        isFocusable = true
+                        addView(ImageView(this@AiBubbleService).apply {
+                            setImageResource(com.example.R.drawable.ic_bot_group)
+                            setColorFilter(this@AiBubbleService.textColor)
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        }, LinearLayout.LayoutParams(actionSize / 2, actionSize / 2))
+                        addView(TextView(this@AiBubbleService).apply {
+                            text = bot.name
+                            setTextColor(this@AiBubbleService.textColor)
+                            textSize = 9f
+                            gravity = Gravity.CENTER
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        }, LinearLayout.LayoutParams(actionSize, -2))
+                        setOnClickListener {
+                            if (inlineView !== view) return@setOnClickListener
+                            inlineBotWork?.cancel()
+                            inlineBotWork = scope.launch {
+                                val current = loadPreviewBots().firstOrNull { it.id == bot.id }
+                                if (inlineView !== view || current == null ||
+                                    current.id.toString() !in prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()).orEmpty()
+                                ) return@launch
+                                inlineBotWork = null
+                                capture = source
+                                runTool(bot = current)
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(actionSize, actionSize))
+                }
+            }
+        }
         handler.postDelayed(expireInline, 120_000)
         if (toolLoading && animationsAllowed()) {
             shimmer = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1139,6 +1200,8 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun closeInline() {
+        inlineBotWork?.cancel()
+        inlineBotWork = null
         handler.removeCallbacks(expireInline)
         request?.cancel()
         request = null
@@ -1510,7 +1573,10 @@ class AiBubbleService : AccessibilityService() {
                 }
             }))
         }
-        val settings = mutableListOf<Pair<String, () -> Unit>>(wording("إضافة بوت للأدوات", "Add bots to tools") to ::showBotSelection)
+        val settings = mutableListOf<Pair<String, () -> Unit>>(
+            wording("إضافة بوت للأدوات", "Add bots to tools") to { showBotSelection() },
+            wording("بوتات بطاقة المعاينة", "Preview card bots") to { showBotSelection(preview = true) }
+        )
         val selected = prefs.getStringSet(BubblePreferences.TOOLS, BubblePreferences.defaultTools).orEmpty()
         if (BuiltinBotAction.TRANSLATE.id in selected) {
             settings += wording("لغة الترجمة الثابتة", "Fixed translation language") to { showLanguages(pin = true) }
@@ -1576,6 +1642,16 @@ class AiBubbleService : AccessibilityService() {
     private suspend fun loadVisibleBots(): List<CustomBotItem> = withContext(Dispatchers.IO) {
         val repo = app.bayanRepository
         visibleKeyboardBots(repo.customBots.first(), repo.botGroups.first())
+    }
+
+    private suspend fun loadPreviewBots(): List<CustomBotItem> = withContext(Dispatchers.IO) {
+        try {
+            app.bayanRepository.customBots.first()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun sectionTitle(title: String) {
@@ -1686,23 +1762,25 @@ class AiBubbleService : AccessibilityService() {
         name.post { if (botEditorPanel === activePanel) getSystemService(InputMethodManager::class.java).showSoftInput(name, InputMethodManager.SHOW_IMPLICIT) }
     }
 
-    private fun showBotSelection() {
+    private fun showBotSelection(preview: Boolean = false) {
         val activePanel = panel ?: return
+        val key = if (preview) BubblePreferences.PREVIEW_BOTS else BubblePreferences.CUSTOM_BOTS
         work?.cancel()
         fun render(bots: List<CustomBotItem>?) {
-            resetBody(wording("بوتات أدوات الكتابة", "Writing tool bots"))
+            resetBody(if (preview) wording("بوتات بطاقة المعاينة", "Preview card bots")
+                else wording("بوتات أدوات الكتابة", "Writing tool bots"))
             actions(listOf(wording("تم", "Done") to { work?.cancel(); showTools() }))
             when {
                 bots == null -> message(wording("جارٍ تحميل البوتات…", "Loading bots…"))
                 bots.isEmpty() -> message(wording("أضف بوتًا مخصصًا أو أظهره في تطبيق بيان.", "Add or unhide a custom bot in the Bayan app."))
                 else -> {
-                    val selected = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty()
+                    val selected = prefs.getStringSet(key, emptySet()).orEmpty()
                     actions(bots.map { bot ->
                         val id = bot.id.toString()
                         val included = id in selected
                         (if (included) "✓ " else "+ ") + bot.name to {
                             val updated = if (included) selected - id else selected + id
-                            prefs.edit().putStringSet(BubblePreferences.CUSTOM_BOTS, updated).apply()
+                            prefs.edit().putStringSet(key, updated).apply()
                             render(bots)
                         }
                     })
@@ -1711,7 +1789,7 @@ class AiBubbleService : AccessibilityService() {
         }
         render(null)
         loadPanel {
-            val bots = loadVisibleBots()
+            val bots = if (preview) loadPreviewBots() else loadVisibleBots()
             if (panel === activePanel) render(bots)
         }
     }
@@ -1724,11 +1802,15 @@ class AiBubbleService : AccessibilityService() {
             runTool(action = BuiltinBotAction.TRANSLATE, target = builtin)
         } else {
             openPanel(source)
-            translateFromTools()
+            translatePinnedFromPreview()
         }
     }
 
     private fun translateFromTools() {
+        showLanguages()
+    }
+
+    private fun translatePinnedFromPreview() {
         val item = capture ?: return
         val code = prefs.getString(BubblePreferences.TRANSLATION_TARGET, null)
         if (code == null) {

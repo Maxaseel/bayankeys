@@ -51,6 +51,30 @@ class BubbleSizeSettingsTest {
     @Before fun reset() { BubblePreferences.get(context).edit().clear().commit() }
     @After fun cleanup() { BubblePreferences.get(context).edit().clear().commit() }
 
+    @Test fun previewBotSelectionIsIndependentAndPersists() {
+        val prefs = BubblePreferences.get(context)
+        var visible by mutableStateOf(true)
+        val bot = com.example.data.model.CustomBotItem(id = 52, name = "Preview helper", prompt = "Help")
+        compose.setContent {
+            MaterialTheme {
+                if (visible) Column(Modifier.verticalScroll(rememberScrollState())) {
+                    BubbleSettingsCard(isAr = false, bots = listOf(bot), openBots = {})
+                }
+            }
+        }
+        compose.onNodeWithText("Bubble settings").performClick()
+        compose.onNodeWithTag("preview_bot_52").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(setOf("52"), prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()))
+            assertTrue(prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().isEmpty())
+            visible = false
+        }
+        compose.runOnIdle { visible = true }
+        compose.onNodeWithText("Bubble settings").performClick()
+        compose.onNodeWithTag("preview_bot_52").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()).orEmpty().isEmpty()) }
+    }
+
     @Test fun appReaderWaitsForConfirmationAndShowsReadOnlyWindowText() {
         compose.setContent { MaterialTheme { WindowReadButton(isAr = false) } }
         compose.onNodeWithTag("read_window_text").assertDoesNotExist()

@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.widget.Toast
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -18,15 +19,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
+import com.example.R
 import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -158,6 +158,7 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
     var opacity by remember { mutableIntStateOf(prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity)) }
     var tools by remember { mutableStateOf(prefs.getStringSet(BubblePreferences.TOOLS, BubblePreferences.defaultTools).orEmpty().toSet()) }
     var selectedBots by remember { mutableStateOf(prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()) }
+    var previewBots by remember { mutableStateOf(prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()).orEmpty().toSet()) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         systemEnabled = serviceEnabled()
@@ -169,6 +170,9 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == BubblePreferences.CUSTOM_BOTS) {
                 selectedBots = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()
+            }
+            if (key == BubblePreferences.PREVIEW_BOTS) {
+                previewBots = prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()).orEmpty().toSet()
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -200,10 +204,7 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val chipColor = Color(color)
-                Box(Modifier.size(44.dp).background(chipColor.copy(alpha = opacity / 100f), CircleShape), contentAlignment = Alignment.Center) {
-                    Text("AI", color = if (chipColor.luminance() > .46f) Color.Black else Color.White, style = MaterialTheme.typography.titleMedium)
-                }
+                BubbleEmblem(Color(color), opacity, Modifier.size(44.dp))
                 Column(Modifier.weight(1f)) {
                     Text(label("فقاعة الذكاء الاصطناعي", "AI Bubble"), style = MaterialTheme.typography.titleMedium)
                     Text(label("أدوات الكتابة فوق التطبيقات", "Writing tools over other apps"), style = MaterialTheme.typography.bodySmall)
@@ -250,21 +251,7 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
                     Modifier.fillMaxWidth().height((BubblePreferences.maxSize + 8).dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    val previewColor = Color(color)
-                    Box(
-                        Modifier.size(size.dp).alpha(opacity / 100f)
-                            .background(previewColor, CircleShape)
-                            .border(2.dp, Color.White.copy(alpha = 155f / 255f), CircleShape)
-                            .testTag("bubble_size_preview"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "AI",
-                            color = if (previewColor.luminance() > .46f) Color.Black else Color.White,
-                            fontSize = bubbleLabelSize(size.toFloat()).sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    BubbleEmblem(Color(color), opacity, Modifier.size(size.dp).testTag("bubble_size_preview"))
                 }
                 Slider(
                     value = size.toFloat(),
@@ -313,8 +300,37 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
                         }, label = { Text(bot.name) })
                     }
                 }
+                Text(label("بوتات بطاقة معاينة العدسة", "Lens preview bots"), style = MaterialTheme.typography.labelLarge)
+                if (bots.isEmpty()) {
+                    Text(label("أنشئ بوتًا لإضافته إلى بطاقة المعاينة.", "Create a bot to add it to the preview card."),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    bots.forEach { bot ->
+                        val id = bot.id.toString()
+                        FilterChip(id in previewBots, {
+                            previewBots = if (id in previewBots) previewBots - id else previewBots + id
+                            prefs.edit().putStringSet(BubblePreferences.PREVIEW_BOTS, previewBots).apply()
+                        }, modifier = Modifier.testTag("preview_bot_$id"), label = { Text(bot.name) })
+                    }
+                }
                 TextButton(openBots) { Text(label("إدارة البوتات المخصصة", "Manage custom bots")) }
             }
         }
+    }
+}
+
+@Composable
+private fun BubbleEmblem(color: Color, opacity: Int, modifier: Modifier) {
+    Box(
+        modifier.alpha(opacity / 100f).background(color, CircleShape)
+            .border(1.dp, Color.White.copy(alpha = .6f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(R.drawable.bubble_emblem),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().padding(2.dp)
+        )
     }
 }

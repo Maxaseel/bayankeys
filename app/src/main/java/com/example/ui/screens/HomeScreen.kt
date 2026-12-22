@@ -67,9 +67,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +109,155 @@ import com.example.ui.theme.BayanShapes
 import com.example.util.WordDiffUtil
 
 @Composable
+internal fun KeyboardSetupPrompt(
+    isAr: Boolean,
+    imeStatus: ImeStatus,
+    onEnable: () -> Unit,
+    onSelect: () -> Unit
+) {
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("keyboard_setup", Context.MODE_PRIVATE) }
+    var visible by rememberSaveable {
+        mutableStateOf(!preferences.getBoolean("prompt_acknowledged", false) &&
+            !(imeStatus.isEnabled && imeStatus.isDefault))
+    }
+    fun dismiss() {
+        preferences.edit().putBoolean("prompt_acknowledged", true).apply()
+        visible = false
+    }
+    LaunchedEffect(imeStatus) {
+        if (imeStatus.isEnabled && imeStatus.isDefault) visible = false
+    }
+    if (visible) {
+        AlertDialog(
+            onDismissRequest = ::dismiss,
+            title = { Text(pick(isAr, "مرحبًا بك في بيان كيز", "Welcome to Bayan Keys")) },
+            text = {
+                Text(pick(isAr,
+                    "لبدء الكتابة: فعّل بيان كيز في إعدادات النظام، ثم عُد واخترها من قائمة لوحات المفاتيح. يمكنك إكمال الإعداد لاحقًا من الصفحة الرئيسية.",
+                    "To start typing, enable Bayan Keys in system settings, then return and select it from the keyboard list. You can finish setup later from the home screen."))
+            },
+            confirmButton = {
+                Button(onClick = {
+                    dismiss()
+                    if (imeStatus.isEnabled) onSelect() else onEnable()
+                }, modifier = Modifier.testTag("keyboard_setup_start")) {
+                    Text(if (imeStatus.isEnabled) pick(isAr, "اختيار اللوحة", "Select keyboard")
+                        else pick(isAr, "تفعيل اللوحة", "Enable keyboard"))
+                }
+            },
+            dismissButton = {
+                BayanTextButton(text = pick(isAr, "لاحقًا", "Later"), onClick = ::dismiss)
+            }
+        )
+    }
+}
+
+@Composable
+internal fun KeyboardActivationCard(
+    isAr: Boolean,
+    imeStatus: ImeStatus,
+    micPermissionGranted: Boolean,
+    onEnable: () -> Unit,
+    onSelect: () -> Unit,
+    onRequestMicPermission: () -> Unit
+) {
+    // 2-Step Activation Card
+    BayanCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
+        ) {
+            Text(
+                text = pick(isAr, "تفعيل لوحة المفاتيح على جهازك", "Activate Keyboard on Your Device"),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = when {
+                    !imeStatus.isEnabled -> pick(isAr, "١. افتح إعدادات النظام وفعّل بيان كيز، ثم عُد إلى التطبيق.\n٢. اختر بيان كيز لوحةً افتراضية.", "1. Open system settings and enable Bayan Keys, then return here.\n2. Select Bayan Keys as your keyboard.")
+                    !imeStatus.isDefault -> pick(isAr, "اللوحة مفعّلة. اختر بيان كيز من قائمة لوحات المفاتيح.", "The keyboard is enabled. Select Bayan Keys from the keyboard list.")
+                    else -> pick(isAr, "لوحة بيان كيز مفعّلة ومختارة وجاهزة للاستخدام.", "Bayan Keys is enabled, selected, and ready to use.")
+                },
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onEnable,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("enable_ime_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp)
+                ) {
+                    Icon(Icons.Rounded.SettingsSuggest, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (imeStatus.isEnabled)
+                            pick(isAr, "1. مفعّلة ✓", "1. Enabled ✓")
+                        else pick(isAr, "1. تفعيل اللوحة", "1. Enable IME"),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = onSelect,
+                    enabled = imeStatus.isEnabled,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pick_ime_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp)
+                ) {
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (imeStatus.isDefault)
+                            pick(isAr, "2. مختارة ✓", "2. Selected ✓")
+                        else pick(isAr, "2. اختيار اللوحة", "2. Switch IME"),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            Surface(
+                onClick = { if (!micPermissionGranted) onRequestMicPermission() },
+                shape = RoundedCornerShape(12.dp),
+                color = if (micPermissionGranted) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mic_permission_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = "Microphone Permission",
+                        tint = if (micPermissionGranted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = if (micPermissionGranted)
+                            pick(isAr, "إذن الميكروفون للكتابة بالصوت مفعّل ✓", "Voice Typing Microphone Enabled ✓")
+                        else
+                            pick(isAr, "تفعيل إذن الميكروفون للكتابة بالصوت", "Enable Microphone for Voice Typing"),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun HomeScreen(
     isAr: Boolean,
     imeStatus: ImeStatus,
@@ -141,6 +292,21 @@ fun HomeScreen(
     val focusManager = LocalFocusManager.current
     val textToolbar = LocalTextToolbar.current
     var showTranslatePicker by remember { mutableStateOf(false) }
+    val openImeSettings = {
+        textToolbar.hide()
+        focusManager.clearFocus(force = true)
+        context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        Unit
+    }
+    val showImePicker = {
+        textToolbar.hide()
+        focusManager.clearFocus(force = true)
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showInputMethodPicker()
+        Unit
+    }
+
+    KeyboardSetupPrompt(isAr, imeStatus, openImeSettings, showImePicker)
 
     if (showTranslatePicker) {
         TargetLanguagePickerDialog(
@@ -166,6 +332,10 @@ fun HomeScreen(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                if (!imeStatus.isEnabled || !imeStatus.isDefault) {
+                    KeyboardActivationCard(isAr, imeStatus, micPermissionGranted, openImeSettings, showImePicker, onRequestMicPermission)
+                }
+
                 BubbleSettingsCard(isAr, customBots, onOpenBotsHub)
 
                 // Hero Card with generated illustration
@@ -289,98 +459,8 @@ fun HomeScreen(
                     )
                 }
 
-                // 2-Step Activation Card
-                BayanCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)
-                    ) {
-                        Text(
-                            text = pick(isAr, "تفعيل لوحة المفاتيح على جهازك", "Activate Keyboard on Your Device"),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    textToolbar.hide()
-                                    focusManager.clearFocus(force = true)
-                                    context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("enable_ime_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp)
-                            ) {
-                                Icon(Icons.Rounded.SettingsSuggest, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (imeStatus.isEnabled)
-                                        pick(isAr, "1. مفعّلة ✓", "1. Enabled ✓")
-                                    else pick(isAr, "1. تفعيل اللوحة", "1. Enable IME"),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-
-                            FilledTonalButton(
-                                onClick = {
-                                    textToolbar.hide()
-                                    focusManager.clearFocus(force = true)
-                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                    imm?.showInputMethodPicker()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("pick_ime_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp)
-                            ) {
-                                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (imeStatus.isDefault)
-                                        pick(isAr, "2. مختارة ✓", "2. Selected ✓")
-                                    else pick(isAr, "2. اختيار اللوحة", "2. Switch IME"),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-
-                        Surface(
-                            onClick = { if (!micPermissionGranted) onRequestMicPermission() },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (micPermissionGranted) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
-                            else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("mic_permission_card")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Mic,
-                                    contentDescription = "Microphone Permission",
-                                    tint = if (micPermissionGranted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = if (micPermissionGranted)
-                                        pick(isAr, "إذن الميكروفون للكتابة بالصوت مفعّل ✓", "Voice Typing Microphone Enabled ✓")
-                                    else
-                                        pick(isAr, "تفعيل إذن الميكروفون للكتابة بالصوت", "Enable Microphone for Voice Typing"),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
+                if (imeStatus.isEnabled && imeStatus.isDefault) {
+                    KeyboardActivationCard(isAr, imeStatus, micPermissionGranted, openImeSettings, showImePicker, onRequestMicPermission)
                 }
 
                 // Quick Metrics Row

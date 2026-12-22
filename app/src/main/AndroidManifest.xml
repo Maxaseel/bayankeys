@@ -37,10 +37,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- Keep the transparent consent host above the source app, outside Bayan's main task. -->
         <activity
             android:name=".ocr.LegacyCapturePermissionActivity"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:theme="@style/Theme.BayanVaultPrompt" />
         <service
             android:name=".ocr.LegacyCaptureService"

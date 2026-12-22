@@ -237,8 +237,9 @@ class BubbleSizeOverlayTest {
             val inline = field("inlineView").get(service) as android.view.ViewGroup
             val sourceText = inline.getChildAt(0) as TextView
             assertEquals(View.LAYOUT_DIRECTION_RTL, inline.layoutDirection)
-            val actions = inline.getChildAt(1) as android.view.ViewGroup
-            assertNotNull((0 until actions.childCount).map(actions::getChildAt)
+            val actions = inline.getChildAt(1) as android.widget.HorizontalScrollView
+            val actionRow = actions.getChildAt(0) as android.view.ViewGroup
+            assertNotNull((0 until actionRow.childCount).map(actionRow::getChildAt)
                 .filterIsInstance<android.widget.ImageButton>()
                 .singleOrNull { it.contentDescription == "نسخ النص الأصلي" })
             val inlineParams = inline.layoutParams as WindowManager.LayoutParams
@@ -1080,6 +1081,24 @@ class BubbleSizeOverlayTest {
             assertEquals("fr", submitted)
             assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, submittedAction)
             assertTrue(labels(field("inlineView") as View).any { it.text.toString() == translatedLabel })
+
+            // Tools always ask for a language, even when the preview has a pinned target.
+            submitted = null
+            submittedAction = null
+            drop.invoke(service, 100, 100)
+            labels(field("inlineView") as View).single { it.text.toString() == "Target line" }.performClick()
+            labels(field("panel") as View).single { it.text.toString() in setOf("Translate", "ترجمة") }.performClick()
+            assertNull(submitted)
+            labels(field("panel") as View).first {
+                it.text.toString().contains("German") || it.text.toString().contains("الألمانية")
+            }.performClick()
+            val toolDeadline = System.nanoTime() + 5_000_000_000
+            while (submitted == null && System.nanoTime() < toolDeadline) {
+                looper.idle()
+                Thread.sleep(5)
+            }
+            assertEquals("de", submitted)
+            assertEquals("fr", BubblePreferences.get(context).getString(BubblePreferences.TRANSLATION_TARGET, null))
 
             submittedAction = null
             drop.invoke(service, 100, 100)
