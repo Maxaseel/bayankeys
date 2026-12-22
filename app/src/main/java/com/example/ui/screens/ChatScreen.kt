@@ -560,6 +560,7 @@ fun ChatScreen(
                         Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                com.example.bubble.WindowReadButton(isAr)
                 IconButton(onClick = { showChatSettings = true }) {
                     Icon(Icons.Rounded.Settings, contentDescription = pick(isAr, "إعدادات الدردشة", "Chat settings"))
                 }

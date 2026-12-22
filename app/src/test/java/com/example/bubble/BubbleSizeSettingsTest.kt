@@ -2,6 +2,17 @@ package com.example.bubble
 
 import android.content.Context
 import android.graphics.Rect
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.TextView
+import org.robolectric.Robolectric
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAccessibilityNodeInfo
+import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowAccessibilityService
+import org.robolectric.shadows.ShadowAccessibilityWindowInfo
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +50,77 @@ class BubbleSizeSettingsTest {
 
     @Before fun reset() { BubblePreferences.get(context).edit().clear().commit() }
     @After fun cleanup() { BubblePreferences.get(context).edit().clear().commit() }
+
+    @Test fun appReaderWaitsForConfirmationAndShowsReadOnlyWindowText() {
+        compose.setContent { MaterialTheme { WindowReadButton(isAr = false) } }
+        compose.onNodeWithTag("read_window_text").assertDoesNotExist()
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(service)
+        fun labels(view: View): List<TextView> = when (view) {
+            is TextView -> listOf(view)
+            is ViewGroup -> (0 until view.childCount).flatMap { labels(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            compose.onNodeWithTag("read_window_text").performClick()
+            assertEquals(null, field("capture"))
+            val node = AccessibilityNodeInfo.obtain(TextView(context), 1).apply {
+                packageName = "example.reader"
+                text = "window sample"
+                isVisibleToUser = true
+                setBoundsInScreen(Rect(20, 30, 200, 60))
+            }
+            val editor = AccessibilityNodeInfo.obtain(TextView(context), 2).apply {
+                packageName = "example.reader"
+                text = "window sample"
+                isVisibleToUser = true
+                setBoundsInScreen(Rect(20, 30, 200, 60))
+            }
+            val password = AccessibilityNodeInfo.obtain(TextView(context), 3).apply {
+                packageName = "example.reader"
+                text = "secret fixture"
+                isPassword = true
+            }
+            // Make the root a container so suppressing its merged text does not hide the visible child.
+            Shadow.extract<ShadowAccessibilityNodeInfo>(node).apply {
+                addChild(editor)
+                addChild(password)
+            }
+            ShadowLog.clear()
+            val window = AccessibilityWindowInfo.obtain()
+            Shadow.extract<ShadowAccessibilityWindowInfo>(window).apply {
+                setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+                setFocused(true)
+                setRoot(node)
+            }
+            Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
+            labels(field("panel") as View).single {
+                it.text.toString() in listOf("Read visible text", "قراءة النص الظاهر")
+            }.performClick()
+            compose.waitUntil(5000) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                field("capture") != null
+            }
+            val result = field("capture") as BubbleCapture
+            assertEquals("window sample", result.text)
+            assertTrue(!result.canApply)
+            assertEquals(node.packageName, result.packageName)
+            val summary = ShadowLog.getLogsForTag("BayanAccessibility").single().msg.orEmpty()
+            for (field in listOf("status=COMPLETE", "package=example.reader", "visited=3", "withText=1",
+                "extracted=1", "inaccessibleBranches=1", "PROTECTED:1", "durationMs=")) {
+                assertTrue(summary, summary.contains(field))
+            }
+            assertTrue(!summary.contains("secret fixture"))
+            assertTrue(!summary.contains("window sample"))
+        } finally {
+            controller.destroy()
+        }
+        compose.onNodeWithTag("read_window_text").assertDoesNotExist()
+    }
 
     @Test fun customSizeUpdatesPreviewAndSurvivesReopening() {
         val prefs = BubblePreferences.get(context)

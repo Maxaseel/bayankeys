@@ -32,6 +32,20 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
 
+internal object BubbleReader {
+    val service = kotlinx.coroutines.flow.MutableStateFlow<AiBubbleService?>(null)
+}
+
+@Composable
+internal fun WindowReadButton(isAr: Boolean) {
+    val reader by BubbleReader.service.collectAsState()
+    val service = reader ?: return
+    IconButton(onClick = service::prepareWindowRead, modifier = Modifier.testTag("read_window_text")) {
+        Icon(androidx.compose.ui.res.painterResource(com.example.R.drawable.ic_toolbar_text_edit),
+            if (isAr) "قراءة نص نافذة تطبيق" else "Read app window text")
+    }
+}
+
 internal fun overlaySettingsIntent(packageName: String): Intent =
     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", packageName, null))
 
@@ -119,8 +133,8 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
             title = { Text(label("كيف تصل الفقاعة إلى النص؟", "How the bubble accesses text")) },
             text = {
                 Text(label(
-                    "تستخدم فقاعة بيان خدمة تسهيل الوصول لقراءة الحقل النشط أو النص الذي تختاره بالعدسة. لا يقرأ التطبيق ما تكتبه باستمرار ولا يحفظ النص في سجل الفقاعة. يؤدي اختيار أداة ذكية إلى إرسال النص المعروض فورًا إلى مزوّدك لإنتاج النتيجة، ويخضع النص لسياسة المزوّد. قد تُرسل أيضًا مراجع البوت المخصص التي أضفتها إليه. تُتجاهل حقول كلمات المرور، ولا يُستبدل النص إلا عندما تضغط «تطبيق».",
-                    "Bayan Bubble uses Accessibility to read the focused field or text you select with the lens. It does not monitor typing or keep a bubble history. Choosing an AI tool immediately sends the displayed text to your provider to produce a result, subject to that provider’s policy. References you added to a custom bot may also be sent. Password fields are skipped; text changes only when you tap Apply."
+                    "تستخدم فقاعة بيان خدمة تسهيل الوصول لقراءة الحقل النشط أو النص الذي تختاره بالعدسة أو نص النافذة الظاهر عند طلبك. لا يقرأ التطبيق ما تكتبه باستمرار ولا يحفظ النص في سجل الفقاعة. يؤدي اختيار أداة ذكية إلى إرسال النص المعروض فورًا إلى مزوّدك لإنتاج النتيجة، ويخضع النص لسياسة المزوّد. قد تُرسل أيضًا مراجع البوت المخصص التي أضفتها إليه. تُتجاهل حقول كلمات المرور، ولا يُستبدل النص إلا عندما تضغط «تطبيق».",
+                    "Bayan Bubble uses Accessibility to read the focused field, text you select with the lens, or visible window text on request. It does not monitor typing or keep a bubble history. Choosing an AI tool immediately sends the displayed text to your provider to produce a result, subject to that provider’s policy. References you added to a custom bot may also be sent. Password fields are skipped; text changes only when you tap Apply."
                 ))
             },
             confirmButton = {

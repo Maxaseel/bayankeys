@@ -18,6 +18,49 @@ import org.robolectric.shadows.ShadowAccessibilityNodeInfo
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BubbleTextTest {
+    @Test fun visibleWindowCollectsNestedTextInScreenOrderWithoutReadingPrivateBranches() = kotlinx.coroutines.runBlocking {
+        val host = EditText(ApplicationProvider.getApplicationContext())
+        var id = 0
+        fun textNode(value: String) = AccessibilityNodeInfo.obtain(host, ++id).apply {
+            packageName = "example.editor"
+            text = value
+            isVisibleToUser = true
+            setBoundsInScreen(Rect(10, 10, 90, 90))
+        }
+        fun AccessibilityNodeInfo.child(node: AccessibilityNodeInfo) {
+            Shadow.extract<ShadowAccessibilityNodeInfo>(this).addChild(node)
+        }
+        val root = textNode("merged sensitive label").apply { className = "android.webkit.WebView" }
+        val list = textNode("first second").apply {
+            className = "androidx.recyclerview.widget.RecyclerView"
+            isScrollable = true
+        }
+        root.child(list)
+        list.child(textNode("first").apply { className = "android.widget.TextView" })
+        list.child(textNode("second").apply { setBoundsInScreen(Rect(110, 10, 200, 90)) })
+        val long = "ن".repeat(13_000)
+        root.child(textNode(long).apply { setBoundsInScreen(Rect(10, 200, 200, 300)) })
+        root.child(textNode("").apply {
+            className = "android.view.View"
+            contentDescription = "virtual label"
+            setBoundsInScreen(Rect(10, 100, 200, 150))
+        })
+        root.child(textNode("").apply {
+            className = "android.widget.ImageButton"
+            contentDescription = "icon"
+        })
+        root.child(textNode("secret").apply { isPassword = true })
+        root.child(textNode("hidden").apply { isVisibleToUser = false })
+        root.child(textNode("").apply {
+            isEditable = true
+            hintText = "Write here"
+            setBoundsInScreen(Rect(10, 160, 200, 190))
+        })
+        val blocks = root.visibleTextBlocks()
+        assertEquals(listOf("first", "second", "virtual label", "Write here", long), blocks.map { it.text })
+        assertEquals(Rect(110, 10, 200, 90), blocks[1].bounds)
+    }
+
     @Test fun lensCapturesOnlyTextUnderItsCenter() {
         val node = textNode("مرحبا 🌍")
         val captured = node.captureAt(25, 25)
@@ -103,6 +146,40 @@ class BubbleTextTest {
         assertFalse(capture.applyTo(root, "there"))
         assertNull(root.captureEditor())
         assertEquals(2, editorShadow.performedActions.size)
+    }
+
+    @Test fun recognizesVirtualInputWithoutEditableFlagButDoesNotWriteOrReadHints() {
+        val root = textNode("")
+        val editor = textNode("draft text").apply {
+            isEnabled = true
+            isFocused = true
+            isEditable = false
+            className = "android.view.View"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+            setTextSelection(6, 10)
+        }
+        Shadow.extract<ShadowAccessibilityNodeInfo>(root).addChild(editor)
+        AccessibilityNodeInfo::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType).invoke(root, true)
+
+        val capture = checkNotNull(root.captureEditor())
+        assertEquals("text", capture.text)
+        assertFalse(capture.canApply)
+        assertFalse(capture.applyTo(root, "replacement"))
+        assertEquals(BubbleDragMode.EDITOR, root.dragModeAt(25, 25))
+        assertEquals("text", root.captureAt(25, 25)?.text)
+
+        editor.isShowingHintText = true
+        assertTrue(root.hasFocusedBubbleEditor())
+        assertNull(root.captureEditor())
+        assertNull(root.captureAt(25, 25))
+
+        editor.isShowingHintText = false
+        editor.inputType = android.text.InputType.TYPE_CLASS_TEXT or
+            android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        assertFalse(root.hasFocusedBubbleEditor())
+        assertNull(root.captureEditor())
+        assertEquals(BubbleDragMode.BLOCKED, root.dragModeAt(25, 25))
     }
 
     @Test fun dockedKeyboardMovesBubbleWithoutRewritingItsAnchor() {

@@ -4,6 +4,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,10 +17,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.ui.screens.PasswordManagerScreen
+import com.example.data.local.SettingsRepository
 import com.example.util.LocalVaultCredential
 import com.example.util.VaultLock
 import com.example.util.VaultMethod
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -30,6 +34,41 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class VaultFallbackUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun freshInstallOpensWithoutAChallengeAndEnabledLockStillRequiresIt() {
+        val settings = SettingsRepository(ApplicationProvider.getApplicationContext())
+        val defaultLock = runBlocking { settings.vaultLockFlow.first() }
+        assertEquals(VaultLock(false, null), defaultLock)
+
+        var lock by mutableStateOf<VaultLock?>(null)
+        compose.setContent {
+            MaterialTheme {
+                VaultAccess(lock, false, 60, {}) { Text("Password cards") }
+            }
+        }
+        compose.onNodeWithText("Loading vault settings…").assertIsDisplayed()
+        compose.onNodeWithText("Password vault is locked").assertDoesNotExist()
+        compose.onNodeWithText("Password cards").assertDoesNotExist()
+
+        compose.runOnIdle { lock = defaultLock }
+        compose.onNodeWithText("Password cards").assertIsDisplayed()
+        compose.onNodeWithText("Password vault is locked").assertDoesNotExist()
+
+        runBlocking { settings.setVaultLock(true, null) }
+        val enabledLock = runBlocking { settings.vaultLockFlow.first() }
+        compose.runOnIdle { lock = enabledLock }
+        compose.onNodeWithText("Password vault is locked").assertIsDisplayed()
+        compose.onNodeWithText("Password cards").assertDoesNotExist()
+    }
+
+    @Test fun keyboardChallengeShowsLoadingWhileLockSettingsAreUnknown() {
+        compose.setContent {
+            MaterialTheme { VaultChallenge(null, false, {}, onApproved = {}) }
+        }
+        compose.onNodeWithText("Loading vault settings…").assertIsDisplayed()
+        compose.onNodeWithText("Password vault is locked").assertDoesNotExist()
+        compose.onNodeWithText("Unlock with device screen lock").assertDoesNotExist()
+    }
 
     @Test fun backupPasswordUnlocksBiometricVaultAndHidesInlineKeys() {
         val verifier = runBlocking { LocalVaultCredential.create(VaultMethod.PASSWORD, "12345678") }

@@ -605,8 +605,8 @@ class BubbleSizeOverlayTest {
             val item = checkNotNull(root.captureEditor())
             var regenerated = false
             service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java,
-                String::class.java, Function0::class.java)
-                .apply { isAccessible = true }.invoke(service, item, "there", { regenerated = true })
+                String::class.java, Function0::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(service, item, "there", { regenerated = true }, true)
             val card = field("inlineView") as View
             val scroll = views(card).filterIsInstance<android.widget.HorizontalScrollView>().single()
             val icons = views(scroll).filterIsInstance<android.widget.ImageButton>()
@@ -814,7 +814,7 @@ class BubbleSizeOverlayTest {
         var submitted: String? = null
         var submittedAction: com.example.data.model.BuiltinBotAction? = null
         val translatedLabel = "مدير MT Manager"
-        val response = kotlinx.coroutines.CompletableDeferred<String>()
+        var response = kotlinx.coroutines.CompletableDeferred<String>()
         service.executeTool = { _, text, action, language, _, _ ->
             assertEquals("Target line", text)
             submittedAction = action
@@ -829,6 +829,42 @@ class BubbleSizeOverlayTest {
             val looper = Shadows.shadowOf(Looper.getMainLooper())
             assertEquals("RESULT_INLINE", field("state")?.toString())
             // Copy directly from the source preview without opening the tools or sending a request.
+            val preview = field("inlineView") as View
+            val selectable = labels(preview).single { it.text.toString() == "Target line" }
+            assertTrue(selectable.isTextSelectable)
+            val selection = selectable.text as android.text.Spannable
+            android.text.Selection.setSelection(selection, 0, 6)
+            var finished = false
+            val mode = object : android.view.ActionMode() {
+                override fun finish() { finished = true }
+                override fun invalidate() {}
+                override fun setTitle(title: CharSequence?) {}
+                override fun setTitle(resId: Int) {}
+                override fun setSubtitle(subtitle: CharSequence?) {}
+                override fun setSubtitle(resId: Int) {}
+                override fun setCustomView(view: View?) {}
+                override fun getTitle(): CharSequence? = null
+                override fun getSubtitle(): CharSequence? = null
+                override fun getCustomView(): View? = null
+                override fun getMenu(): android.view.Menu? = null
+                override fun getMenuInflater(): android.view.MenuInflater = android.view.MenuInflater(context)
+            }
+            val selectionParams = preview.layoutParams as WindowManager.LayoutParams
+            assertTrue(selectionParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+            assertTrue(selectable.performLongClick())
+            assertEquals(0, selectionParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            assertTrue(selectionParams.flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM != 0)
+            val copyItem = java.lang.reflect.Proxy.newProxyInstance(
+                android.view.MenuItem::class.java.classLoader, arrayOf(android.view.MenuItem::class.java)
+            ) { _, method, _ -> if (method.name == "getItemId") android.R.id.copy else null } as android.view.MenuItem
+            assertTrue(selectable.customSelectionActionModeCallback.onActionItemClicked(mode, copyItem))
+            assertTrue(finished)
+            selectable.customSelectionActionModeCallback.onDestroyActionMode(mode)
+            assertTrue(selectionParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+            assertEquals(0, selectionParams.flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            assertEquals("Target", service.getSystemService(android.content.ClipboardManager::class.java)
+                .primaryClip?.getItemAt(0)?.text.toString())
+            assertSame(preview, field("inlineView"))
             quickAction("Copy original text", "نسخ النص الأصلي").performClick()
             val directClip = checkNotNull(service.getSystemService(android.content.ClipboardManager::class.java).primaryClip)
             assertEquals("Target line", directClip.getItemAt(0).text.toString())
@@ -837,8 +873,8 @@ class BubbleSizeOverlayTest {
             assertNull(field("inlineView"))
             assertNull(submitted)
             drop.invoke(service, 100, 100)
-            // The source preview opens the tools immediately, without advancing the clock.
-            (field("inlineView") as View).performClick()
+            // A short tap on the selectable text still opens the tools.
+            labels(field("inlineView") as View).single { it.text.toString() == "Target line" }.performClick()
             labels(field("panel") as View).single { it.text.toString() in setOf("Copy original", "نسخ الأصل") }.performClick()
             val clipboard = service.getSystemService(android.content.ClipboardManager::class.java)
             val copied = checkNotNull(clipboard.primaryClip)
@@ -860,6 +896,7 @@ class BubbleSizeOverlayTest {
             }
             assertEquals("fr", submitted)
             assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, submittedAction)
+            assertTrue(labels(field("inlineView") as View).any { it.text.toString().endsWith("Target line") })
             shadow.setWindows(emptyList())
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
             response.complete(translatedLabel)
@@ -877,17 +914,39 @@ class BubbleSizeOverlayTest {
             assertTrue(shortText.bottom <= shortControls.top)
             assertTrue(shortControls.bottom <= resultCard.height)
             val label = labels(shortText).single { it.text.toString() == translatedLabel }
+            assertTrue(label.isTextSelectable)
             val lastLine = label.lineCount - 1
             assertEquals(translatedLabel.length, label.layout.getLineEnd(lastLine))
             assertTrue(shortText.getChildAt(0).height <= shortText.height)
             assertTrue(resultParams.width >= (220 * service.resources.displayMetrics.density).roundToInt())
 
+            val translationButtons = views(shortControls).filterIsInstance<android.widget.ImageButton>()
+            val regenerateIndex = translationButtons.indexOfFirst { it.contentDescription.toString() in setOf("Regenerate", "إعادة إنشاء") }
+            val copyIndex = translationButtons.indexOfFirst { it.contentDescription.toString() in setOf("Copy", "نسخ") }
+            assertTrue(regenerateIndex >= 0)
+            assertEquals(1, kotlin.math.abs(regenerateIndex - copyIndex))
+            assertFalse(labels(shortText).any { it.text.toString().contains("Target line") })
+            // Regeneration uses the original selection even if the pinned preference changes.
+            BubblePreferences.get(context).edit().putString(BubblePreferences.TRANSLATION_TARGET, "de").commit()
+            shadow.setWindows(listOf(window))
+            submitted = null
+            translationButtons[regenerateIndex].performClick()
+            val regenDeadline = System.nanoTime() + 5_000_000_000
+            while (submitted == null && System.nanoTime() < regenDeadline) {
+                looper.idle()
+                Thread.sleep(5)
+            }
+            assertEquals("fr", submitted)
+            assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, submittedAction)
+            assertTrue(labels(field("inlineView") as View).any { it.text.toString() == translatedLabel })
+            BubblePreferences.get(context).edit().remove(BubblePreferences.TRANSLATION_TARGET).commit()
+
             val longResult = "هذه نتيجة طويلة للترجمة يجب أن تظهر كاملة داخل البطاقة.\n".repeat(40) + "نهاية النص"
             val item = checkNotNull(source.captureAt(100, 100))
             val showResult = service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java,
-                String::class.java, Function0::class.java).apply { isAccessible = true }
+                String::class.java, Function0::class.java, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
             for (regenerate in listOf(null, { Unit })) {
-                showResult.invoke(service, item, longResult, regenerate)
+                showResult.invoke(service, item, longResult, regenerate, regenerate != null)
                 val longCard = field("inlineView") as View
                 val params = longCard.layoutParams as WindowManager.LayoutParams
                 longCard.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
@@ -965,16 +1024,32 @@ class BubbleSizeOverlayTest {
             assertEquals(com.example.data.model.BuiltinBotAction.GRAMMAR, submittedAction)
 
             submittedAction = null
+            response = kotlinx.coroutines.CompletableDeferred()
             drop.invoke(service, 100, 100)
             shadow.setWindows(emptyList())
             quickAction("Correct grammar", "تصحيح القواعد").performClick()
-            val staleDeadline = System.nanoTime() + 5_000_000_000
-            while (field("inlineView") != null && System.nanoTime() < staleDeadline) {
+            val snapshotDeadline = System.nanoTime() + 5_000_000_000
+            while (submittedAction == null && System.nanoTime() < snapshotDeadline) {
                 looper.idle()
                 Thread.sleep(5)
             }
-            assertNull(submittedAction)
-            assertNull(field("inlineView"))
+            assertEquals(com.example.data.model.BuiltinBotAction.GRAMMAR, submittedAction)
+            assertTrue(labels(field("inlineView") as View).any { it.text.toString().endsWith("Target line") })
+            response.completeExceptionally(java.io.IOException("Test provider failure"))
+            looper.idle()
+            assertEquals("RESULT_INLINE", field("state")?.toString())
+            assertTrue(labels(field("inlineView") as View).any { it.text.toString() == "Target line" })
+
+            response = kotlinx.coroutines.CompletableDeferred(translatedLabel)
+            submittedAction = null
+            quickAction("Translate text", "ترجمة النص").performClick()
+            val vanishedSourceDeadline = System.nanoTime() + 5_000_000_000
+            while (submittedAction == null && System.nanoTime() < vanishedSourceDeadline) {
+                looper.idle()
+                Thread.sleep(5)
+            }
+            assertEquals(com.example.data.model.BuiltinBotAction.TRANSLATE, submittedAction)
+            assertTrue(labels(field("inlineView") as View).any { it.text.toString() == translatedLabel })
 
         } finally {
             controller.destroy()

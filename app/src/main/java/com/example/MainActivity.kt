@@ -486,6 +486,7 @@ private fun BayanAppShell(
                         scrolledContainerColor = MaterialTheme.colorScheme.surface
                     ),
                     actions = {
+                        com.example.bubble.WindowReadButton(isAr)
                         IconButton(
                             onClick = {
                                 textToolbar.hide()

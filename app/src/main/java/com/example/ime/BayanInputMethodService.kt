@@ -827,11 +827,16 @@ class BayanInputMethodService :
             return
         }
         val ic = currentInputConnection ?: return
-        recordEditorUndoSnapshot()
         // Once the user proceeds to type/input without tapping the recent copied chip, hide it from suggestions
         dismissRecentClipSuggestion()
 
         val isBoundary = text.length == 1 && (text[0].isWhitespace() || text[0] in ".,!?;:،؛؟")
+        TermuxTerminalInput.forEditor(currentInputEditorInfo, ic)?.let { terminal ->
+            terminal.commit(text)
+            if (!isBoundary) releaseOneShotShift()
+            return
+        }
+        recordEditorUndoSnapshot()
         if (isBoundary) {
             val expansion = shortcutExpansion(composingWord.toString(), shortcutItems,
                 currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL, sizeConfig.incognitoMode)
@@ -870,13 +875,16 @@ class BayanInputMethodService :
             }
             composingWord.append(text)
             ic.setComposingText(composingTextForEditor(), 1)
-            if (keyboardState.value.isShifted && !keyboardState.value.isCapsLocked &&
-                keyboardState.value.activeLanguage != KeyboardLanguage.ARABIC
-            ) {
-                keyboardState.value = keyboardState.value.copy(isShifted = false)
-            }
+            releaseOneShotShift()
         }
         refreshSuggestions()
+    }
+
+    private fun releaseOneShotShift() {
+        val state = keyboardState.value
+        if (state.isShifted && !state.isCapsLocked && state.activeLanguage != KeyboardLanguage.ARABIC) {
+            keyboardState.value = state.copy(isShifted = false)
+        }
     }
 
     private fun handleBackspace() {
@@ -888,6 +896,11 @@ class BayanInputMethodService :
             return
         }
         val ic = currentInputConnection ?: return
+        TermuxTerminalInput.forEditor(currentInputEditorInfo, ic)?.let { terminal ->
+            dismissRecentClipSuggestion()
+            terminal.backspace()
+            return
+        }
         recordEditorUndoSnapshot()
         dismissRecentClipSuggestion()
         if (composingWord.isNotEmpty()) {
@@ -975,6 +988,10 @@ class BayanInputMethodService :
     private fun handleEnter() {
         val ic = currentInputConnection ?: return
         dismissRecentClipSuggestion()
+        TermuxTerminalInput.forEditor(currentInputEditorInfo, ic)?.let { terminal ->
+            terminal.enter()
+            return
+        }
         commitCurrentWordToDictionary()
         composingWord.clear()
         ic.finishComposingText()
@@ -1081,6 +1098,10 @@ class BayanInputMethodService :
     private fun commitAndResetComposing(text: String) {
         val ic = currentInputConnection ?: return
         dismissRecentClipSuggestion()
+        TermuxTerminalInput.forEditor(currentInputEditorInfo, ic)?.let { terminal ->
+            terminal.commit(text)
+            return
+        }
         commitCurrentWordToDictionary()
         composingWord.clear()
         ic.finishComposingText()
@@ -1117,7 +1138,7 @@ class BayanInputMethodService :
     private fun refreshSuggestions() {
         suggestionJob?.cancel()
         if (isDecorationActive() || keyboardState.value.panel == KeyboardPanel.PASSWORDS ||
-            isProtectedEditor()
+            currentInputEditorInfo.isTermuxTerminal() || isProtectedEditor()
         ) {
             keyboardState.value = keyboardState.value.copy(suggestions = emptyList())
             return
@@ -1143,7 +1164,9 @@ class BayanInputMethodService :
     }
 
     private fun updateAutoCapitalizeState(info: EditorInfo?) {
-        if (!sizeConfig.autoCapitalize || keyboardState.value.activeLanguage == KeyboardLanguage.ARABIC) return
+        if (!sizeConfig.autoCapitalize || info.isTermuxTerminal() ||
+            keyboardState.value.activeLanguage == KeyboardLanguage.ARABIC
+        ) return
         val ic = currentInputConnection ?: return
         val mode = info?.inputType ?: 0
         val capsMode = ic.getCursorCapsMode(mode)

@@ -12,15 +12,18 @@ internal class BubbleCapture(
     val windowId: Int,
     val packageName: String,
     val text: String,
-    private val source: Node,
+    private val source: Node?,
     private val fromFocusedEditor: Boolean = false,
     private val original: String = text,
     private val selection: IntRange = text.indices,
     private val descriptionSource: Boolean = false,
-    internal val anchor: Point? = null
+    internal val anchor: Point? = null,
+    val blocks: List<AccessibleText> = emptyList()
 ) {
-    val boundsInScreen: Rect = Rect().also(source::getBoundsInScreen)
-    val canApply: Boolean get() = fromFocusedEditor && source.writable()
+    val boundsInScreen: Rect = Rect().also { area ->
+        source?.getBoundsInScreen(area) ?: blocks.forEach { area.union(it.bounds) }
+    }
+    val canApply: Boolean get() = fromFocusedEditor && source?.writable() == true
 
     fun isCurrentSource(root: Node): Boolean = currentSource(root) != null
 
@@ -86,12 +89,13 @@ private fun Node.setBubbleText(value: String): Boolean = performAction(Node.ACTI
 
 internal fun Node.hasFocusedBubbleEditor(): Boolean = focusedEditor() != null
 
-internal fun Node.captureEditor(): BubbleCapture? = focusedEditor()?.captureNode()
+internal fun Node.captureEditor(): BubbleCapture? = focusedEditor()?.captureNode(focused = true)
 
 private fun Node.focusedEditor(): Node? {
     val direct = findFocus(Node.FOCUS_INPUT)
-    if (direct != null && (direct.packageName != packageName || direct.hasPrivateAncestor())) return null
-    if (direct?.isEditable == true && direct.isFocused) return direct
+    if (direct != null && (direct.packageName != packageName || direct.windowId != windowId ||
+            direct.hasPrivateAncestor())) return null
+    if (direct?.bubbleEditor() == true) return direct
 
     // Some virtual hierarchies report a focused container. Only accept a descendant that
     // independently reports input focus and editability, and never cross a protected branch.
@@ -102,7 +106,7 @@ private fun Node.focusedEditor(): Node? {
         val node = pending.removeLast()
         if (node.packageName != packageName) continue
         if (node.privateNode()) continue
-        if (node.isFocused && node.isEditable && node.isVisibleToUser) return node
+        if (node.windowId == windowId && node.isFocused && node.bubbleEditor()) return node
         for (i in 0 until minOf(node.childCount, (700 - visited - pending.size).coerceAtLeast(0))) {
             node.getChild(i)?.let(pending::addLast)
         }
@@ -114,8 +118,9 @@ internal enum class BubbleDragMode { EDITOR, LENS, BLOCKED }
 
 internal fun Node.dragModeAt(x: Int, y: Int): BubbleDragMode {
     var editorHit = false
+    val focus by lazy { focusedEditor() }
     val allowed = visitBubbleTarget(x, y) { node, _ ->
-        if (node.isFocused && node.isEditable && node.isVisibleToUser) editorHit = true
+        if (node.bubbleEditor() && (node.isFocused || node == focus)) editorHit = true
     }
     return when {
         !allowed -> BubbleDragMode.BLOCKED
@@ -137,8 +142,9 @@ internal fun Node.bubbleHitAt(x: Int, y: Int): BubbleHit {
     val candidates = mutableListOf<Pair<Node, Long>>()
     if (!visitBubbleTarget(x, y) { node, area -> candidates += node to area }) return BubbleHit.Blocked
     val ordered = candidates.sortedBy { it.second }
-    val editor = ordered.firstOrNull { (node, _) -> node.isFocused && node.isEditable && node.isVisibleToUser }
-    val capture = if (editor != null) editor.first.captureNode(anchor = Point(x, y))
+    val focus by lazy { focusedEditor() }
+    val editor = ordered.firstOrNull { (node, _) -> node.bubbleEditor() && (node.isFocused || node == focus) }
+    val capture = if (editor != null) editor.first.captureNode(anchor = Point(x, y), focused = true)
         else ordered.firstNotNullOfOrNull { (node, _) -> node.captureNode(allowDescription = true, anchor = Point(x, y)) }
     return if (capture == null) BubbleHit.Empty else BubbleHit.Text(capture)
 }
@@ -178,12 +184,14 @@ private fun Node.walkBubbleBounds(matches: (Rect) -> Boolean, candidate: (Node, 
     return !blocked
 }
 
-private fun Node.captureNode(allowDescription: Boolean = false, anchor: Point? = null): BubbleCapture? {
+private fun Node.captureNode(
+    allowDescription: Boolean = false, anchor: Point? = null, focused: Boolean = false
+): BubbleCapture? {
     val literalText = availableText()
     val fromDescription = allowDescription && !isEditable && literalText.isNullOrBlank()
     val value = availableText(allowDescription = fromDescription)?.takeIf(String::isNotBlank) ?: return null
     val pkg = packageName?.toString() ?: return null
-    return if (isEditable && isFocused) {
+    return if (focused) {
         val selection = bubbleSelection(value, textSelectionStart, textSelectionEnd)
         val selected = value.substring(selection).takeIf(String::isNotBlank) ?: return null
         BubbleCapture(windowId, pkg, selected, this, true, value, selection, anchor = anchor)
@@ -192,15 +200,17 @@ private fun Node.captureNode(allowDescription: Boolean = false, anchor: Point? =
     }
 }
 
-private fun Node.writable(): Boolean =
-    isEditable && isEnabled && isVisibleToUser && actionList.any { it.id == Node.ACTION_SET_TEXT }
+// Virtual editors can expose a text input type or EditText role and SET_TEXT without
+// reporting isEditable. Recognize them for reading, while keeping writes stricter.
+private fun Node.bubbleEditor(): Boolean = isVisibleToUser &&
+    (isEditable || (isEnabled && (inputType != InputType.TYPE_NULL || className?.toString() == "android.widget.EditText") &&
+        actionList.any { it.id == Node.ACTION_SET_TEXT }))
 
-private fun Node.availableText(allowDescription: Boolean = false): String? {
-    if (!isVisibleToUser || (Build.VERSION.SDK_INT >= 26 && isShowingHintText)) return null
-    val value = if (allowDescription && !isEditable && text.isNullOrBlank()) contentDescription else text
-    value ?: return null
-    return value.takeIf { it.length in 1..MAX_BUBBLE_TEXT }?.toString()
-}
+private fun Node.writable(): Boolean =
+    isFocused && isEditable && isEnabled && isVisibleToUser && actionList.any { it.id == Node.ACTION_SET_TEXT }
+
+private fun Node.availableText(allowDescription: Boolean = false): String? =
+    readableText(descriptions = allowDescription)
 
 private fun Node.hasPrivateAncestor(): Boolean {
     var node: Node? = this
@@ -212,7 +222,7 @@ private fun Node.hasPrivateAncestor(): Boolean {
     return node != null
 }
 
-private fun Node.privateNode(): Boolean {
+internal fun Node.privateNode(): Boolean {
     if (isPassword || (Build.VERSION.SDK_INT >= 34 && isAccessibilityDataSensitive)) return true
     val variation = inputType and InputType.TYPE_MASK_VARIATION
     return when (inputType and InputType.TYPE_MASK_CLASS) {

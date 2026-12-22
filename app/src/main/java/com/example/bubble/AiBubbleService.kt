@@ -38,6 +38,10 @@ import android.text.TextUtils
 import android.text.InputType
 import android.text.InputFilter
 import android.util.DisplayMetrics
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.view.ViewTreeObserver
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -243,9 +247,8 @@ class AiBubbleService : AccessibilityService() {
             removeBubble()
             return
         }
-        // React to window changes only. Never read event text or a text-changed event.
-        // Overlay changes can briefly invalidate the windows list. Recheck the source
-        // before sending or editing; keep completed results available to copy.
+        // React to window, focus and caret changes. Never read text from events.
+        // Tool requests use the captured text. Editing still verifies the live editor.
         val windowChanged = event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
             event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         if (bubble == null) refreshBubble()
@@ -256,8 +259,9 @@ class AiBubbleService : AccessibilityService() {
                 queueDragPreview()
             }
         }
-        if (bubble != null && !touchingBubble && !draggingBubble &&
-            (windowChanged || event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
+        val focusChanged = event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+            event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+        if (bubble != null && !touchingBubble && !draggingBubble && (windowChanged || focusChanged)) {
             handler.removeCallbacks(checkEditorFocus)
             handler.postDelayed(checkEditorFocus, 70)
         }
@@ -334,6 +338,7 @@ class AiBubbleService : AccessibilityService() {
         }
         if (runCatching { wm.addView(view, params) }.isFailure) return
         bubble = view
+        BubbleReader.service.value = this
         bubbleParams = params
         lastFrame = frame
         view.requestApplyInsets()
@@ -793,18 +798,42 @@ class AiBubbleService : AccessibilityService() {
         it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
     }
 
-    private fun root(): AccessibilityNodeInfo? {
-        if (locked || !prefs.getBoolean(BubblePreferences.ENABLED, false)) return null
+    private fun root(diagnostics: AccessibilityReadDiagnostics? = null): AccessibilityNodeInfo? {
+        if (locked || !prefs.getBoolean(BubblePreferences.ENABLED, false)) {
+            diagnostics?.count(if (locked) AccessibilityReadDiagnostics.Reason.LOCKED
+                else AccessibilityReadDiagnostics.Reason.DISABLED)
+            return null
+        }
         // Avoid reading through a focused system dialog or a secure input window.
         if (windows.any { it.isFocused && it.type != AccessibilityWindowInfo.TYPE_APPLICATION &&
-                it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }) return null
-        val window = focusedApplication() ?: return null
-        val root = window.root ?: return null
-        val pkg = root.packageName?.toString() ?: return null
-        if (pkg == packageName || pkg == "android" || pkg == "com.android.settings" ||
+                it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }) {
+            diagnostics?.count(AccessibilityReadDiagnostics.Reason.NON_APP_WINDOW)
+            return null
+        }
+        val window = focusedApplication() ?: run {
+            diagnostics?.count(AccessibilityReadDiagnostics.Reason.NO_FOCUSED_APP)
+            return null
+        }
+        val root = window.root ?: run {
+            diagnostics?.count(AccessibilityReadDiagnostics.Reason.ROOT_UNAVAILABLE)
+            return null
+        }
+        val pkg = root.packageName?.toString()
+        if (pkg == null || pkg == packageName || pkg == "android" || pkg == "com.android.settings" ||
             pkg == "com.android.systemui" || pkg.endsWith(".permissioncontroller") ||
-            pkg.endsWith(".packageinstaller")
-        ) return null
+            pkg.endsWith(".packageinstaller")) {
+            diagnostics?.count(if (pkg == null) AccessibilityReadDiagnostics.Reason.OWNER_UNAVAILABLE
+                else AccessibilityReadDiagnostics.Reason.EXCLUDED_APP)
+            root.releaseNode()
+            return null
+        }
+        if (diagnostics != null) {
+            diagnostics.targetPackage = pkg
+            diagnostics.targetName = runCatching {
+                @Suppress("DEPRECATION")
+                packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString()
+            }.getOrNull()
+        }
         return root
     }
 
@@ -812,6 +841,7 @@ class AiBubbleService : AccessibilityService() {
         runCatching { root()?.let(block) }.getOrNull()
 
     private fun removeBubble() {
+        BubbleReader.service.compareAndSet(this, null)
         gradualWork?.cancel()
         undoLastApply = null
         val animation = dockAnimation
@@ -836,13 +866,12 @@ class AiBubbleService : AccessibilityService() {
         closeInline()
         val frame = screen()
         val target = source.boundsInScreen
-        val multiline = source.text.contains('\n') || source.text.length > 75
-        val width = target.width().coerceAtLeast(dp(if (toolLoading) 72 else 240))
+        val width = target.width().coerceAtLeast(dp(240))
             .coerceAtMost(frame.width().coerceAtLeast(1))
         val availableHeight = frame.height().coerceAtLeast(1)
         val actionSize = if (toolLoading) 0 else minOf(dp(48), width / 3, availableHeight / 2)
         val view = InlineResultView(this, showsSource = !toolLoading).apply preview@ {
-            background = shape(cardColor, if (toolLoading && !multiline) 50 else 14)
+            background = shape(cardColor, 14)
             clipToOutline = true
             layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             sourceText.apply {
@@ -851,9 +880,14 @@ class AiBubbleService : AccessibilityService() {
                 gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
                 textAlignment = View.TEXT_ALIGNMENT_TEXT_START
-                maxLines = if (toolLoading) 1 else 4
+                maxLines = if (toolLoading) 5 else 4
                 ellipsize = TextUtils.TruncateAt.END
-                text = if (toolLoading) wording("جارٍ التحميل… ✕", "Loading… ✕") else source.text
+                text = if (toolLoading) wording("جارٍ التحميل… ✕", "Loading… ✕") + "\n" + source.text
+                    else source.text
+                if (!toolLoading) {
+                    enableTextSelection(this, source.packageName)
+                    setOnClickListener { if (inlineView === this@preview) openPanel(source) }
+                }
                 measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(availableHeight - actionSize, View.MeasureSpec.AT_MOST))
             }
@@ -979,7 +1013,17 @@ class AiBubbleService : AccessibilityService() {
         val sourceText = ShimmerTextView(context)
     }
 
-    private class ShimmerTextView(context: Context) : TextView(context) {
+    private open class SelectableTextView(context: Context) : TextView(context) {
+        var prepareSelection: (((() -> Boolean)) -> Boolean)? = null
+
+        override fun performLongClick(): Boolean {
+            val prepare = prepareSelection
+            if (prepare != null && !hasWindowFocus()) return prepare { super.performLongClick() }
+            return super.performLongClick()
+        }
+    }
+
+    private class ShimmerTextView(context: Context) : SelectableTextView(context) {
         private val paint = Paint()
         var shimmerPosition = -1f
             set(value) { field = value; invalidate() }
@@ -993,6 +1037,67 @@ class AiBubbleService : AccessibilityService() {
                 intArrayOf(Color.TRANSPARENT, 0x35FFFFFF, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         }
+    }
+
+    private fun enableTextSelection(textView: SelectableTextView, sourcePackage: String) {
+        textView.setTextIsSelectable(true)
+        textView.showSoftInputOnFocus = false
+        textView.customSelectionActionModeCallback = object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean = true
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                if (item.itemId != android.R.id.copy) return false
+                val start = minOf(textView.selectionStart, textView.selectionEnd)
+                val end = maxOf(textView.selectionStart, textView.selectionEnd)
+                if (start >= 0 && end > start && end <= textView.text.length &&
+                    copy(textView.text.subSequence(start, end).toString(), sourcePackage)) {
+                    mode.finish()
+                }
+                return true
+            }
+            override fun onDestroyActionMode(mode: ActionMode) {
+                leaveTextSelection(textView)
+            }
+        }
+        textView.prepareSelection = { start ->
+            val card = inlineView
+            val params = card?.layoutParams as? WindowManager.LayoutParams
+            if (card == null || params == null) false else {
+                val oldFlags = params.flags
+                val observer = card.viewTreeObserver
+                val listener = object : ViewTreeObserver.OnWindowFocusChangeListener {
+                    override fun onWindowFocusChanged(hasFocus: Boolean) {
+                        if (!hasFocus) return
+                        if (observer.isAlive) observer.removeOnWindowFocusChangeListener(this)
+                        if (inlineView === card) {
+                            textView.requestFocus()
+                            if (!start()) leaveTextSelection(textView)
+                        }
+                    }
+                }
+                observer.addOnWindowFocusChangeListener(listener)
+                params.flags = (params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
+                    WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+                if (runCatching { wm.updateViewLayout(card, params) }.isFailure) {
+                    params.flags = oldFlags
+                    if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
+                    false
+                } else {
+                    textView.requestFocus()
+                    true
+                }
+            }
+        }
+    }
+
+    private fun leaveTextSelection(textView: TextView) {
+        val card = inlineView ?: return
+        if (textView.rootView !== card.rootView) return
+        val params = card.layoutParams as? WindowManager.LayoutParams ?: return
+        textView.clearFocus()
+        params.flags = (params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM.inv()
+        runCatching { wm.updateViewLayout(card, params) }
     }
 
     private fun openPanel(source: BubbleCapture?, lensMiss: Boolean = false) {
@@ -1126,6 +1231,67 @@ class AiBubbleService : AccessibilityService() {
         content.addView(header)
     }
 
+    internal fun prepareWindowRead() {
+        if (bubble == null || locked) return
+        openPanel(null)
+        resetBody(wording("قراءة نص النافذة", "Read window text"))
+        message(wording("انتقل إلى التطبيق المطلوب ثم اضغط قراءة النص الظاهر.",
+            "Switch to the desired app, then tap Read visible text."))
+        actions(listOf(windowReadAction()))
+    }
+
+    private fun windowReadAction(): Pair<String, () -> Unit> =
+        wording("قراءة النص الظاهر", "Read visible text") to {
+            work?.cancel()
+            resetBody(wording("قراءة نص النافذة", "Read window text"))
+            message(wording("جارٍ القراءة…", "Reading…"))
+            work = scope.launch {
+                val diagnostics = if (com.example.BuildConfig.DEBUG) AccessibilityReadDiagnostics() else null
+                var status = AccessibilityReadDiagnostics.Status.UNAVAILABLE
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        val tree = root(diagnostics) ?: return@withContext null
+                        try {
+                            val blocks = tree.visibleTextBlocks(diagnostics)
+                            status = AccessibilityReadDiagnostics.Status.COMPLETE
+                            if (blocks.isEmpty()) return@withContext null
+                            BubbleCapture(tree.windowId, tree.packageName.toString(),
+                                blocks.joinToString("\n") { it.text }, null, blocks = blocks)
+                        } finally {
+                            tree.releaseNode()
+                        }
+                    }
+                    val current = if (result != null && panel != null && !locked) root() else null
+                    val valid = result != null && current != null && current.windowId == result.windowId &&
+                        current.packageName?.toString() == result.packageName
+                    current?.releaseNode()
+                    if (result != null && !valid) {
+                        status = AccessibilityReadDiagnostics.Status.DISCARDED
+                        diagnostics?.count(AccessibilityReadDiagnostics.Reason.WINDOW_CHANGED)
+                    }
+                    if (panel == null || locked) return@launch
+                    if (valid) {
+                        capture = result
+                        showTools()
+                    } else showWindowReadFailure()
+                } catch (cancelled: CancellationException) {
+                    status = AccessibilityReadDiagnostics.Status.CANCELLED
+                    throw cancelled
+                } catch (_: Exception) {
+                    status = AccessibilityReadDiagnostics.Status.ERROR
+                    diagnostics?.count(AccessibilityReadDiagnostics.Reason.READ_ERROR)
+                    if (panel != null && !locked) showWindowReadFailure()
+                } finally {
+                    diagnostics?.report(status)
+                }
+            }
+        }
+
+    private fun showWindowReadFailure() {
+        message(wording("لا يوجد نص متاح أو تغيّرت النافذة.", "No accessible text or the window changed."))
+        actions(listOf(windowReadAction()))
+    }
+
     private fun showTools(lensMiss: Boolean = false) {
         resetBody(wording("أدوات الكتابة", "Writing tools"))
         undoLastApply?.let { undo ->
@@ -1146,8 +1312,10 @@ class AiBubbleService : AccessibilityService() {
         }
         val item = capture
         if (item == null) {
+            val focusedField = !lensMiss && runCatching { root()?.hasFocusedBubbleEditor() == true }.getOrDefault(false)
             message(
                 if (lensMiss) wording("لا يوجد نص متاح عند هذه النقطة.", "No accessible text at that point.")
+                else if (focusedField) wording("الحقل نشط، ولا يوجد نص متاح فيه بعد.", "The field is focused, but no text is available yet.")
                 else wording("ضع المؤشر في حقل نص أو استخدم العدسة لقراءة نص ظاهر.", "Focus a text field or use the lens on visible text.")
             )
             actions(listOf(wording("قراءة الحقل النشط", "Read focused field") to {
@@ -1166,6 +1334,7 @@ class AiBubbleService : AccessibilityService() {
             closePanel()
             notifyUser(wording("اسحب الفقاعة ثم أفلتها فوق النص", "Drag the bubble and release over text"))
         }
+        quick += windowReadAction()
         actions(quick)
         if (item == null) {
             sectionTitle(wording("التخصيص", "Customize"))
@@ -1415,23 +1584,17 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun isCurrent(item: BubbleCapture): Boolean =
-        item.text.isNotBlank() && runCatching {
-            val anchor = item.anchor
-            val currentRoot = if (anchor == null) root() else targetAt(anchor.x, anchor.y)?.root
-            currentRoot?.let(item::isCurrentSource) == true
-        }.getOrDefault(false)
-
     private fun runTool(
         action: BuiltinBotAction? = null,
         target: TargetTranslateLanguage? = null,
         bot: CustomBotItem? = null
     ) {
         val item = capture ?: return
+        if (locked || !connected || !prefs.getBoolean(BubblePreferences.ENABLED, false) || item.text.isBlank()) return
         gradualWork?.cancel()
         closePanel()
         if (!showInline(item, toolLoading = true)) {
-            finishToolError(wording("تعذّر عرض النتيجة.", "Could not display the result."))
+            finishToolError(wording("تعذّر عرض النتيجة.", "Could not display the result."), item)
             return
         }
         val currentRequest = app.aiTranslationService.newWritingToolRequest()
@@ -1440,8 +1603,8 @@ class AiBubbleService : AccessibilityService() {
             try {
                 val config = app.settingsRepository.aiConfigFlow.first()
                 if (request !== currentRequest || inlineSource !== item) return@launch
-                if (!isCurrent(item)) {
-                    finishToolError(wording("لم يعد النص متاحًا.", "The source text is no longer available."))
+                if (locked || !prefs.getBoolean(BubblePreferences.ENABLED, false)) {
+                    closeInline()
                     return@launch
                 }
                 val language = target ?: config.defaultTargetLanguage
@@ -1450,25 +1613,33 @@ class AiBubbleService : AccessibilityService() {
                 request = null
                 toolWork = null
                 if (result.isBlank() || result.length > MAX_BUBBLE_TEXT) {
-                    finishToolError(wording("النتيجة فارغة أو طويلة جدًا.", "The result is empty or too long."))
+                    finishToolError(wording("النتيجة فارغة أو طويلة جدًا.", "The result is empty or too long."), item)
                 } else if (bot != null || action == BuiltinBotAction.GRAMMAR || action == BuiltinBotAction.PROOFREAD) {
-                    showToolResult(item, result) {
+                    showToolResult(item, result, regenerate = {
                         capture = item
                         runTool(action, language, bot)
-                    }
+                    })
+                } else if (action == BuiltinBotAction.TRANSLATE) {
+                    showToolResult(item, result, regenerate = {
+                        capture = item
+                        runTool(action, language, bot)
+                    }, comparison = false)
                 } else showToolResult(item, result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 if (request === currentRequest && inlineSource === item) {
-                    finishToolError(wording("تعذّر إكمال العملية. تحقّق من الاتصال وإعدادات المزوّد.", "Could not finish. Check your connection and provider settings."))
+                    finishToolError(wording("تعذّر إكمال العملية. تحقّق من الاتصال وإعدادات المزوّد.", "Could not finish. Check your connection and provider settings."), item)
                 }
             }
         }
     }
 
-    private fun finishToolError(message: String) {
+    private fun finishToolError(message: String, item: BubbleCapture? = null) {
         closeInline()
+        if (item != null && connected && !locked && prefs.getBoolean(BubblePreferences.ENABLED, false)) {
+            showInline(item)
+        }
         notifyUser(message)
     }
 
@@ -1492,7 +1663,10 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun showToolResult(item: BubbleCapture, result: String, regenerate: (() -> Unit)? = null) {
+    private fun showToolResult(
+        item: BubbleCapture, result: String, regenerate: (() -> Unit)? = null,
+        comparison: Boolean = regenerate != null
+    ) {
         closeInline()
         val frame = screen()
         val content = LinearLayout(this).apply {
@@ -1511,7 +1685,7 @@ class AiBubbleService : AccessibilityService() {
         }.apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = content.layoutDirection
-            background = shape(if (regenerate != null) 0xFF1E1E1E.toInt() else cardColor, 14)
+            background = shape(if (comparison) 0xFF1E1E1E.toInt() else cardColor, 14)
             clipToOutline = true
         }
         val textScroll = ScrollView(this).apply {
@@ -1528,9 +1702,13 @@ class AiBubbleService : AccessibilityService() {
             } else notifyUser(wording("تغيّر الحقل. يمكنك نسخ النتيجة.", "The field changed. You can copy the result."))
         }
         fun addText(value: CharSequence) {
-            content.addView(textView("", 16).apply {
+            content.addView(SelectableTextView(this).apply {
+                textSize = 16f
+                setTextColor(this@AiBubbleService.textColor)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
                 text = value
-                if (regenerate != null) setTextColor(0xFFF5F5F5.toInt())
+                enableTextSelection(this, item.packageName)
+                if (comparison) setTextColor(0xFFF5F5F5.toInt())
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
                 textAlignment = View.TEXT_ALIGNMENT_TEXT_START
                 setPadding(dp(8), dp(5), dp(8), dp(5))
@@ -1543,7 +1721,7 @@ class AiBubbleService : AccessibilityService() {
         fun addControl(icon: Int, description: String, action: () -> Unit) {
             controls.addView(ImageButton(this).apply {
                 setImageResource(icon)
-                setColorFilter(if (regenerate != null) 0xFFF5F5F5.toInt() else this@AiBubbleService.textColor)
+                setColorFilter(if (comparison) 0xFFF5F5F5.toInt() else this@AiBubbleService.textColor)
                 setBackgroundColor(Color.TRANSPARENT)
                 setPadding(dp(12), dp(12), dp(12), dp(12))
                 contentDescription = description
@@ -1553,7 +1731,7 @@ class AiBubbleService : AccessibilityService() {
         if (item.canApply) addControl(com.example.R.drawable.ic_bubble_apply, wording("تطبيق", "Apply"), ::applyResult)
         if (regenerate != null) addControl(com.example.R.drawable.ic_output_refresh, wording("إعادة إنشاء", "Regenerate"), regenerate)
         addControl(com.example.R.drawable.ic_archive_copy, wording("نسخ", "Copy")) { copy(result, item.packageName) }
-        if (regenerate != null && item.canApply) {
+        if (comparison && regenerate != null && item.canApply) {
             addControl(com.example.R.drawable.ic_bubble_gradual, wording("لصق تدريجي", "Gradual paste")) {
                 pasteResultGradually(item, result)
             }
@@ -1564,7 +1742,7 @@ class AiBubbleService : AccessibilityService() {
             addView(controls)
         }
         card.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(48)))
-        if (regenerate == null) {
+        if (!comparison) {
             addText(result)
         } else {
             // Bound the keyboard's quadratic word diff before running it on the overlay thread.
@@ -1607,7 +1785,7 @@ class AiBubbleService : AccessibilityService() {
             y = item.boundsInScreen.top.coerceIn(frame.top, (frame.bottom - height).coerceAtLeast(frame.top))
         }
         if (runCatching { wm.addView(card, params) }.isFailure) {
-            finishToolError(wording("تعذّر عرض النتيجة.", "Could not display the result."))
+            finishToolError(wording("تعذّر عرض النتيجة.", "Could not display the result."), item)
             return
         }
         inlineView = card

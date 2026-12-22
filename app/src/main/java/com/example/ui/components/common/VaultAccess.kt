@@ -72,6 +72,17 @@ internal fun VaultChallenge(
     scrollContent: Boolean = true,
     onApproved: () -> Unit
 ) {
+    if (lock == null) {
+        VaultForm(scrollContent) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(pick(isAr, "جارٍ تحميل إعدادات الخزنة…", "Loading vault settings…"), Modifier.weight(1f))
+                IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = pick(isAr, "إغلاق", "Close"))
+                }
+            }
+        }
+        return
+    }
     var disabling by remember(lock) { mutableStateOf(false) }
     var busy by remember(lock) { mutableStateOf(false) }
     var enteringRecoveryCode by remember(lock) { mutableStateOf(false) }
@@ -122,11 +133,11 @@ internal fun VaultChallenge(
                 }
             }
         }
-        val recoveryCredential = lock?.recoveryCredential
+        val recoveryCredential = lock.recoveryCredential
         if (enteringRecoveryCode && recoveryCredential != null) {
             Text(pick(isAr, "أدخل رمز الاسترداد المكوّن من ١٦ رقماً", "Enter your 16-digit recovery code"))
             key("recovery-code") { passwordEntry(recoveryCredential, recovery = true) }
-        } else when (lock?.method) {
+        } else when (lock.method) {
             VaultMethod.PASSWORD, VaultMethod.PATTERN -> passwordEntry(lock)
             VaultMethod.BIOMETRIC, VaultMethod.DEVICE -> {
                 val fallback = lock.biometricFallback
@@ -140,9 +151,8 @@ internal fun VaultChallenge(
                     if (!deviceSecure) Text(pick(isAr, "يلزم قفل شاشة على أندرويد 11 أو أحدث.", "A screen lock on Android 11 or later is required."))
                 }
             }
-            null -> Unit
         }
-        if (lock?.enabled == true && onRecovered != null) {
+        if (lock.enabled && onRecovered != null) {
             TextButton(enabled = !busy && !externalBusy && (recoveryCredential != null || deviceSecure), onClick = {
                 failed = false
                 if (recoveryCredential != null) enteringRecoveryCode = !enteringRecoveryCode else prompt(true)
@@ -160,7 +170,7 @@ internal fun VaultChallenge(
                 "No recovery code is saved. Recovery requires a screen lock on Android 11 or later."))
         }
         Row {
-            if (!enteringRecoveryCode && onDisable != null && lock?.enabled == true) {
+            if (!enteringRecoveryCode && onDisable != null && lock.enabled) {
                 TextButton(enabled = !busy && !externalBusy, onClick = { disabling = !disabling }) {
                     Text(if (disabling) pick(isAr, "طلب إلغاء القفل ✓", "Disable requested ✓")
                         else pick(isAr, "إلغاء القفل", "Disable lock"))
