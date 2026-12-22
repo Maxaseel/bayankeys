@@ -10,6 +10,7 @@ internal object BubblePreferences {
     const val OPACITY = "opacity"
     const val TOOLS = "tools"
     const val CUSTOM_BOTS = "custom_bots"
+    const val TRANSLATION_TARGET = "translation_target"
     const val RIGHT = "right_edge"
     const val POSITION = "position"
     val colors = listOf(0xFF5069EF, 0xFF25B8E4, 0xFF4BBD91, 0xFFFF956B, 0xFFC18AFA, 0xFFFF8DB9)

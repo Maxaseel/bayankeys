@@ -25,6 +25,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAccessibilityService
 import org.robolectric.shadows.ShadowAccessibilityWindowInfo
 import java.time.Duration
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
@@ -53,7 +54,7 @@ class BubbleSizeOverlayTest {
             val frame = screenMethod.invoke(service) as android.graphics.Rect
             val initialHeight = params.height
             val tabWidth = params.width
-            val expectedWidth = (10 * service.resources.displayMetrics.density).roundToInt()
+            val expectedWidth = (36 * service.resources.displayMetrics.density).roundToInt()
             assertEquals(expectedWidth, tabWidth)
             assertTrue(tabWidth < initialHeight)
             assertEquals("", view.text.toString())
@@ -88,12 +89,16 @@ class BubbleSizeOverlayTest {
                 try { view.dispatchTouchEvent(event) } finally { event.recycle() }
             }
             touch(MotionEvent.ACTION_DOWN, start)
+            assertTrue(view.isPressed)
+            assertNull(panelField.get(service))
             touch(MotionEvent.ACTION_UP, start)
             assertNotNull(panelField.get(service))
+            assertFalse(view.isPressed)
             assertEquals("DOCKED", field("state").get(service).toString())
             view.performClick()
-            touch(MotionEvent.ACTION_DOWN, start)
-            touch(MotionEvent.ACTION_MOVE, start - service.resources.displayMetrics.density.roundToInt())
+            touch(MotionEvent.ACTION_DOWN, start - tabWidth / 2f + 1f)
+            touch(MotionEvent.ACTION_MOVE, start - tabWidth / 2f + 2f)
+            assertNull(panelField.get(service))
             assertEquals("DRAG_LENS", field("state").get(service).toString()) // Same event time, no hold.
             assertEquals(params.width, params.height)
             assertEquals((38 * service.resources.displayMetrics.density).roundToInt(), params.width)
@@ -102,7 +107,14 @@ class BubbleSizeOverlayTest {
                 (view.background as android.graphics.drawable.ColorDrawable).color)
             assertSame(view, viewField.get(service))
             assertNotEquals(tabBounds[0], params.x)
-            touch(MotionEvent.ACTION_MOVE, end)
+            // Several large moves without advancing the looper. Each position must
+            // track the newest input directly, even when window changes are reported.
+            for (rawX in listOf(frame.left + params.width.toFloat(), end - 12f, end)) {
+                touch(MotionEvent.ACTION_MOVE, rawX)
+                assertEquals(rawX.toInt(), params.x + params.width / 2)
+                service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+                assertEquals(rawX.toInt(), field("dragX").getInt(service))
+            }
             assertSame(view, viewField.get(service))
             assertTrue(params.width > tabWidth)
             assertEquals(params.width, params.height)
@@ -145,14 +157,19 @@ class BubbleSizeOverlayTest {
             val expectedY = (targetY - tabBounds[3] / 2).coerceIn(frame.top, frame.bottom - tabBounds[3])
             assertEquals(expectedY, params.y)
             assertEquals("LOADING_INLINE", field("state").get(service).toString())
-            val inline = field("inlineView").get(service) as TextView
+            val inline = field("inlineView").get(service) as android.view.ViewGroup
+            val sourceText = inline.getChildAt(0) as TextView
+            assertEquals(View.LAYOUT_DIRECTION_RTL, inline.layoutDirection)
+            assertNotNull((0 until inline.childCount).map(inline::getChildAt)
+                .filterIsInstance<android.widget.ImageButton>()
+                .singleOrNull { it.contentDescription == "نسخ النص الأصلي" })
             val inlineParams = inline.layoutParams as WindowManager.LayoutParams
             assertEquals(target.left, inlineParams.x)
             assertEquals(target.top, inlineParams.y)
-            assertEquals("", inline.text.toString())
+            assertEquals("", sourceText.text.toString())
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
             assertEquals("RESULT_INLINE", field("state").get(service).toString())
-            assertEquals("Target line", inline.text.toString())
+            assertEquals("Target line", sourceText.text.toString())
             assertEquals(frame.right - tabWidth, params.x)
             assertEquals(expectedY, params.y)
             assertEquals(tabWidth, params.width)
@@ -313,6 +330,183 @@ class BubbleSizeOverlayTest {
         }
     }
 
+    @Test fun applyClosesToolsOnlyAfterSuccessfulReplacement() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(service)
+        fun labels(view: View): List<TextView> = when (view) {
+            is TextView -> listOf(view)
+            is android.view.ViewGroup -> (0 until view.childCount).flatMap { labels(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        val root = AccessibilityNodeInfo().apply { packageName = "example.editor" }
+        val editor = AccessibilityNodeInfo.obtain(android.widget.EditText(context), 7).apply {
+            packageName = "example.editor"
+            text = "hello world"
+            isVisibleToUser = true
+            isEditable = true
+            isEnabled = true
+            isFocused = true
+            setBoundsInScreen(Rect(50, 50, 200, 200))
+            setTextSelection(6, 11)
+            addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT)
+        }
+        Shadow.extract<org.robolectric.shadows.ShadowAccessibilityNodeInfo>(root).addChild(editor)
+        AccessibilityNodeInfo::class.java.getMethod("setSealed", Boolean::class.javaPrimitiveType).invoke(root, true)
+        val window = AccessibilityWindowInfo.obtain()
+        Shadow.extract<ShadowAccessibilityWindowInfo>(window).apply {
+            setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+            setFocused(true)
+            setRoot(root)
+        }
+        Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
+        val editorShadow = Shadow.extract<org.robolectric.shadows.ShadowAccessibilityNodeInfo>(editor)
+        var accept = false
+        editorShadow.setOnPerformActionListener { _, _ -> accept }
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val item = checkNotNull(root.captureEditor())
+            service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java, String::class.java)
+                .apply { isAccessible = true }.invoke(service, item, "there")
+            val card = field("inlineView") as View
+            val apply = labels(card).single { it.text.toString() in setOf("Apply", "تطبيق") }
+            apply.performClick()
+            assertSame(card, field("inlineView"))
+            accept = true
+            apply.performClick()
+            assertNull(field("inlineView"))
+            assertNull(field("panel"))
+            assertTrue(editor.isFocused)
+            assertEquals("hello there", editorShadow.performedActionsWithArgs.last().second
+                .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
+            editor.text = "hello there"
+            (field("bubble") as View).performClick()
+            labels(field("panel") as View).single {
+                it.text.toString() in setOf("Undo last apply", "تراجع عن التطبيق")
+            }.performClick()
+            assertNull(field("panel"))
+            assertEquals("hello world", editorShadow.performedActionsWithArgs.last().second
+                .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test fun createsAndSelectsBotInsideTheOverlay() {
+        val prefs = BubblePreferences.get(context)
+        prefs.edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val repo = (context as com.example.BayanApplication).bayanRepository
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(service)
+        fun views(view: View): List<View> = listOf(view) + when (view) {
+            is android.view.ViewGroup -> (0 until view.childCount).flatMap { views(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        var id: Long? = null
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            (field("bubble") as View).performClick()
+            val panel = field("panel") as View
+            fun button(label: String): android.widget.Button {
+                val arabic = mapOf("Create bot" to "إنشاء بوت", "Save and add" to "حفظ وإضافة")
+                return views(panel).filterIsInstance<android.widget.Button>()
+                    .single { it.text.toString() in setOf(label, arabic[label]) }
+            }
+            button("Create bot").performClick()
+            val params = panel.layoutParams as WindowManager.LayoutParams
+            assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            val frame = service.javaClass.getDeclaredMethod("screen").apply { isAccessible = true }
+                .invoke(service) as Rect
+            val keyboardTop = frame.top + frame.height() / 2
+            val keyboard = AccessibilityWindowInfo.obtain()
+            Shadow.extract<ShadowAccessibilityWindowInfo>(keyboard).apply {
+                setType(AccessibilityWindowInfo.TYPE_INPUT_METHOD)
+                setBoundsInScreen(Rect(frame.left, keyboardTop, frame.right, frame.bottom))
+            }
+            val serviceShadow = Shadow.extract<ShadowAccessibilityService>(service)
+            serviceShadow.setWindows(listOf(keyboard))
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(params.y + params.height <= keyboardTop)
+            serviceShadow.setWindows(emptyList())
+            val inputs = views(panel).filterIsInstance<android.widget.EditText>()
+            assertEquals(2, inputs.size)
+            val save = button("Save and add")
+            save.performClick()
+            assertNotNull(inputs[0].error)
+            inputs[0].setText("Overlay helper")
+            save.performClick()
+            assertNotNull(inputs[1].error)
+            inputs[1].setText("Rewrite in a friendly tone")
+            save.performClick()
+            assertFalse(save.isEnabled)
+            val deadline = System.nanoTime() + 5_000_000_000
+            while (id == null && System.nanoTime() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                id = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty()
+                    .firstOrNull()?.toLongOrNull()
+                if (id == null) Thread.sleep(5)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val saved = kotlinx.coroutines.runBlocking { repo.customBots.first() }.single { it.id == id }
+            assertEquals("Overlay helper", saved.name)
+            assertEquals("Rewrite in a friendly tone", saved.prompt)
+            assertFalse(saved.isPinnedToToolbar)
+            assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+            assertTrue(views(panel).filterIsInstance<TextView>().map { it.text.toString() }.toString(),
+                views(panel).filterIsInstance<TextView>().any { it.text.toString() in setOf("Writing tools", "أدوات الكتابة") })
+        } finally {
+            controller.destroy()
+            id?.let { botId -> kotlinx.coroutines.runBlocking { repo.deleteCustomBot(botId) } }
+        }
+    }
+
+    @Test fun botSelectionSavesTheSelectedBotFromTheOverlay() {
+        val prefs = BubblePreferences.get(context)
+        prefs.edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val repo = (context as com.example.BayanApplication).bayanRepository
+        val id = kotlinx.coroutines.runBlocking {
+            repo.saveCustomBot(name = "Test bubble tool", prompt = "Sample prompt",
+                iconOption = com.example.data.model.BotIconOption.entries.first(), isPinnedToToolbar = false)
+        }
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(service)
+        fun buttons(view: View): List<TextView> = when (view) {
+            is android.widget.Button -> listOf(view)
+            is android.view.ViewGroup -> (0 until view.childCount).flatMap { buttons(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            (field("bubble") as View).performClick()
+            buttons(field("panel") as View).single {
+                it.text.toString() in setOf("Add bots to tools", "إضافة بوت للأدوات")
+            }.performClick()
+            val deadline = System.nanoTime() + 5_000_000_000
+            var bot: TextView? = null
+            while (bot == null && System.nanoTime() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                val currentPanel = field("panel") as? View
+                checkNotNull(currentPanel) { "Panel closed, latest message: ${org.robolectric.shadows.ShadowToast.getTextOfLatestToast()}" }
+                bot = buttons(currentPanel).firstOrNull { it.text.toString() == "+ Test bubble tool" }
+                if (bot == null) Thread.sleep(5)
+            }
+            checkNotNull(bot).performClick()
+            assertTrue(id.toString() in prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty())
+            buttons(field("panel") as View).single { it.text.toString() == "✓ Test bubble tool" }.performClick()
+            assertFalse(id.toString() in prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty())
+        } finally {
+            controller.destroy()
+            kotlinx.coroutines.runBlocking { repo.deleteCustomBot(id) }
+        }
+    }
+
     @Test fun translationChoosesLanguageThenShowsProviderReply() {
         BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true)
             .putStringSet(BubblePreferences.TOOLS, setOf("translate")).commit()
@@ -356,6 +550,19 @@ class BubbleSizeOverlayTest {
             drop.invoke(service, 100, 100)
             val looper = Shadows.shadowOf(Looper.getMainLooper())
             assertEquals("LOADING_INLINE", field("state")?.toString())
+            // Copy directly from the source preview without opening the tools or sending a request.
+            val preview = field("inlineView") as android.view.ViewGroup
+            val copyButton = (0 until preview.childCount).map(preview::getChildAt)
+                .filterIsInstance<android.widget.ImageButton>().single()
+            assertTrue(copyButton.contentDescription.toString() in setOf("Copy original text", "نسخ النص الأصلي"))
+            copyButton.performClick()
+            val directClip = checkNotNull(service.getSystemService(android.content.ClipboardManager::class.java).primaryClip)
+            assertEquals("Target line", directClip.getItemAt(0).text.toString())
+            assertTrue(directClip.description.extras?.getBoolean(com.example.ime.SENSITIVE_CLIP_KEY) == true)
+            assertNull(field("panel"))
+            assertNull(field("inlineView"))
+            assertNull(submitted)
+            drop.invoke(service, 100, 100)
             // Tap before advancing the clock: the shimmer must not block the tools.
             (field("inlineView") as View).performClick()
             labels(field("panel") as View).single { it.text.toString() in setOf("Copy original", "نسخ الأصل") }.performClick()
@@ -383,7 +590,33 @@ class BubbleSizeOverlayTest {
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
             response.complete("Réponse traduite")
             looper.idle()
+            val resultCard = field("inlineView") as View
+            assertTrue(labels(resultCard).any { it.text.toString() == "Réponse traduite" })
+            val resultParams = resultCard.layoutParams as WindowManager.LayoutParams
+            assertTrue(resultParams.width < 240 * service.resources.displayMetrics.density)
+            assertTrue(resultParams.height < 200 * service.resources.displayMetrics.density)
+
+            shadow.setWindows(listOf(window))
+            submitted = null
+            drop.invoke(service, 100, 100)
+            (field("bubble") as View).performClick()
+            labels(field("panel") as View).single {
+                it.text.toString() in setOf("Fixed translation language", "لغة الترجمة الثابتة")
+            }.performClick()
+            labels(field("panel") as View).first { it.text.toString().contains("French") ||
+                it.text.toString().contains("الفرنسية") }.performClick()
+            assertEquals("fr", BubblePreferences.get(context).getString(BubblePreferences.TRANSLATION_TARGET, null))
+            assertNull(submitted)
+            labels(field("panel") as View).single { it.text.toString() in setOf("Translate", "ترجمة", "الترجمة") }.performClick()
+            assertNull(field("panel"))
+            val pinnedDeadline = System.nanoTime() + 5_000_000_000
+            while (submitted == null && System.nanoTime() < pinnedDeadline) {
+                looper.idle()
+                Thread.sleep(5)
+            }
+            assertEquals("fr", submitted)
             assertTrue(labels(field("inlineView") as View).any { it.text.toString() == "Réponse traduite" })
+
         } finally {
             controller.destroy()
         }

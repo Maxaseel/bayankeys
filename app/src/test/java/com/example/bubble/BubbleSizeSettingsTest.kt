@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -65,6 +67,50 @@ class BubbleSizeSettingsTest {
         compose.onNodeWithText("Small").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(48, prefs.getInt(BubblePreferences.SIZE, -1)) }
         compose.onNodeWithTag("bubble_size_preview").performScrollTo().assertWidthIsEqualTo(48.dp)
+    }
+
+    @Test fun overlayStatusUpdatesAndButtonOpensSystemSettings() {
+        var granted by mutableStateOf(false)
+        var clicked = false
+        compose.setContent {
+            MaterialTheme {
+                OverlayPermissionRow(isAr = false, granted = granted) { clicked = true }
+            }
+        }
+        compose.onNodeWithTag("overlay_permission_status").assertTextContains("Not enabled")
+        compose.onNodeWithTag("overlay_permission_settings").performClick()
+        compose.runOnIdle {
+            assertTrue(clicked)
+            granted = true
+        }
+        compose.onNodeWithTag("overlay_permission_status").assertTextContains("Enabled")
+        val intent = overlaySettingsIntent(context.packageName)
+        assertEquals(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, intent.action)
+        assertEquals("package", intent.data?.scheme)
+        assertEquals(context.packageName, intent.data?.schemeSpecificPart)
+        val requested = context.packageManager.getPackageInfo(
+            context.packageName, android.content.pm.PackageManager.GET_PERMISSIONS
+        ).requestedPermissions.orEmpty()
+        assertTrue(android.Manifest.permission.SYSTEM_ALERT_WINDOW in requested)
+    }
+
+    @Test fun overlaySettingsLaunchesAppPageAndFallsBackToSystemList() {
+        val started = mutableListOf<android.content.Intent>()
+        var rejectAppPage = false
+        val wrapper = object : android.content.ContextWrapper(context) {
+            override fun startActivity(intent: android.content.Intent) {
+                if (rejectAppPage && intent.data != null) throw android.content.ActivityNotFoundException()
+                started += intent
+            }
+        }
+        assertTrue(openOverlaySettings(wrapper))
+        assertEquals(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, started.single().action)
+        assertEquals(context.packageName, started.single().data?.schemeSpecificPart)
+        started.clear()
+        rejectAppPage = true
+        assertTrue(openOverlaySettings(wrapper))
+        assertEquals(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, started.single().action)
+        assertEquals(null, started.single().data)
     }
 
     @Test fun corruptSizesAreClampedAndFitWithinTheScreen() {

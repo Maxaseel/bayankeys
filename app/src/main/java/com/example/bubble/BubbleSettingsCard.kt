@@ -3,6 +3,9 @@ package com.example.bubble
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import android.widget.Toast
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
@@ -29,6 +32,49 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
 
+internal fun overlaySettingsIntent(packageName: String): Intent =
+    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", packageName, null))
+
+internal fun openOverlaySettings(context: android.content.Context): Boolean {
+    fun launch(intent: Intent): Boolean = try {
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+    return launch(overlaySettingsIntent(context.packageName)) ||
+        launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+}
+
+@Composable
+internal fun OverlayPermissionRow(isAr: Boolean, granted: Boolean, onOpen: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(if (isAr) "الظهور فوق التطبيقات الأخرى" else "Display over other apps",
+            style = MaterialTheme.typography.labelLarge)
+        Text(
+            if (granted) {
+                if (isAr) "مفعّل" else "Enabled"
+            } else {
+                if (isAr) "غير مفعّل" else "Not enabled"
+            },
+            modifier = Modifier.testTag("overlay_permission_status"),
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (!granted) {
+            Text(
+                if (isAr) "افتح الإعدادات واختر بيان كيز للسماح بالظهور."
+                else "Open settings and select Bayan Keys to allow display.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        TextButton(onClick = onOpen, modifier = Modifier.testTag("overlay_permission_settings")) {
+            Text(if (isAr) "إعدادات الظهور" else "Overlay settings")
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBots: () -> Unit) {
@@ -44,6 +90,7 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
 
     var approved by remember { mutableStateOf(prefs.getBoolean(BubblePreferences.ENABLED, false)) }
     var systemEnabled by remember { mutableStateOf(serviceEnabled()) }
+    var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var disclosure by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var color by remember { mutableIntStateOf(prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)) }
@@ -52,7 +99,19 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
     var tools by remember { mutableStateOf(prefs.getStringSet(BubblePreferences.TOOLS, BubblePreferences.defaultTools).orEmpty().toSet()) }
     var selectedBots by remember { mutableStateOf(prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()) }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { systemEnabled = serviceEnabled() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        systemEnabled = serviceEnabled()
+        overlayGranted = Settings.canDrawOverlays(context)
+    }
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == BubblePreferences.CUSTOM_BOTS) {
+                selectedBots = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     if (disclosure) {
         AlertDialog(
@@ -93,6 +152,11 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
                         prefs.edit().putBoolean(BubblePreferences.ENABLED, false).apply()
                     }
                 })
+            }
+            OverlayPermissionRow(isAr = isAr, granted = overlayGranted) {
+                if (!openOverlaySettings(context)) {
+                    Toast.makeText(context, label("تعذّر فتح إعدادات الظهور.", "Could not open overlay settings."), Toast.LENGTH_SHORT).show()
+                }
             }
             TextButton(onClick = { expanded = !expanded }) {
                 Text(if (expanded) label("إخفاء التخصيص", "Hide customization") else label("تخصيص الفقاعة", "Customize bubble"))

@@ -22,6 +22,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Handler
@@ -30,16 +31,22 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.os.PersistableBundle
 import android.text.TextUtils
+import android.text.InputType
+import android.text.InputFilter
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -49,6 +56,7 @@ import androidx.core.graphics.ColorUtils
 import com.example.BayanApplication
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.BuiltinBotAction
+import com.example.data.model.BotIconOption
 import com.example.data.model.CustomBotItem
 import com.example.data.model.TargetTranslateLanguage
 import com.example.data.model.visibleKeyboardBots
@@ -63,9 +71,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 
 private const val DOCKED_HANDLE_WIDTH_DP = 10
+private const val DOCKED_TOUCH_WIDTH_DP = 36
 private const val DRAG_LENS_SIZE_DP = 38
 private const val DOCKED_HANDLE_CORNER_DP = 8
 
@@ -83,6 +93,8 @@ class AiBubbleService : AccessibilityService() {
     private var bubble: TextView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panel: ScrollView? = null
+    private var botEditorPanel: ScrollView? = null
+    private var botSaveJob: Job? = null
     private var body: LinearLayout? = null
     private var touchingBubble = false
     private enum class OverlayState { DOCKED, DRAG_LENS, LOADING_INLINE, RESULT_INLINE }
@@ -119,8 +131,12 @@ class AiBubbleService : AccessibilityService() {
     }
     private var lastFrame: Rect? = null
     private var legacyInsets: WindowInsets? = null
-    private val updateGeometry = Runnable { styleBubble() }
+    private val updateGeometry = Runnable {
+        styleBubble()
+        updatePanelGeometry()
+    }
     private var capture: BubbleCapture? = null
+    private var undoLastApply: ((AccessibilityNodeInfo) -> Boolean)? = null
     private var work: Job? = null
     private var toolWork: Job? = null
     private val expireInline = Runnable { closeInline() }
@@ -135,8 +151,8 @@ class AiBubbleService : AccessibilityService() {
     private var connected = false
     private var languageObserver: Job? = null
 
-    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        if (!savingDock) refreshBubble()
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (!savingDock && key != BubblePreferences.CUSTOM_BOTS && key != BubblePreferences.TRANSLATION_TARGET) refreshBubble()
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -154,7 +170,8 @@ class AiBubbleService : AccessibilityService() {
                     val arabic = language == "ar"
                     if (arabic != isAr) {
                         isAr = arabic
-                        closePanel()
+                        // Keep an active form or tool panel intact while the language
+                        // preference is loaded asynchronously.
                         styleBubble()
                     }
                 }
@@ -185,6 +202,9 @@ class AiBubbleService : AccessibilityService() {
             removeBubble()
             return
         }
+        // Moving the lens can itself generate window events. Use the drag frame
+        // until release instead of triggering another layout or focus traversal.
+        if (draggingBubble) return
         // React to window changes only. Never read event text or a text-changed event.
         // Overlay changes can briefly invalidate the windows list. Recheck the source
         // before sending or editing; keep completed results available to copy.
@@ -246,8 +266,10 @@ class AiBubbleService : AccessibilityService() {
             setTypeface(typeface, Typeface.BOLD)
             elevation = dp(7).toFloat()
             setOnApplyWindowInsetsListener { _, insets ->
-                legacyInsets = insets
-                scheduleGeometryUpdate()
+                if (legacyInsets != insets) {
+                    legacyInsets = insets
+                    scheduleGeometryUpdate()
+                }
                 insets
             }
             setOnClickListener {
@@ -269,7 +291,7 @@ class AiBubbleService : AccessibilityService() {
         styleBubble()
     }
 
-    private fun styleBubble() {
+    private fun styleBubble(dragStartX: Int? = null, dragStartY: Int? = null) {
         val view = bubble ?: return
         val params = bubbleParams ?: return
         val color = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)
@@ -284,14 +306,17 @@ class AiBubbleService : AccessibilityService() {
         val rounded = dp(DOCKED_HANDLE_CORNER_DP).toFloat()
         val left = if (draggingBubble || right) rounded else 0f
         val outerRight = if (draggingBubble || !right) rounded else 0f
-        view.background = if (draggingBubble) ColorDrawable(Color.TRANSPARENT) else GradientDrawable().apply {
-            setColor(color)
-            cornerRadii = floatArrayOf(left, left, outerRight, outerRight, outerRight, outerRight, left, left)
-        }
-        view.alpha = opacity / 100f
-        val frame = screen()
-        val size = fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
+        val frame = if (dragStartX != null) lastFrame ?: screen() else screen()
         val width = dockedHandleWidth(frame)
+        val inset = (width - dp(DOCKED_HANDLE_WIDTH_DP)).coerceAtLeast(0)
+        view.background = if (draggingBubble) ColorDrawable(Color.TRANSPARENT) else InsetDrawable(
+            GradientDrawable().apply {
+                setColor(color)
+                cornerRadii = floatArrayOf(left, left, outerRight, outerRight, outerRight, outerRight, left, left)
+            }, if (right) inset else 0, 0, if (right) 0 else inset, 0
+        )
+        view.alpha = opacity / 100f
+        val size = fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
         val x = if (right) frame.right - width else frame.left
         val y = bubbleDockY(frame, size, prefs.getFloat(BubblePreferences.POSITION, .44f))
         val geometryChanged = params.width != width || params.height != size || frame != lastFrame
@@ -301,8 +326,12 @@ class AiBubbleService : AccessibilityService() {
                 lastFrame = frame
                 params.width = lensSize
                 params.height = lensSize
-                move(params, params.x, params.y, frame)
-                updateDragCenter(params)
+                if (dragStartX != null && dragStartY != null) {
+                    placeDraggedHandle(dragStartX, dragStartY, forceLayout = true)
+                } else {
+                    move(params, params.x, params.y, frame)
+                    updateDragCenter(params)
+                }
             }
             return
         }
@@ -317,10 +346,10 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun dockedHandleWidth(frame: Rect): Int =
-        minOf(dp(DOCKED_HANDLE_WIDTH_DP), frame.width().coerceAtLeast(1))
+        minOf(dp(DOCKED_TOUCH_WIDTH_DP), frame.width().coerceAtLeast(1))
 
     private fun makeDragListener(): View.OnTouchListener {
-        val dragThreshold = dp(1).coerceAtLeast(1)
+        val dragThreshold = 1f
         var downX = 0f
         var downY = 0f
         var pointer = MotionEvent.INVALID_POINTER_ID
@@ -334,13 +363,19 @@ class AiBubbleService : AccessibilityService() {
                     downY = event.rawY
                     dragMode = BubbleDragMode.LENS
                     pointer = event.getPointerId(0)
+                    v.isPressed = true
+                    // Only this small floating pointer requests unbatched touch delivery.
+                    v.requestUnbufferedDispatch(event)
+                    v.alpha *= .88f
                 }
                 MotionEvent.ACTION_MOVE -> if (event.getPointerId(0) == pointer) {
                     if (!draggingBubble && hypot(event.rawX - downX, event.rawY - downY) >= dragThreshold) {
                         closeInline()
                         closePanel()
+                        handler.removeCallbacks(updateGeometry)
+                        handler.removeCallbacks(checkEditorFocus)
                         state = OverlayState.DRAG_LENS
-                        styleBubble()
+                        styleBubble(event.rawX.toInt(), event.rawY.toInt())
                     }
                     if (draggingBubble) {
                         placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
@@ -351,18 +386,23 @@ class AiBubbleService : AccessibilityService() {
                 }
                 MotionEvent.ACTION_UP -> {
                     touchingBubble = false
+                    v.isPressed = false
                     if (draggingBubble && event.getPointerId(0) == pointer) {
                         placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
                         endDrag()
                         snapToEdge(dragX, dragY)
                         inspectDrop(dragX, dragY)
-                    } else if (event.getPointerId(0) == pointer) v.performClick()
+                    } else {
+                        stopRecognitionPulse()
+                        if (event.getPointerId(0) == pointer) v.performClick()
+                    }
                     pointer = MotionEvent.INVALID_POINTER_ID
                 }
                 MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
                     pointer = MotionEvent.INVALID_POINTER_ID
                     touchingBubble = false
                     val wasDragging = draggingBubble
+                    v.isPressed = false
                     endDrag()
                     // Cancellation may lack valid event coordinates; use the last displayed handle center.
                     if (wasDragging) snapToEdge(dragX, dragY)
@@ -372,12 +412,15 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun placeDraggedHandle(x: Int, y: Int) {
+    private fun placeDraggedHandle(x: Int, y: Int, forceLayout: Boolean = false) {
         val params = bubbleParams ?: return
-        val frame = screen()
+        // Initialized by styleBubble when drag starts; updated only for actual inset changes.
+        val frame = lastFrame ?: return
         val above = y - dp(18) - params.height
         val top = if (above >= frame.top) above else y + dp(18)
-        move(params, x - params.width / 2, top, frame)
+        val left = (x - params.width / 2).coerceIn(frame.left, (frame.right - params.width).coerceAtLeast(frame.left))
+        val clampedTop = top.coerceIn(frame.top, (frame.bottom - params.height).coerceAtLeast(frame.top))
+        if (forceLayout || left != params.x || clampedTop != params.y) move(params, left, clampedTop, frame)
         updateDragCenter(params)
     }
 
@@ -403,6 +446,15 @@ class AiBubbleService : AccessibilityService() {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
+        private var glass: RadialGradient? = null
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            val radius = minOf(w, h) * .30f
+            glass = if (radius > 0) RadialGradient(w / 2f - radius * .35f, h / 2f - radius * .48f,
+                radius * 1.65f, intArrayOf(0xCC91ADB8.toInt(), 0xE6263941.toInt(), 0xF20B1419.toInt()),
+                floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP) else null
+        }
+
         var lensVisible = false
             set(value) { field = value; invalidate() }
         var lensBlocked = false
@@ -433,9 +485,7 @@ class AiBubbleService : AccessibilityService() {
 
             // A translucent dark lens with a soft highlight, inside the colored rim.
             lensPaint.style = Paint.Style.FILL
-            lensPaint.shader = RadialGradient(cx - radius * .35f, cy - radius * .48f,
-                radius * 1.65f, intArrayOf(0xCC91ADB8.toInt(), 0xE6263941.toInt(), 0xF20B1419.toInt()),
-                floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP)
+            lensPaint.shader = glass
             canvas.drawCircle(cx, cy, radius, lensPaint)
             lensPaint.shader = null
             lensPaint.style = Paint.Style.STROKE
@@ -584,6 +634,7 @@ class AiBubbleService : AccessibilityService() {
         runCatching { root()?.let(block) }.getOrNull()
 
     private fun removeBubble() {
+        undoLastApply = null
         dockAnimation?.cancel()
         dockAnimation = null
         handler.removeCallbacks(checkEditorFocus)
@@ -606,26 +657,48 @@ class AiBubbleService : AccessibilityService() {
         val frame = screen()
         val target = source.boundsInScreen
         val multiline = source.text.contains('\n') || source.text.length > 75
-        val width = target.width().coerceAtLeast(dp(72)).coerceAtMost(frame.width().coerceAtLeast(1))
-        val height = (if (multiline) target.height().coerceIn(dp(60), dp(160)) else dp(36))
+        val width = target.width().coerceAtLeast(dp(if (toolLoading) 72 else 120))
+            .coerceAtMost(frame.width().coerceAtLeast(1))
+        val height = (if (multiline) target.height().coerceIn(dp(60), dp(160))
+            else dp(if (toolLoading) 36 else 48))
             .coerceAtMost(frame.height().coerceAtLeast(1))
         val params = windowParams(width, height).apply {
             flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
             x = target.left.coerceIn(frame.left, (frame.right - width).coerceAtLeast(frame.left))
             y = target.top.coerceIn(frame.top, (frame.bottom - height).coerceAtLeast(frame.top))
         }
-        val view = InlineResultView(this, showsSource = !toolLoading).apply {
+        val actionSize = minOf(dp(48), width / 2, height).coerceAtLeast(1)
+        val view = InlineResultView(this, showsSource = !toolLoading).apply preview@ {
             background = shape(cardColor, if (multiline) 14 else 50)
             clipToOutline = true
-            setTextColor(this@AiBubbleService.textColor)
-            setPadding(dp(10), dp(3), dp(10), dp(3))
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-            maxLines = if (multiline) 4 else 1
-            ellipsize = TextUtils.TruncateAt.END
+            layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            sourceText.apply {
+                setTextColor(this@AiBubbleService.textColor)
+                setPadding(dp(10), dp(3), dp(6), dp(3))
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                maxLines = if (multiline) 4 else 1
+                ellipsize = TextUtils.TruncateAt.END
+                if (toolLoading) text = wording("جارٍ التحميل… ✕", "Loading… ✕")
+            }
+            addView(sourceText, FrameLayout.LayoutParams(-1, -1).apply {
+                if (!toolLoading) marginEnd = actionSize
+            })
+            if (!toolLoading) {
+                val copyButton = ImageButton(this@AiBubbleService).apply {
+                    setImageResource(com.example.R.drawable.ic_archive_copy)
+                    setColorFilter(this@AiBubbleService.textColor)
+                    setBackgroundColor(Color.TRANSPARENT)
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    contentDescription = wording("نسخ النص الأصلي", "Copy original text")
+                    setOnClickListener {
+                        if (inlineView === this@preview && copy(source.text, original = true)) closeInline()
+                    }
+                }
+                addView(copyButton, FrameLayout.LayoutParams(actionSize, actionSize, Gravity.END or Gravity.CENTER_VERTICAL))
+            }
             contentDescription = if (toolLoading) wording("جارٍ تجهيز النتيجة، اضغط للإلغاء", "Preparing the result, tap to cancel")
-            else wording("جارٍ قراءة النص", "Reading text")
-            if (toolLoading) text = wording("جارٍ التحميل… ✕", "Loading… ✕")
+                else wording("فتح أدوات الكتابة", "Open writing tools")
             setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) { closeInline(); true } else false
             }
@@ -642,9 +715,8 @@ class AiBubbleService : AccessibilityService() {
             if (inlineView === view) {
                 shimmer?.cancel()
                 shimmer = null
-                view.shimmerPosition = -1f
-                view.text = source.text
-                view.contentDescription = null
+                view.sourceText.shimmerPosition = -1f
+                view.sourceText.text = source.text
                 state = OverlayState.RESULT_INLINE
                 revealInline = null
             }
@@ -655,7 +727,7 @@ class AiBubbleService : AccessibilityService() {
             shimmer = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = if (toolLoading) 360 else 180
                 if (toolLoading) repeatCount = ValueAnimator.INFINITE
-                addUpdateListener { view.shimmerPosition = it.animatedValue as Float }
+                addUpdateListener { view.sourceText.shimmerPosition = it.animatedValue as Float }
                 start()
             }
             if (!toolLoading) handler.postDelayed(reveal, 180)
@@ -679,7 +751,11 @@ class AiBubbleService : AccessibilityService() {
         if (state == OverlayState.LOADING_INLINE || state == OverlayState.RESULT_INLINE) state = OverlayState.DOCKED
     }
 
-    private class InlineResultView(context: Context, val showsSource: Boolean) : TextView(context) {
+    private class InlineResultView(context: Context, val showsSource: Boolean) : FrameLayout(context) {
+        val sourceText = ShimmerTextView(context)
+    }
+
+    private class ShimmerTextView(context: Context) : TextView(context) {
         private val paint = Paint()
         var shimmerPosition = -1f
             set(value) { field = value; invalidate() }
@@ -705,7 +781,7 @@ class AiBubbleService : AccessibilityService() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(16), dp(10), dp(16), dp(14))
+            setPadding(dp(12), dp(8), dp(12), dp(10))
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -715,8 +791,8 @@ class AiBubbleService : AccessibilityService() {
             addView(content)
         }
         val frame = screen()
-        val height = minOf(dp(520), frame.height() * 2 / 3)
-        val width = minOf(dp(560), frame.width())
+        val height = minOf(dp(480), frame.height() * 2 / 3)
+        val width = minOf(dp(420), frame.width())
         val params = windowParams(width, height)
         params.x = frame.left + (frame.width() - width) / 2
         params.y = frame.bottom - height
@@ -731,8 +807,26 @@ class AiBubbleService : AccessibilityService() {
         showTools(lensMiss)
     }
 
+    private fun updatePanelGeometry() {
+        val view = panel ?: return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val frame = screen()
+        val width = minOf(dp(420), frame.width().coerceAtLeast(1))
+        val height = minOf(dp(480), (frame.height() * 2 / 3).coerceAtLeast(1))
+        val x = frame.left + (frame.width() - width) / 2
+        val y = frame.bottom - height
+        if (params.width != width || params.height != height || params.x != x || params.y != y) {
+            params.width = width
+            params.height = height
+            params.x = x
+            params.y = y
+            runCatching { wm.updateViewLayout(view, params) }
+        }
+    }
+
     private fun closePanel() {
         handler.removeCallbacks(expire)
+        leaveBotEditor()
         work?.cancel()
         work = null
         capture = null
@@ -809,6 +903,22 @@ class AiBubbleService : AccessibilityService() {
 
     private fun showTools(lensMiss: Boolean = false) {
         resetBody(wording("أدوات الكتابة", "Writing tools"))
+        undoLastApply?.let { undo ->
+            actions(listOf(wording("تراجع عن التطبيق", "Undo last apply") to {
+                val restored = runCatching { root()?.let(undo) == true }.getOrDefault(false)
+                undoLastApply = null
+                if (restored) closePanel()
+                else {
+                    showTools(lensMiss)
+                    notifyUser(wording("تغيّر الحقل؛ تعذّر التراجع.", "The field changed; could not undo."))
+                }
+            }))
+        }
+        val settings = mutableListOf<Pair<String, () -> Unit>>(wording("إضافة بوت للأدوات", "Add bots to tools") to ::showBotSelection)
+        val selected = prefs.getStringSet(BubblePreferences.TOOLS, BubblePreferences.defaultTools).orEmpty()
+        if (BuiltinBotAction.TRANSLATE.id in selected) {
+            settings += wording("لغة الترجمة الثابتة", "Fixed translation language") to { showLanguages(pin = true) }
+        }
         val item = capture
         if (item == null) {
             message(
@@ -822,33 +932,40 @@ class AiBubbleService : AccessibilityService() {
             }))
         } else {
             preview(item.text, if (item.canApply) wording("النص القابل للتحرير", "Editable text") else wording("النص الأصلي", "Original text"))
-            actions(listOf(wording("نسخ الأصل", "Copy original") to {
-                if (copy(item.text, original = true)) closePanel()
-            }))
         }
-        actions(listOf(wording("⌖  عدسة النص", "⌖  Text lens") to {
+        val quick = mutableListOf<Pair<String, () -> Unit>>()
+        if (item != null) quick += wording("نسخ الأصل", "Copy original") to {
+            if (copy(item.text, original = true)) closePanel()
+        }
+        quick += wording("⌖  عدسة النص", "⌖  Text lens") to {
             closePanel()
             notifyUser(wording("اسحب الفقاعة ثم أفلتها فوق النص", "Drag the bubble and release over text"))
-        }))
-        if (item == null) return
+        }
+        actions(quick)
+        if (item == null) {
+            sectionTitle(wording("التخصيص", "Customize"))
+            actions(listOf(wording("إنشاء بوت", "Create bot") to ::showBotEditor) + settings)
+            return
+        }
 
-        val selected = prefs.getStringSet(BubblePreferences.TOOLS, BubblePreferences.defaultTools).orEmpty()
+        sectionTitle(wording("الأدوات", "Tools"))
         val buttons = BuiltinBotAction.entries.filter { it.id in selected }.map { action ->
             val name = wording(action.labelAr, action.labelEn)
             name to {
-                if (action == BuiltinBotAction.TRANSLATE) showLanguages() else runTool(action = action)
+                if (action == BuiltinBotAction.TRANSLATE) translateFromTools() else runTool(action = action)
             }
         }.toMutableList()
         BubbleExtraTool.entries.filter { it.id in selected }.forEach { tool ->
             val name = wording(tool.ar, tool.en)
             buttons += name to { runTool(bot = CustomBotItem(name = name, prompt = tool.prompt)) }
         }
-        actions(buttons)
+        actions(buttons, columns = if (screen().width() >= dp(320)) 3 else 2)
+        sectionTitle(wording("بوتاتي والتخصيص", "My bots and settings"))
+        actions(listOf(wording("إنشاء بوت", "Create bot") to ::showBotEditor) + settings)
         val selectedBots = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()
         if (selectedBots.isNotEmpty()) {
             loadPanel {
-                val repo = app.bayanRepository
-                val bots = visibleKeyboardBots(repo.customBots.first(), repo.botGroups.first())
+                val bots = loadVisibleBots()
                 if (capture !== item || panel == null) return@loadPanel
                 actions(bots.filter { it.id.toString() in selectedBots }.map { bot ->
                     bot.name to { runTool(bot = bot) }
@@ -857,15 +974,196 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun showLanguages() {
+    private suspend fun loadVisibleBots(): List<CustomBotItem> = withContext(Dispatchers.IO) {
+        val repo = app.bayanRepository
+        visibleKeyboardBots(repo.customBots.first(), repo.botGroups.first())
+    }
+
+    private fun sectionTitle(title: String) {
+        body?.addView(textView(title, 13, bold = true).apply {
+            setPadding(dp(3), dp(10), dp(3), dp(2))
+        })
+    }
+
+    /** The editor alone takes focus, so normal tool panels keep the original app focused. */
+    private fun enterBotEditor(): Boolean {
+        val view = panel ?: return false
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return false
+        val oldFlags = params.flags
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        if (runCatching { wm.updateViewLayout(view, params) }.isFailure) {
+            params.flags = oldFlags
+            return false
+        }
+        botEditorPanel = view
+        return true
+    }
+
+    private fun leaveBotEditor() {
+        val view = botEditorPanel ?: return
+        botEditorPanel = null
+        runCatching {
+            val imm = getSystemService(InputMethodManager::class.java)
+            imm.hideSoftInputFromWindow(view.windowToken, 0)
+            view.clearFocus()
+            val params = view.layoutParams as WindowManager.LayoutParams
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            wm.updateViewLayout(view, params)
+        }
+    }
+
+    private fun showBotEditor() {
+        if (botSaveJob?.isActive == true) {
+            notifyUser(wording("جارٍ حفظ البوت", "Saving bot"))
+            return
+        }
+        val activePanel = panel ?: return
+        work?.cancel()
+        if (!enterBotEditor()) {
+            notifyUser(wording("تعذّر فتح محرر البوت.", "Could not open the bot editor."))
+            return
+        }
+        resetBody(wording("إنشاء بوت", "Create bot"))
+        fun input(hintText: String, multiline: Boolean): EditText = EditText(this).apply {
+            hint = hintText
+            contentDescription = hintText
+            setTextColor(this@AiBubbleService.textColor)
+            setHintTextColor(ColorUtils.setAlphaComponent(this@AiBubbleService.textColor, 150))
+            textSize = 15f
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = shape(cardColor, 12)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0
+            gravity = Gravity.TOP or Gravity.START
+            minLines = if (multiline) 3 else 1
+            maxLines = if (multiline) 6 else 1
+            filters = arrayOf(InputFilter.LengthFilter(if (multiline) 8000 else 100))
+        }
+        val name = input(wording("اسم البوت", "Bot name"), false)
+        val prompt = input(wording("تعليمات البوت", "Bot instructions"), true)
+        body?.addView(name, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(5), 0, dp(5)) })
+        body?.addView(prompt, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(5), 0, dp(5)) })
+        val row = LinearLayout(this)
+        val save = button(wording("حفظ وإضافة", "Save and add")) {}
+        save.setOnClickListener {
+            val botName = name.text.toString().trim()
+            val instructions = prompt.text.toString().trim()
+            if (botName.isBlank()) { name.error = wording("أدخل اسم البوت", "Enter a bot name"); return@setOnClickListener }
+            if (instructions.isBlank()) { prompt.error = wording("أدخل تعليمات البوت", "Enter bot instructions"); return@setOnClickListener }
+            if (botSaveJob?.isActive == true) return@setOnClickListener
+            save.isEnabled = false
+            // Persist the selection even if the panel is closed while the database writes.
+            botSaveJob = scope.launch {
+                try {
+                    val id = app.bayanRepository.saveCustomBot(
+                        name = botName, prompt = instructions, iconOption = BotIconOption.BOT_CHAT,
+                        isPinnedToToolbar = false
+                    )
+                    val selected = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()
+                    prefs.edit().putStringSet(BubblePreferences.CUSTOM_BOTS, selected + id.toString()).apply()
+                    if (panel === activePanel && botEditorPanel === activePanel) {
+                        leaveBotEditor()
+                        showTools()
+                        notifyUser(wording("أُضيف البوت إلى الأدوات", "Bot added to tools"))
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (panel === activePanel && botEditorPanel === activePanel) {
+                        save.isEnabled = true
+                        notifyUser(wording("تعذّر حفظ البوت.", "Could not save bot."))
+                    }
+                }
+            }
+        }
+        row.addView(save, LinearLayout.LayoutParams(0, dp(48), 1f))
+        row.addView(button(wording("إلغاء", "Cancel")) {
+            leaveBotEditor()
+            showTools()
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+        body?.addView(row)
+        name.requestFocus()
+        name.post { if (botEditorPanel === activePanel) getSystemService(InputMethodManager::class.java).showSoftInput(name, InputMethodManager.SHOW_IMPLICIT) }
+    }
+
+    private fun showBotSelection() {
+        val activePanel = panel ?: return
+        work?.cancel()
+        fun render(bots: List<CustomBotItem>?) {
+            resetBody(wording("بوتات أدوات الكتابة", "Writing tool bots"))
+            actions(listOf(wording("تم", "Done") to { work?.cancel(); showTools() }))
+            when {
+                bots == null -> message(wording("جارٍ تحميل البوتات…", "Loading bots…"))
+                bots.isEmpty() -> message(wording("أضف بوتًا مخصصًا أو أظهره في تطبيق بيان.", "Add or unhide a custom bot in the Bayan app."))
+                else -> {
+                    val selected = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty()
+                    actions(bots.map { bot ->
+                        val id = bot.id.toString()
+                        val included = id in selected
+                        (if (included) "✓ " else "+ ") + bot.name to {
+                            val updated = if (included) selected - id else selected + id
+                            prefs.edit().putStringSet(BubblePreferences.CUSTOM_BOTS, updated).apply()
+                            render(bots)
+                        }
+                    })
+                }
+            }
+        }
+        render(null)
+        loadPanel {
+            val bots = loadVisibleBots()
+            if (panel === activePanel) render(bots)
+        }
+    }
+
+    private fun translateFromTools() {
         val item = capture ?: return
+        val code = prefs.getString(BubblePreferences.TRANSLATION_TARGET, null)
+        if (code == null) {
+            showLanguages()
+            return
+        }
+        val builtin = TargetTranslateLanguage.entries.firstOrNull { it.code == code }
+        if (builtin != null) {
+            runTool(action = BuiltinBotAction.TRANSLATE, target = builtin)
+            return
+        }
+        val activePanel = panel ?: return
+        work?.cancel()
+        loadPanel {
+            val language = app.settingsRepository.customTranslationLanguagesFlow.first().firstOrNull { it.code == code }
+            if (panel !== activePanel || capture !== item) return@loadPanel
+            if (language != null) runTool(action = BuiltinBotAction.TRANSLATE, target = language)
+            else {
+                prefs.edit().remove(BubblePreferences.TRANSLATION_TARGET).apply()
+                showLanguages()
+            }
+        }
+    }
+
+    private fun showLanguages(pin: Boolean = false) {
+        val activePanel = panel ?: return
+        if (!pin && capture == null) return
         work?.cancel()
         fun showChoices(languages: List<TargetTranslateLanguage>) {
-            resetBody(wording("لغة الترجمة", "Translation language"))
+            resetBody(if (pin) wording("لغة الترجمة الثابتة", "Fixed translation language")
+                else wording("لغة الترجمة", "Translation language"))
             actions(listOf(wording("رجوع", "Back") to { work?.cancel(); showTools() }))
+            val fixed = prefs.getString(BubblePreferences.TRANSLATION_TARGET, null)
+            if (pin) actions(listOf(wording("اسأل في كل مرة", "Ask every time") to {
+                prefs.edit().remove(BubblePreferences.TRANSLATION_TARGET).apply()
+                work?.cancel()
+                showTools()
+            }))
             actions(languages.distinctBy { it.code }.map { language ->
-                "${language.flagEmoji} ${wording(language.labelAr, language.labelEn)}" to {
-                    runTool(action = BuiltinBotAction.TRANSLATE, target = language)
+                val mark = if (pin && language.code == fixed) "✓ " else ""
+                "$mark${language.flagEmoji} ${wording(language.labelAr, language.labelEn)}" to {
+                    if (pin) {
+                        prefs.edit().putString(BubblePreferences.TRANSLATION_TARGET, language.code).apply()
+                        work?.cancel()
+                        showTools()
+                    } else runTool(action = BuiltinBotAction.TRANSLATE, target = language)
                 }
             })
         }
@@ -874,7 +1172,7 @@ class AiBubbleService : AccessibilityService() {
             val settings = app.settingsRepository
             val config = settings.aiConfigFlow.first()
             val custom = settings.customTranslationLanguagesFlow.first()
-            if (capture !== item || panel == null) return@loadPanel
+            if (panel !== activePanel) return@loadPanel
             showChoices(listOf(config.defaultTargetLanguage) + TargetTranslateLanguage.quickChoices +
                 custom + TargetTranslateLanguage.entries)
         }
@@ -933,13 +1231,6 @@ class AiBubbleService : AccessibilityService() {
     private fun showToolResult(item: BubbleCapture, result: String) {
         closeInline()
         val frame = screen()
-        val width = item.boundsInScreen.width().coerceAtLeast(dp(240)).coerceAtMost(frame.width().coerceAtLeast(1))
-        val height = minOf(dp(200), frame.height().coerceAtLeast(1))
-        val params = windowParams(width, height).apply {
-            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-            x = item.boundsInScreen.left.coerceIn(frame.left, (frame.right - width).coerceAtLeast(frame.left))
-            y = item.boundsInScreen.top.coerceIn(frame.top, (frame.bottom - height).coerceAtLeast(frame.top))
-        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
@@ -960,33 +1251,35 @@ class AiBubbleService : AccessibilityService() {
         }
         val controls = LinearLayout(this)
         fun addControl(view: View) {
-            controls.addView(view, LinearLayout.LayoutParams(0, -2, 1f))
+            controls.addView(view, LinearLayout.LayoutParams(-2, -2))
         }
         addControl(button(wording("نسخ", "Copy")) { copy(result) })
         if (item.canApply) {
-            var undo: ((AccessibilityNodeInfo) -> Boolean)? = null
-            val undoButton = button(wording("تراجع", "Undo")) {
-                val restored = runCatching { root()?.let { undo?.invoke(it) } == true }.getOrDefault(false)
-                if (restored) closeInline()
-                else notifyUser(wording("تغيّر الحقل؛ تعذّر التراجع.", "The field changed; could not undo."))
-            }.apply { isEnabled = false }
-            val applyButton = button(wording("تطبيق", "Apply")) {}.apply {
-                setOnClickListener {
-                    undo = runCatching { root()?.let { item.applyWithUndo(it, result) } }.getOrNull()
-                    if (undo != null) {
-                        isEnabled = false
-                        undoButton.isEnabled = true
-                    } else notifyUser(wording("تغيّر الحقل. يمكنك نسخ النتيجة.", "The field changed. You can copy the result."))
-                }
-            }
-            addControl(applyButton)
-            addControl(undoButton)
+            addControl(button(wording("تطبيق", "Apply")) {
+                val undo = runCatching { root()?.let { item.applyWithUndo(it, result) } }.getOrNull()
+                if (undo != null) {
+                    undoLastApply = undo
+                    closeInline()
+                    closePanel()
+                } else notifyUser(wording("تغيّر الحقل. يمكنك نسخ النتيجة.", "The field changed. You can copy the result."))
+            })
         }
         content.addView(controls)
         content.addView(textView(result, 16).apply {
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             setPadding(dp(8), dp(5), dp(8), dp(5))
         })
+        val maxWidth = minOf(dp(360), frame.width().coerceAtLeast(1))
+        val maxHeight = minOf(dp(200), frame.height().coerceAtLeast(1))
+        card.measure(View.MeasureSpec.makeMeasureSpec(maxWidth, View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST))
+        val width = card.measuredWidth.coerceIn(1, maxWidth)
+        val height = card.measuredHeight.coerceIn(1, maxHeight)
+        val params = windowParams(width, height).apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            x = item.boundsInScreen.left.coerceIn(frame.left, (frame.right - width).coerceAtLeast(frame.left))
+            y = item.boundsInScreen.top.coerceIn(frame.top, (frame.bottom - height).coerceAtLeast(frame.top))
+        }
         if (runCatching { wm.addView(card, params) }.isFailure) {
             finishToolError(wording("تعذّر عرض النتيجة.", "Could not display the result."))
             return
@@ -1044,23 +1337,26 @@ class AiBubbleService : AccessibilityService() {
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = shape(cardColor, 14)
-            maxLines = 5
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            setOnClickListener { maxLines = if (maxLines == 5) Int.MAX_VALUE else 5 }
+            setOnClickListener { maxLines = if (maxLines == 2) Int.MAX_VALUE else 2 }
         }, LinearLayout.LayoutParams(-1, -2))
-        message(wording("اضغط على النص لتوسيعه", "Tap the text to expand it"))
+
     }
 
-    private fun actions(items: List<Pair<String, () -> Unit>>) {
+    private fun actions(items: List<Pair<String, () -> Unit>>, columns: Int = 2) {
         val content = body ?: return
-        items.chunked(2).forEach { group ->
+        items.chunked(columns).forEach { group ->
             val row = LinearLayout(this)
             group.forEach { (title, click) ->
-                row.addView(button(title, click), LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    setMargins(dp(3), dp(4), dp(3), dp(2))
+                row.addView(button(title, click).apply {
+                    textSize = if (columns > 2) 12f else 13f
+                    maxLines = 2
+                }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    setMargins(dp(3), dp(3), dp(3), dp(2))
                 })
             }
-            if (group.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
+            repeat(columns - group.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f)) }
             content.addView(row, LinearLayout.LayoutParams(-1, -2))
         }
     }
