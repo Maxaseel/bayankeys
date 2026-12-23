@@ -110,26 +110,23 @@ class BayanInputMethodService :
     private val vaultRequired get() = vaultConfig.value?.enabled
     private val vaultAuthenticating = MutableStateFlow(false)
     private val vaultAuthFailed = MutableStateFlow(false)
-    private val vaultUnlocked = MutableStateFlow(false)
+    private val vaultSession by lazy { com.example.util.VaultSession(serviceScope) }
+    private val vaultUnlocked get() = vaultSession.unlocked
     private val vaultUnlockSeconds = MutableStateFlow(60)
-    private var vaultOpenedAt: Long? = null
-    private var vaultRelockJob: Job? = null
 
-    private fun relockVault() {
-        vaultRelockJob?.cancel()
-        vaultRelockJob = null
-        vaultOpenedAt = null
-        vaultUnlocked.value = false
-    }
+    private fun relockVault() = vaultSession.lock()
 
     private fun scheduleVaultRelock() {
-        vaultRelockJob?.cancel()
-        val openedAt = vaultOpenedAt ?: return
-        val remaining = vaultRemainingMillis(openedAt, SystemClock.elapsedRealtime(), vaultUnlockSeconds.value)
-        if (remaining == 0L) relockVault()
-        else vaultRelockJob = serviceScope.launch {
-            delay(remaining)
-            relockVault()
+        if (editorVisible && keyboardState.value.panel == KeyboardPanel.PASSWORDS) vaultSession.enter()
+        else vaultSession.leave()
+    }
+
+    private val vaultScreenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> { cancelVaultRequest(); vaultSetup.value = false; vaultSession.screenOff() }
+                Intent.ACTION_SCREEN_ON -> vaultSession.screenOn()
+            }
         }
     }
 
@@ -190,9 +187,10 @@ class BayanInputMethodService :
     }
 
     private fun grantVaultAccess() {
-        vaultOpenedAt = SystemClock.elapsedRealtime()
-        vaultUnlocked.value = true
-        scheduleVaultRelock()
+        if (editorVisible && keyboardState.value.panel == KeyboardPanel.PASSWORDS) {
+            vaultSession.enter()
+            vaultSession.approve()
+        }
     }
 
     private fun saveVaultMethod(encoded: String) {
@@ -275,6 +273,14 @@ class BayanInputMethodService :
         super.onCreate()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        ContextCompat.registerReceiver(this, vaultScreenReceiver, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) vaultSession.screenOff()
+        serviceScope.launch {
+            keyboardState.collectLatest { scheduleVaultRelock() }
+        }
 
         serviceScope.launch {
             settings.vaultLockFlow.collectLatest {
@@ -283,11 +289,13 @@ class BayanInputMethodService :
                     cancelVaultRequest()
                 }
                 vaultConfig.value = it
+                vaultSession.bind(it)
             }
         }
         serviceScope.launch {
             settings.vaultUnlockSecondsFlow.collectLatest {
                 vaultUnlockSeconds.value = it
+                vaultSession.setDuration(it)
                 scheduleVaultRelock()
             }
         }
@@ -388,6 +396,8 @@ class BayanInputMethodService :
                 val vaultLock = lockConfig?.enabled
                 val choosingVaultLock by vaultSetup.collectAsState()
                 val unlocked by vaultUnlocked.collectAsState()
+                val vaultGenerationState by vaultSession.generation.collectAsState()
+                val vaultGeneration = vaultGenerationState
                 val passwordEntries = if (state.panel == KeyboardPanel.PASSWORDS && (vaultLock == false || unlocked))
                     repository.passwordEntries.collectAsState(initial = emptyList()).value else emptyList()
                 val authenticating by vaultAuthenticating.collectAsState()
@@ -432,7 +442,7 @@ class BayanInputMethodService :
                                     isAr = isArabic,
                                     onClose = { vaultSetup.value = false },
                                     onSaved = { encoded ->
-                                        if (target != null && target == vaultTarget() && editorVisible)
+                                        if (target != null && target == vaultTarget() && editorVisible && vaultSession.generation.value == vaultGeneration)
                                             saveVaultMethod(encoded)
                                     }
                                 )
@@ -446,16 +456,19 @@ class BayanInputMethodService :
                                     },
                                     externalBusy = authenticating,
                                     externalFailed = authFailed,
-                                    onSystemPrompt = { disable, recovery -> unlockVault(lockChange = if (recovery) true else false.takeIf { disable }) },
+                                    onSystemPrompt = { disable, recovery ->
+                                        if (vaultSession.generation.value == vaultGeneration)
+                                            unlockVault(lockChange = if (recovery) true else false.takeIf { disable })
+                                    },
                                     onRecovered = {
-                                        if (target != null && target == vaultTarget() && editorVisible) vaultSetup.value = true
+                                        if (target != null && target == vaultTarget() && editorVisible && vaultSession.generation.value == vaultGeneration) vaultSetup.value = true
                                     },
                                     onDisable = {
-                                        if (target != null && target == vaultTarget() && editorVisible)
+                                        if (target != null && target == vaultTarget() && editorVisible && vaultSession.generation.value == vaultGeneration)
                                             serviceScope.launch { settings.setVaultLock(false, null) }
                                     },
                                     onApproved = {
-                                        if (target != null && target == vaultTarget() && editorVisible) grantVaultAccess()
+                                        if (target != null && target == vaultTarget() && editorVisible && vaultSession.generation.value == vaultGeneration) grantVaultAccess()
                                     }
                                 )
                             }
@@ -473,7 +486,10 @@ class BayanInputMethodService :
                             serviceScope.launch { settings.setVaultUnlockSeconds(seconds) }
                     },
                     onPasswordInserted = {
-                        if (vaultRequired == true) keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.KEYS)
+                        if (vaultRequired == true) {
+                            vaultSession.leave()
+                            keyboardState.value = keyboardState.value.copy(panel = KeyboardPanel.KEYS)
+                        }
                     },
                     customBots = com.example.data.model.visibleKeyboardBots(customBots, botGroups),
                     botGroups = botGroups.filter { it.isVisible },
@@ -561,6 +577,7 @@ class BayanInputMethodService :
                     onSelectTranslateTarget = ::selectTranslateTarget,
                     onUndoAiClick = ::handleUndoAi,
                     onPanelChange = { panel ->
+                        if (panel == KeyboardPanel.PASSWORDS && editorVisible) vaultSession.enter() else vaultSession.leave()
                         if (panel != KeyboardPanel.PASSWORDS) {
                             cancelVaultRequest()
                             vaultSetup.value = false
@@ -598,6 +615,21 @@ class BayanInputMethodService :
                     onClipboardSearchQueryChange = { query ->
                         keyboardState.value = keyboardState.value.copy(clipboardSearchQuery = query)
                     },
+                    notes = if (state.panel == KeyboardPanel.NOTES) {
+                        val flow = androidx.compose.runtime.remember { app.database.bayanDao().observeNotes() }
+                        flow.collectAsState<List<com.example.data.local.NoteEntity>, List<com.example.data.local.NoteEntity>?>(initial = null).value
+                    } else null,
+                    noteFolders = if (state.panel == KeyboardPanel.NOTES) {
+                        val flow = androidx.compose.runtime.remember { app.database.bayanDao().observeNoteFolders() }
+                        flow.collectAsState(initial = emptyList()).value
+                    } else emptyList(),
+                    savedThemes = if (state.panel == KeyboardPanel.THEMES)
+                        settings.userKeyboardThemesFlow.collectAsState(initial = emptyList()).value else emptyList(),
+                    onApplyKeyboardPreset = { preset -> serviceScope.launch { settings.applyThemePreset(preset) } },
+                    onApplySavedTheme = { theme -> serviceScope.launch { settings.applyUserKeyboardTheme(theme) } },
+                    onUseSystemKeyboardTheme = { serviceScope.launch { settings.setThemeMode(com.example.data.model.ThemeMode.SYSTEM) } },
+                    onToggleKeyBorders = { serviceScope.launch { settings.updateCustomThemeColors(showBorders = !themeConfig.showKeyBorders) } },
+                    onOpenKeyboardDestination = ::openKeyboardDestination,
                     onOpenSettings = ::openCompanionSettings
                 )
                 }
@@ -718,6 +750,7 @@ class BayanInputMethodService :
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         editorVisible = false
+        vaultSession.leave()
         stopVoiceListening()
         stopGradualPaste()
         commitCurrentWordToDictionary()
@@ -725,6 +758,8 @@ class BayanInputMethodService :
     }
 
     override fun onDestroy() {
+        unregisterReceiver(vaultScreenReceiver)
+        relockVault()
         cancelVaultRequest()
         stopVoiceListening()
         stopGradualPaste()
@@ -2317,6 +2352,13 @@ class BayanInputMethodService :
         val now = SystemClock.uptimeMillis()
         ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, metaState))
         ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, metaState))
+    }
+
+    private fun openKeyboardDestination(destination: KeyboardDestination) {
+        startActivity(Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_KEYBOARD_DESTINATION, destination.name)
+        })
     }
 
     private fun openCompanionSettings() {

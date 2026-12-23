@@ -51,6 +51,22 @@ class BubbleSizeSettingsTest {
     @Before fun reset() { BubblePreferences.get(context).edit().clear().commit() }
     @After fun cleanup() { BubblePreferences.get(context).edit().clear().commit() }
 
+    @Test fun lensIconColorsCanReturnToDefault() {
+        val prefs = BubblePreferences.get(context)
+        compose.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    BubbleSettingsCard(isAr = false, bots = emptyList(), openBots = {})
+                }
+            }
+        }
+        compose.onNodeWithText("Bubble settings").performClick()
+        compose.onNodeWithTag("lens_icons_colored").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(prefs.getBoolean(BubblePreferences.COLORED_CARD_ICONS, false)) }
+        compose.onNodeWithTag("lens_icons_default").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(!prefs.contains(BubblePreferences.COLORED_CARD_ICONS)) }
+    }
+
     @Test fun previewBotSelectionIsIndependentAndPersists() {
         val prefs = BubblePreferences.get(context)
         var visible by mutableStateOf(true)

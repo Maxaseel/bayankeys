@@ -143,6 +143,7 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
     var size by remember { mutableIntStateOf(BubblePreferences.size(prefs)) }
     var opacity by remember { mutableIntStateOf(prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity)) }
     var tools by remember { mutableStateOf(prefs.getStringSet(BubblePreferences.TOOLS, BubblePreferences.defaultTools).orEmpty().toSet()) }
+    var coloredCardIcons by remember(prefs) { mutableStateOf(prefs.getBoolean(BubblePreferences.COLORED_CARD_ICONS, false)) }
     var selectedBots by remember { mutableStateOf(prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()) }
     var previewBots by remember { mutableStateOf(prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()).orEmpty().toSet()) }
 
@@ -231,6 +232,17 @@ internal fun BubbleSettingsCard(isAr: Boolean, bots: List<CustomBotItem>, openBo
                             Box(Modifier.size(14.dp).background(Color(argb), CircleShape))
                         })
                     }
+                }
+                Text(label("أيقونات بطاقات العدسة", "Lens card icons"), style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !coloredCardIcons, onClick = {
+                        coloredCardIcons = false
+                        prefs.edit().remove(BubblePreferences.COLORED_CARD_ICONS).apply()
+                    }, label = { Text(label("افتراضية", "Default")) }, modifier = Modifier.testTag("lens_icons_default"))
+                    FilterChip(selected = coloredCardIcons, onClick = {
+                        coloredCardIcons = true
+                        prefs.edit().putBoolean(BubblePreferences.COLORED_CARD_ICONS, true).apply()
+                    }, label = { Text(label("ملوّنة", "Colored")) }, modifier = Modifier.testTag("lens_icons_colored"))
                 }
                 Text(label("حجم الفقاعة: $size dp", "Bubble size: $size dp"), style = MaterialTheme.typography.labelLarge)
                 Box(

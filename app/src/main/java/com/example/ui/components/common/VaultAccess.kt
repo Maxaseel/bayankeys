@@ -2,6 +2,7 @@ package com.example.ui.components.common
 
 import android.os.CancellationSignal
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -29,6 +30,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.AppStrings.pick
 import com.example.util.*
 import kotlinx.coroutines.launch
@@ -36,29 +40,47 @@ import kotlinx.coroutines.delay
 import kotlin.math.floor
 
 @Composable
-internal fun VaultAccess(lock: VaultLock?, isAr: Boolean, duration: Int, onClose: () -> Unit, onReset: ((String) -> Unit)? = null, content: @Composable () -> Unit) {
-    var openedAt by remember(lock) { mutableStateOf<Long?>(null) }
+internal fun VaultAccess(
+    lock: VaultLock?, isAr: Boolean, duration: Int, onClose: () -> Unit,
+    onReset: ((String) -> Unit)? = null, session: VaultSession? = null, content: @Composable () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val localSession = remember { VaultSession(scope) }
+    val vault = session ?: localSession
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val unlocked by vault.unlocked.collectAsState()
+    val generationState by vault.generation.collectAsState()
+    val generation = generationState
     var recovering by remember(lock) { mutableStateOf(false) }
-    val remaining = openedAt?.let {
-        com.example.ime.vaultRemainingMillis(it, SystemClock.elapsedRealtime(), duration)
-    }
-    LaunchedEffect(openedAt, duration) {
-        if (remaining != null) {
-            delay(remaining)
-            openedAt = null
+    LaunchedEffect(vault, lock) { vault.bind(lock) }
+    LaunchedEffect(vault, duration) { vault.setDuration(duration) }
+    LaunchedEffect(generation) { recovering = false }
+    DisposableEffect(vault, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> vault.enter()
+                Lifecycle.Event.ON_STOP -> vault.leave()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) vault.enter()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            vault.leave()
         }
     }
-    if (lock?.enabled == false || (remaining ?: 0) > 0) {
+    if (lock?.enabled == false || (unlocked && vault.matches(lock))) {
         content()
+    } else if (recovering) {
+        VaultSetup(isAr, { recovering = false }, onSaved = { encoded ->
+            if (vault.generation.value == generation) onReset?.invoke(encoded)
+            recovering = false
+        })
     } else {
-        if (recovering) {
-            VaultSetup(isAr, { recovering = false }, onSaved = { encoded ->
-                onReset?.invoke(encoded)
-                recovering = false
-            })
-        } else {
-            VaultChallenge(lock, isAr, onClose, onRecovered = onReset?.let { { recovering = true } },
-                onApproved = { openedAt = SystemClock.elapsedRealtime() })
+        key(generation) {
+            VaultChallenge(lock, isAr, onClose, onRecovered = onReset?.let { { if (vault.generation.value == generation) recovering = true } },
+                onApproved = { if (vault.generation.value == generation && vault.matches(lock)) vault.approve() })
         }
     }
 }
@@ -209,12 +231,17 @@ internal fun VaultLockSetting(
                 TextButton(onClick = { action = 1 }) { Text(pick(isAr, "تغيير نوع القفل", "Change lock method")) }
                 TextButton(onClick = { action = 2 }) { Text(pick(isAr, "إلغاء قفل الخزنة", "Disable vault lock")) }
                 TextButton(onClick = { durations = !durations }) {
-                    Text(pick(isAr, "مدة فتح الخزنة: $duration ثانية", "Unlock duration: $duration seconds"))
+                    Text(pick(isAr, "مدة فتح الخزنة: ", "Unlock duration: ") + com.example.data.model.vaultDurationLabel(duration, isAr))
                 }
                 if (durations) {
+                    Text(pick(isAr, "تبدأ المدة عند مغادرة الخزنة. تبقى مفتوحة أثناء استخدامها.",
+                        "The vault stays open while in use; the timer starts when you leave."), style = MaterialTheme.typography.bodySmall)
                     com.example.data.model.VAULT_UNLOCK_DURATIONS.forEach { seconds ->
-                        FilterChip(selected = duration == seconds, onClick = { onDuration(seconds); durations = false },
-                            label = { Text(pick(isAr, "$seconds ثانية", "$seconds seconds")) })
+                        Row(Modifier.fillMaxWidth().selectable(selected = duration == seconds, role = androidx.compose.ui.semantics.Role.RadioButton,
+                            onClick = { onDuration(seconds); durations = false }), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = duration == seconds, onClick = null)
+                            Text(com.example.data.model.vaultDurationLabel(seconds, isAr))
+                        }
                     }
                 }
             } else TextButton(onClick = { changing = true }) { Text(pick(isAr, "تفعيل قفل الخزنة", "Enable vault lock")) }

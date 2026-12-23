@@ -14,6 +14,3 @@ internal fun vaultReturnAction(
     !keyboardVisible -> VaultReturnAction.SHOW_KEYBOARD
     else -> VaultReturnAction.OPEN_VAULT
 }
-
-internal fun vaultRemainingMillis(openedAt: Long, now: Long, durationSeconds: Int): Long =
-    (durationSeconds * 1_000L - (now - openedAt)).coerceAtLeast(0L)

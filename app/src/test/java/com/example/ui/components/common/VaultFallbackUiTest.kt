@@ -24,6 +24,7 @@ import com.example.data.local.SettingsRepository
 import com.example.util.LocalVaultCredential
 import com.example.util.VaultLock
 import com.example.util.VaultMethod
+import com.example.util.VaultSession
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -60,6 +61,53 @@ class VaultFallbackUiTest {
         compose.runOnIdle { lock = enabledLock }
         compose.onNodeWithText("Password vault is locked").assertIsDisplayed()
         compose.onNodeWithText("Password cards").assertDoesNotExist()
+    }
+
+    @Test fun durationPickerListsAndSavesRequestedOptions() {
+        var duration by mutableStateOf(60)
+        compose.setContent {
+            MaterialTheme { VaultLockSetting(VaultLock(true, "test"), false, duration, { duration = it }, { _, _ -> }) }
+        }
+        compose.onNodeWithText("Unlock duration: 1 minute").performClick()
+        for (label in listOf("Lock immediately", "1 minute", "5 minutes", "15 minutes", "30 minutes", "1 hour", "Until screen off")) {
+            compose.onNodeWithText(label).assertExists()
+        }
+        compose.onNodeWithText("Until screen off").performClick()
+        compose.runOnIdle { assertEquals(-1, duration) }
+        compose.onNodeWithText("Unlock duration: Until screen off").performClick()
+        compose.onNodeWithText("Lock immediately").performClick()
+        compose.runOnIdle { assertEquals(0, duration) }
+    }
+
+    @Test fun returningToTheVaultHonorsTimeAwayAndScreenLock() {
+        var time = 10_000L
+        var showing by mutableStateOf(true)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined)
+        val session = VaultSession(scope) { time }
+        val lock = VaultLock(true, "test")
+        try {
+            compose.setContent {
+                MaterialTheme {
+                    if (showing) VaultAccess(lock, false, 60, {}, session = session) { Text("Vault content") }
+                    else Text("Other screen")
+                }
+            }
+            compose.waitForIdle()
+            compose.runOnIdle { session.approve() }
+            compose.onNodeWithText("Vault content").assertIsDisplayed()
+            compose.runOnIdle { time += 500_000 }
+            compose.onNodeWithText("Vault content").assertIsDisplayed()
+            compose.runOnIdle { showing = false }
+            compose.waitForIdle()
+            compose.runOnIdle { time += 59_999; showing = true }
+            compose.onNodeWithText("Vault content").assertIsDisplayed()
+            compose.runOnIdle { showing = false }
+            compose.waitForIdle()
+            compose.runOnIdle { time += 60_000; showing = true }
+            compose.onNodeWithText("Password vault is locked").assertIsDisplayed()
+            compose.runOnIdle { session.approve(); session.screenOff() }
+            compose.onNodeWithText("Password vault is locked").assertIsDisplayed()
+        } finally { scope.coroutineContext[kotlinx.coroutines.Job]?.cancel() }
     }
 
     @Test fun keyboardChallengeShowsLoadingWhileLockSettingsAreUnknown() {

@@ -5,15 +5,6 @@ import org.junit.Test
 
 class VaultReturnTest {
     @Test
-    fun elapsedTimeRatherThanInsertionOrReopeningControlsRelock() {
-        val openedAt = 13_000L
-        assertEquals(30_000L, vaultRemainingMillis(openedAt, openedAt, 30))
-        assertEquals(7_000L, vaultRemainingMillis(openedAt, 36_000L, 30))
-        assertEquals(0L, vaultRemainingMillis(openedAt, 43_000L, 30))
-        assertEquals(97_000L, vaultRemainingMillis(openedAt, 36_000L, 120))
-    }
-
-    @Test
     fun approvedRequestRestoresHiddenKeyboardBeforeOpeningVault() {
         assertEquals(VaultReturnAction.SHOW_KEYBOARD,
             vaultReturnAction(approved = true, expired = false, originalEditor = true, keyboardVisible = false))

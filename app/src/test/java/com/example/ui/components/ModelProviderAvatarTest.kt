@@ -48,4 +48,38 @@ class ModelProviderAvatarTest {
     fun `uses generic vector for unknown models on OpenAI-compatible custom providers`() {
         assertEquals(ModelBrand.DEFAULT, resolveModelBrand("acme-newmodel", "Acme New Model", "Custom OpenAI-Compatible"))
     }
+    @Test
+    fun `identifies authors across routing and hosting prefixes`() {
+        assertEquals(ModelBrand.COHERE, resolveModelBrand("cohere/command-a-03-2025", "", "gateway"))
+        assertEquals(ModelBrand.COHERE, resolveModelBrand("command-r-plus", "", "gateway"))
+        assertEquals(ModelBrand.NVIDIA, resolveModelBrand("openrouter/nvidia/nemotron-3-ultra", "", "OpenRouter"))
+        assertEquals(ModelBrand.NVIDIA, resolveModelBrand("nvidia/llama-nemotron", "", "OpenRouter"))
+        assertEquals(ModelBrand.QWEN, resolveModelBrand("selfhosted/qwen3.5-4b", "", "OpenRouter"))
+        assertEquals(ModelBrand.GOOGLE, resolveModelBrand("openrouter/google/gemini-2.5-flash", "", "OpenRouter"))
+        assertEquals(ModelBrand.PERPLEXITY, resolveModelBrand("perplexity/sonar-pro", "", "gateway"))
+        assertEquals(ModelBrand.MICROSOFT, resolveModelBrand("microsoft/phi-4", "", "gateway"))
+        assertEquals(ModelBrand.IBM, resolveModelBrand("ibm/granite-3.3", "", "gateway"))
+        assertEquals(ModelBrand.TENCENT, resolveModelBrand("tencent/hunyuan-a13b", "", "gateway"))
+        assertEquals(ModelBrand.ZHIPU, resolveModelBrand("z-ai/glm-4.5", "", "gateway"))
+        assertEquals(ModelBrand.KIMI, resolveModelBrand("moonshotai/moonshot-v1", "", "gateway"))
+        assertEquals(ModelBrand.BAIDU, resolveModelBrand("baidu/ernie-4", "", "OpenRouter"))
+        assertEquals(ModelBrand.BYTEDANCE, resolveModelBrand("bytedance/doubao-pro", "", "OpenRouter"))
+        assertEquals(ModelBrand.YI, resolveModelBrand("01-ai/yi-large", "", "OpenRouter"))
+        assertEquals(ModelBrand.AI21, resolveModelBrand("ai21/jamba-1.5", "", "OpenRouter"))
+        assertEquals(ModelBrand.DEFAULT, resolveModelBrand("openrouter/unknown-author/new-model", "", "OpenRouter"))
+        assertEquals(ModelBrand.DEFAULT, resolveModelBrand("selfhosted/unknown-author/new-model", "", "OpenAI"))
+        assertEquals(ModelBrand.OPENAI, resolveModelBrand("gpt-4o", "", "OpenRouter"))
+    }
+
+    @Test
+    fun `new provider aliases have recognizable identities`() {
+        assertEquals(ModelBrand.DEEPINFRA, resolveProviderBrand("deepinfra", "", ""))
+        assertEquals(ModelBrand.FIREWORKS, resolveProviderBrand("fireworks", "", ""))
+        assertEquals(ModelBrand.REPLICATE, resolveProviderBrand("replicate", "", ""))
+        assertEquals(ModelBrand.COHERE, resolveProviderBrand("cohere", "", ""))
+        assertEquals(ModelBrand.NVIDIA, resolveProviderBrand("nvidia", "", ""))
+        assertEquals(ModelBrand.PERPLEXITY, resolveProviderBrand("perplexity", "", ""))
+        assertEquals(ModelBrand.MICROSOFT, resolveProviderBrand("microsoft", "", ""))
+        assertEquals(ModelBrand.ZHIPU, resolveProviderBrand("z-ai", "", ""))
+    }
 }

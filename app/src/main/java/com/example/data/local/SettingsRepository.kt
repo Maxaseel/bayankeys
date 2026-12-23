@@ -375,7 +375,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     val vaultUnlockSecondsFlow = context.bayanDataStore.data.map { prefs ->
-        prefs[Keys.VAULT_UNLOCK_SECONDS]?.takeIf { it in VAULT_UNLOCK_DURATIONS } ?: 60
+        com.example.data.model.normalizeVaultDuration(prefs[Keys.VAULT_UNLOCK_SECONDS])
     }
 
     suspend fun setVaultUnlockSeconds(seconds: Int) {

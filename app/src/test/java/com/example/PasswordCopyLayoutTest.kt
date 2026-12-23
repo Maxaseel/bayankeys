@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.KeyboardSizeConfig
 import com.example.data.model.KeyboardThemeConfig
@@ -129,8 +130,8 @@ class PasswordCopyLayoutTest {
         compose.onNodeWithText("Example site").assertDoesNotExist()
         compose.onNodeWithText("فتح بقفل الجهاز").performClick()
         compose.onNodeWithText("مدة فتح الخزنة").performClick()
-        compose.onNodeWithText("2 د").performClick()
-        compose.runOnIdle { assertEquals(120, duration) }
+        compose.onNodeWithText("٥ دقائق").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(300, duration) }
         compose.onNodeWithText("Example site").performClick()
 
         fun assertCopySide(rtl: Boolean) {

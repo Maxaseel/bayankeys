@@ -38,7 +38,20 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-fun NotesScreen(isAr: Boolean, dao: BayanDao, onBack: () -> Unit) {
+fun NotesScreen(
+    isAr: Boolean,
+    dao: BayanDao,
+    startNew: Boolean = false,
+    topInsets: WindowInsets = WindowInsets.safeDrawing,
+    onBack: () -> Unit
+) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets.only(WindowInsetsSides.Top))) {
+        NotesScreenContent(isAr, dao, startNew, onBack)
+    }
+}
+
+@Composable
+private fun NotesScreenContent(isAr: Boolean, dao: BayanDao, startNew: Boolean, onBack: () -> Unit) {
     fun label(ar: String, en: String) = if (isAr) ar else en
     val loadedNotes by remember(dao) { dao.observeNotes() }.collectAsState<List<NoteEntity>, List<NoteEntity>?>(initial = null)
     val notes = loadedNotes.orEmpty()
@@ -46,7 +59,7 @@ fun NotesScreen(isAr: Boolean, dao: BayanDao, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedFolder by rememberSaveable { mutableStateOf<Long?>(null) }
-    var editingId by rememberSaveable { mutableLongStateOf(-1L) }
+    var editingId by rememberSaveable { mutableLongStateOf(if (startNew) 0L else -1L) }
     var newFolder by remember { mutableStateOf(false) }
     var movingNote by remember { mutableStateOf<NoteEntity?>(null) }
     var deletingNote by remember { mutableStateOf<NoteEntity?>(null) }

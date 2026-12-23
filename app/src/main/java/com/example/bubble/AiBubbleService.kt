@@ -31,6 +31,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.os.PersistableBundle
+import android.text.Selection
+import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -1054,6 +1056,27 @@ class AiBubbleService : AccessibilityService() {
         handler.removeCallbacks(updateGeometry)
     }
 
+    private fun lensActionTint(icon: Int, darkCard: Boolean, fallback: Int): Int {
+        if (!prefs.getBoolean(BubblePreferences.COLORED_CARD_ICONS, false)) return fallback
+        return when (icon) {
+            com.example.R.drawable.ic_archive_copy -> if (darkCard) 0xFF90CAFF else 0xFF125496
+            com.example.R.drawable.ic_archive_translate -> if (darkCard) 0xFF6DE5ED else 0xFF006572
+            com.example.R.drawable.ic_archive_grammar -> if (darkCard) 0xFFF8CB78 else 0xFF805000
+            com.example.R.drawable.ic_bot_group -> if (darkCard) 0xFFF7AEE1 else 0xFF8C286B
+            com.example.R.drawable.ic_bubble_apply -> if (darkCard) 0xFF82E7A6 else 0xFF14673D
+            com.example.R.drawable.ic_output_refresh -> if (darkCard) 0xFFFFB09A else 0xFF973F27
+            com.example.R.drawable.ic_bubble_gradual -> if (darkCard) 0xFFD5BDFF else 0xFF654197
+            else -> return fallback
+        }.toInt()
+    }
+
+    private fun centeredLensActions(actions: LinearLayout) = HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        isFillViewport = true
+        actions.gravity = Gravity.CENTER
+        addView(actions, FrameLayout.LayoutParams(-2, -1))
+    }
+
     private fun showInline(source: BubbleCapture, toolLoading: Boolean = false): Boolean {
         closeInline()
         val frame = screen()
@@ -1093,7 +1116,7 @@ class AiBubbleService : AccessibilityService() {
                     fun addAction(icon: Int, description: String, onClick: () -> Unit) {
                         addView(ImageButton(this@AiBubbleService).apply {
                             setImageResource(icon)
-                            setColorFilter(this@AiBubbleService.textColor)
+                            setColorFilter(lensActionTint(icon, dark, this@AiBubbleService.textColor))
                             setBackgroundColor(Color.TRANSPARENT)
                             val padding = minOf(dp(12), actionSize / 4)
                             setPadding(padding, padding, padding, padding)
@@ -1113,12 +1136,14 @@ class AiBubbleService : AccessibilityService() {
                     }
                 }
                 previewActions = actions
-                val actionScroll = HorizontalScrollView(this@AiBubbleService).apply {
-                    isHorizontalScrollBarEnabled = false
-                    isFillViewport = true
-                    addView(actions, FrameLayout.LayoutParams(-2, -1))
-                }
+                val actionScroll = centeredLensActions(actions)
                 addView(actionScroll, FrameLayout.LayoutParams(-1, actionSize, Gravity.BOTTOM))
+                val selectionActions = textSelectionActions(sourceText, source.packageName)
+                addView(selectionActions, FrameLayout.LayoutParams(-1, actionSize, Gravity.BOTTOM))
+                sourceText.onSelectionChanged = { selected ->
+                    actionScroll.visibility = if (selected) View.GONE else View.VISIBLE
+                    selectionActions.visibility = if (selected) View.VISIBLE else View.GONE
+                }
             }
             contentDescription = if (toolLoading) wording("جارٍ تجهيز النتيجة، اضغط للإلغاء", "Preparing the result, tap to cancel")
                 else wording("فتح أدوات الكتابة", "Open writing tools")
@@ -1156,7 +1181,7 @@ class AiBubbleService : AccessibilityService() {
                         isFocusable = true
                         addView(ImageView(this@AiBubbleService).apply {
                             setImageResource(com.example.R.drawable.ic_bot_group)
-                            setColorFilter(this@AiBubbleService.textColor)
+                            setColorFilter(lensActionTint(com.example.R.drawable.ic_bot_group, dark, this@AiBubbleService.textColor))
                             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                         }, LinearLayout.LayoutParams(actionSize / 2, actionSize / 2))
                         addView(TextView(this@AiBubbleService).apply {
@@ -1281,6 +1306,20 @@ class AiBubbleService : AccessibilityService() {
 
     private open class SelectableTextView(context: Context) : TextView(context) {
         var prepareSelection: (((() -> Boolean)) -> Boolean)? = null
+        var onSelectionChanged: ((Boolean) -> Unit)? = null
+        var selectionMode: ActionMode? = null
+
+        override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+            super.onSelectionChanged(selStart, selEnd)
+            onSelectionChanged?.invoke(selStart >= 0 && selEnd >= 0 && selStart != selEnd)
+        }
+
+        fun selectedText(): String? {
+            val start = minOf(selectionStart, selectionEnd)
+            val end = maxOf(selectionStart, selectionEnd)
+            return if (start >= 0 && end > start && end <= text.length)
+                text.subSequence(start, end).toString() else null
+        }
 
         override fun performLongClick(): Boolean {
             val prepare = prepareSelection
@@ -1313,19 +1352,18 @@ class AiBubbleService : AccessibilityService() {
         textView.setTextIsSelectable(true)
         textView.showSoftInputOnFocus = false
         textView.customSelectionActionModeCallback = object : ActionMode.Callback {
-            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean = true
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                textView.selectionMode = mode
+                return true
+            }
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                 if (item.itemId != android.R.id.copy) return false
-                val start = minOf(textView.selectionStart, textView.selectionEnd)
-                val end = maxOf(textView.selectionStart, textView.selectionEnd)
-                if (start >= 0 && end > start && end <= textView.text.length &&
-                    copy(textView.text.subSequence(start, end).toString(), sourcePackage)) {
-                    mode.finish()
-                }
+                textView.selectedText()?.let { if (copy(it, sourcePackage)) mode.finish() }
                 return true
             }
             override fun onDestroyActionMode(mode: ActionMode) {
+                if (textView.selectionMode === mode) textView.selectionMode = null
                 leaveTextSelection(textView, selectionWindow())
             }
         }
@@ -1361,6 +1399,40 @@ class AiBubbleService : AccessibilityService() {
                     true
                 }
             }
+        }
+    }
+
+    // Some Android versions omit the floating toolbar over an accessibility overlay.
+    // Keep selection actions in the owning card so they do not depend on another window.
+    private fun textSelectionActions(
+        textView: SelectableTextView,
+        sourcePackage: String,
+        selectionWindow: () -> View? = { inlineView }
+    ) = centeredLensActions(LinearLayout(this).apply {
+        layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        addView(button(wording("نسخ المحدد", "Copy selection")) {
+            val selected = textView.selectedText() ?: return@button
+            if (copy(selected, sourcePackage)) {
+                textView.selectionMode?.finish()
+                (textView.text as? Spannable)?.let(Selection::removeSelection)
+                leaveTextSelection(textView, selectionWindow())
+            }
+        }, LinearLayout.LayoutParams(-2, -1))
+        addView(button(wording("تحديد الكل", "Select all")) {
+            (textView.text as? Spannable)?.let { Selection.setSelection(it, 0, it.length) }
+        }, LinearLayout.LayoutParams(-2, -1))
+    }).apply { visibility = View.GONE }
+
+    private fun addSelectionActions(
+        container: LinearLayout,
+        textView: SelectableTextView,
+        sourcePackage: String,
+        selectionWindow: () -> View? = { inlineView }
+    ) {
+        val controls = textSelectionActions(textView, sourcePackage, selectionWindow)
+        container.addView(controls, LinearLayout.LayoutParams(-1, dp(48)))
+        textView.onSelectionChanged = { selected ->
+            controls.visibility = if (selected) View.VISIBLE else View.GONE
         }
     }
 
@@ -1994,12 +2066,12 @@ class AiBubbleService : AccessibilityService() {
             content.addView(SelectableTextView(this).apply {
                 textSize = 16f
                 setTextColor(this@AiBubbleService.textColor)
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                gravity = Gravity.CENTER
                 text = value
                 enableTextSelection(this, item.packageName)
                 if (comparison) setTextColor(0xFFF5F5F5.toInt())
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-                textAlignment = View.TEXT_ALIGNMENT_TEXT_START
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
                 setPadding(dp(8), dp(5), dp(8), dp(5))
             }, LinearLayout.LayoutParams(-1, -2))
         }
@@ -2010,7 +2082,8 @@ class AiBubbleService : AccessibilityService() {
         fun addControl(icon: Int, description: String, action: () -> Unit) {
             controls.addView(ImageButton(this).apply {
                 setImageResource(icon)
-                setColorFilter(if (comparison) 0xFFF5F5F5.toInt() else this@AiBubbleService.textColor)
+                setColorFilter(lensActionTint(icon, comparison || dark,
+                    if (comparison) 0xFFF5F5F5.toInt() else this@AiBubbleService.textColor))
                 setBackgroundColor(Color.TRANSPARENT)
                 setPadding(dp(12), dp(12), dp(12), dp(12))
                 contentDescription = description
@@ -2026,10 +2099,7 @@ class AiBubbleService : AccessibilityService() {
             }
         }
         card.addView(textScroll, LinearLayout.LayoutParams(-1, -2))
-        val actionScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = true
-            addView(controls)
-        }
+        val actionScroll = centeredLensActions(controls)
         card.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(48)))
         if (!comparison) {
             addText(result)
@@ -2142,7 +2212,8 @@ class AiBubbleService : AccessibilityService() {
 
     private fun preview(item: BubbleCapture, title: String) {
         message(title)
-        body?.addView(SelectableTextView(this).apply {
+        val container = body ?: return
+        val selectable = SelectableTextView(this).apply {
             text = item.text
             textSize = 16f
             setTextColor(this@AiBubbleService.textColor)
@@ -2154,8 +2225,9 @@ class AiBubbleService : AccessibilityService() {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setOnClickListener { maxLines = if (maxLines == 2) Int.MAX_VALUE else 2 }
-        }, LinearLayout.LayoutParams(-1, -2))
-
+        }
+        container.addView(selectable, LinearLayout.LayoutParams(-1, -2))
+        addSelectionActions(container, selectable, item.packageName) { panel }
     }
 
     private fun actions(items: List<Pair<String, () -> Unit>>, columns: Int = 2) {

@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -39,6 +38,20 @@ internal enum class ModelBrand(
     MISTRAL("Mistral", 0xFFEA7047, R.drawable.ic_brand_mistral, monochrome = false),
     GEMMA("Gemma", 0xFF398A68, R.drawable.ic_brand_gemma, monochrome = false),
     LLAMA("Llama / Meta", 0xFF3478C4, R.drawable.ic_brand_meta, monochrome = false),
+    COHERE("Cohere / Command", 0xFF39594D, R.drawable.ic_brand_cohere),
+    NVIDIA("NVIDIA / Nemotron", 0xFF568A13, R.drawable.ic_brand_nvidia),
+    PERPLEXITY("Perplexity / Sonar", 0xFF168A89, R.drawable.ic_brand_perplexity),
+    MICROSOFT("Microsoft / Phi", 0xFF286EB5, R.drawable.ic_brand_microsoft),
+    IBM("IBM / Granite", 0xFF1261A0, R.drawable.ic_brand_ibm),
+    TENCENT("Tencent / Hunyuan", 0xFF1966C3, R.drawable.ic_brand_tencent),
+    ZHIPU("Z.ai / GLM", 0xFF7552C4, R.drawable.ic_brand_zhipu),
+    BAIDU("Baidu / ERNIE", 0xFF315EF6, R.drawable.ic_brand_baidu),
+    BYTEDANCE("ByteDance / Doubao", 0xFF242F40, R.drawable.ic_brand_bytedance),
+    YI("01.AI / Yi", 0xFF3553C9, R.drawable.ic_brand_yi),
+    AI21("AI21 / Jamba", 0xFF8D4BDA, R.drawable.ic_brand_ai21),
+    DEEPINFRA("DeepInfra", 0xFF315BD8, R.drawable.ic_brand_deepinfra),
+    FIREWORKS("Fireworks AI", 0xFFF45D39, R.drawable.ic_brand_fireworks),
+    REPLICATE("Replicate", 0xFF515C68, R.drawable.ic_brand_replicate),
     KOBOLDCPP("KoboldCPP", 0xFFC47A43),
     OPENAI("OpenAI / GPT", 0xFF16866C, R.drawable.ic_brand_openai),
     ANTHROPIC("Anthropic / Claude", 0xFFBD7547, R.drawable.ic_brand_claude, monochrome = false),
@@ -63,21 +76,36 @@ internal fun resolveModelBrand(modelId: String, modelName: String, providerName:
         "qwen" in modelIdentity -> ModelBrand.QWEN
         "mistral" in modelIdentity -> ModelBrand.MISTRAL
         "gemma" in modelIdentity -> ModelBrand.GEMMA
+        "cohere" in modelIdentity || Regex("(^|[^a-z0-9])command[-_](r|a)([^a-z0-9]|$)").containsMatchIn(modelIdentity) -> ModelBrand.COHERE
+        "nvidia" in modelIdentity || "nemotron" in modelIdentity -> ModelBrand.NVIDIA
+        "perplexity" in modelIdentity || Regex("(^|[^a-z0-9])sonar([^a-z0-9]|$)").containsMatchIn(modelIdentity) -> ModelBrand.PERPLEXITY
+        "microsoft" in modelIdentity || Regex("(^|[^a-z0-9])phi[-_.]?[0-9]").containsMatchIn(modelIdentity) -> ModelBrand.MICROSOFT
+        "ibm" in modelIdentity || Regex("(^|[^a-z0-9])granite([^a-z0-9]|$)").containsMatchIn(modelIdentity) -> ModelBrand.IBM
+        "tencent" in modelIdentity || "hunyuan" in modelIdentity -> ModelBrand.TENCENT
+        "zhipu" in modelIdentity || "z-ai" in modelIdentity || Regex("(^|[^a-z0-9])glm[-_.]?[0-9]").containsMatchIn(modelIdentity) -> ModelBrand.ZHIPU
+        "baidu" in modelIdentity || Regex("(^|[^a-z0-9])ernie([^a-z0-9]|$)").containsMatchIn(modelIdentity) -> ModelBrand.BAIDU
+        "bytedance" in modelIdentity || "doubao" in modelIdentity -> ModelBrand.BYTEDANCE
+        "01-ai" in modelIdentity || Regex("(^|[^a-z0-9])yi[-_.][0-9]").containsMatchIn(modelIdentity) -> ModelBrand.YI
+        "ai21" in modelIdentity || "jamba" in modelIdentity -> ModelBrand.AI21
         "llama" in modelIdentity || metaToken.containsMatchIn(modelIdentity) -> ModelBrand.LLAMA
         "koboldcpp" in modelIdentity || "kobold" in modelIdentity -> ModelBrand.KOBOLDCPP
         "claude" in modelIdentity || "anthropic" in modelIdentity -> ModelBrand.ANTHROPIC
         "gemini" in modelIdentity || "google" in modelIdentity -> ModelBrand.GOOGLE
-        "kimi" in modelIdentity -> ModelBrand.KIMI
+        "kimi" in modelIdentity || "moonshot" in modelIdentity -> ModelBrand.KIMI
         "minimax" in modelIdentity -> ModelBrand.MINIMAX
         "siliconflow" in modelIdentity -> ModelBrand.SILICONFLOW
         "grok" in modelIdentity || "xai" in modelIdentity -> ModelBrand.GROK
         Regex("(^|[^a-z0-9])groq([^a-z0-9]|$)").containsMatchIn(modelIdentity) -> ModelBrand.GROQ
-        "openrouter" in modelIdentity -> ModelBrand.OPENROUTER
         "gpt" in modelIdentity || "chatgpt" in modelIdentity || "openai" in modelIdentity || reasoningModelToken.containsMatchIn(modelIdentity) -> ModelBrand.OPENAI
         else -> null
     }
     if (modelBrand != null) return modelBrand
 
+    // A qualified unknown publisher must not be mistaken for the gateway hosting it.
+    val namespace = modelId.substringBeforeLast('/', "")
+    if (namespace.isNotEmpty() && namespace.split('/').any {
+            it.lowercase(Locale.ROOT) !in setOf("openrouter", "selfhosted", "models", "v1")
+        }) return ModelBrand.DEFAULT
     return resolveProviderBrand(providerId = providerName, providerName = providerName)
 }
 
@@ -91,6 +119,20 @@ internal fun resolveProviderBrand(
     val metaToken = Regex("(^|[^a-z0-9])meta([^a-z0-9]|$)")
     return when {
         "siliconflow" in identity -> ModelBrand.SILICONFLOW
+        "deepinfra" in identity -> ModelBrand.DEEPINFRA
+        "fireworks" in identity -> ModelBrand.FIREWORKS
+        "replicate" in identity -> ModelBrand.REPLICATE
+        "baidu" in identity -> ModelBrand.BAIDU
+        "bytedance" in identity || "doubao" in identity -> ModelBrand.BYTEDANCE
+        "01-ai" in identity -> ModelBrand.YI
+        "ai21" in identity -> ModelBrand.AI21
+        "cohere" in identity -> ModelBrand.COHERE
+        "nvidia" in identity -> ModelBrand.NVIDIA
+        "perplexity" in identity -> ModelBrand.PERPLEXITY
+        "microsoft" in identity -> ModelBrand.MICROSOFT
+        Regex("(^|[^a-z0-9])ibm([^a-z0-9]|$)").containsMatchIn(identity) -> ModelBrand.IBM
+        "tencent" in identity -> ModelBrand.TENCENT
+        "zhipu" in identity || "z-ai" in identity -> ModelBrand.ZHIPU
         "deepseek" in identity -> ModelBrand.DEEPSEEK
         "qwen" in identity -> ModelBrand.QWEN
         "mistral" in identity -> ModelBrand.MISTRAL
@@ -98,7 +140,7 @@ internal fun resolveProviderBrand(
         "llama" in identity || metaToken.containsMatchIn(identity) -> ModelBrand.LLAMA
         "claude" in identity || "anthropic" in identity -> ModelBrand.ANTHROPIC
         "gemini" in identity || "google" in identity -> ModelBrand.GOOGLE
-        "kimi" in identity -> ModelBrand.KIMI
+        "kimi" in identity || "moonshot" in identity -> ModelBrand.KIMI
         "minimax" in identity -> ModelBrand.MINIMAX
         "grok" in identity || "xai" in identity -> ModelBrand.GROK
         Regex("(^|[^a-z0-9])groq([^a-z0-9]|$)").containsMatchIn(identity) -> ModelBrand.GROQ
@@ -127,19 +169,14 @@ fun ProviderBrandIcon(
     }
     val accent = if (brand == ModelBrand.DEFAULT) MaterialTheme.colorScheme.tertiary else Color(brand.accentArgb)
     val shape = RoundedCornerShape(size * 0.30f)
-    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val surface = MaterialTheme.colorScheme.surfaceContainerHigh
-    val backplate = surface.copy(
-        red = surface.red * 0.72f + accent.red * 0.28f,
-        green = surface.green * 0.72f + accent.green * 0.28f,
-        blue = surface.blue * 0.72f + accent.blue * 0.28f,
-    )
+    // Logos retain contrast on both light and dark app themes.
+    val backplate = Color(0xFFFAFBFC)
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
             .background(backplate)
-            .border(1.dp, accent.copy(alpha = if (darkSurface) 0.42f else 0.30f), shape)
+            .border(1.dp, accent.copy(alpha = 0.65f), shape)
             .semantics { contentDescription = brand.label },
         contentAlignment = Alignment.Center,
     ) {
@@ -152,7 +189,7 @@ fun ProviderBrandIcon(
             painter = painterResource(brand.drawableRes),
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            colorFilter = if (brand.monochrome) ColorFilter.tint(MaterialTheme.colorScheme.onSurface) else null,
+            colorFilter = if (brand.monochrome) ColorFilter.tint(Color(0xFF17212C)) else null,
             modifier = iconModifier,
         )
     }

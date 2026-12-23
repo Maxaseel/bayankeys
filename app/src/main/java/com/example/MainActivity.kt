@@ -15,6 +15,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,6 +81,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ime.KeyboardDestination
 import com.example.data.model.CustomBotItem
 import com.example.data.model.ThemeMode
 import com.example.ui.AppStrings.pick
@@ -112,6 +115,7 @@ private object Routes {
     const val CLIPBOARD = "clipboard"
     const val PASSWORDS = "passwords"
     const val NOTES = "notes"
+    const val NEW_NOTE = "notes/new"
     const val BACKUP = "backup"
     const val BOTS = "bots"
     const val CREATE_BOT = "create_bot"
@@ -136,6 +140,7 @@ private val destinations = listOf(
 class MainActivity : ComponentActivity() {
 
     companion object {
+        const val EXTRA_KEYBOARD_DESTINATION = "extra_keyboard_destination"
         const val EXTRA_REQUEST_MIC = "extra_request_mic"
         const val EXTRA_OPEN_PASSWORDS = "extra_open_passwords"
         const val EXTRA_OPEN_BOTS = "extra_open_bots"
@@ -149,6 +154,7 @@ class MainActivity : ComponentActivity() {
         get() = (application as BayanApplication).transcriptionCenter
 
     private val pendingMicRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val keyboardDestination = kotlinx.coroutines.flow.MutableStateFlow<KeyboardDestination?>(null)
     private val pendingOpenPasswords = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val pendingOpenTranscription = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val pendingOpenChat = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -176,6 +182,7 @@ class MainActivity : ComponentActivity() {
             val appFontScale by viewModel.appFontScale.collectAsStateWithLifecycle()
             val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
             val pendingMic by pendingMicRequest.collectAsStateWithLifecycle()
+            val openKeyboardDestination by keyboardDestination.collectAsStateWithLifecycle()
             val openPasswords by pendingOpenPasswords.collectAsStateWithLifecycle()
             val openTranscription by pendingOpenTranscription.collectAsStateWithLifecycle()
             val openChat by pendingOpenChat.collectAsStateWithLifecycle()
@@ -205,6 +212,8 @@ class MainActivity : ComponentActivity() {
                             transcriptionViewModel = transcriptionViewModel,
                             micPermissionGranted = micGranted,
                             pendingMicRequest = pendingMic,
+                            keyboardDestination = openKeyboardDestination,
+                            onKeyboardDestinationHandled = { keyboardDestination.value = null },
                             pendingOpenPasswords = openPasswords,
                             pendingOpenBots = openBots,
                             pendingOpenTranscription = openTranscription,
@@ -247,6 +256,10 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(ChatGenerationService.EXTRA_OPEN_CHAT, false)) {
             pendingOpenChat.value = true
             intent.removeExtra(ChatGenerationService.EXTRA_OPEN_CHAT)
+        }
+        intent.getStringExtra(EXTRA_KEYBOARD_DESTINATION)?.let { name ->
+            keyboardDestination.value = KeyboardDestination.entries.find { it.name == name }
+            intent.removeExtra(EXTRA_KEYBOARD_DESTINATION)
         }
         if (intent.getBooleanExtra(EXTRA_REQUEST_MIC, false)) {
             pendingMicRequest.value = true
@@ -300,6 +313,8 @@ private fun BayanAppShell(
     transcriptionViewModel: TranscriptionViewModel,
     micPermissionGranted: Boolean,
     pendingMicRequest: Boolean,
+    keyboardDestination: KeyboardDestination?,
+    onKeyboardDestinationHandled: () -> Unit,
     pendingOpenPasswords: Boolean,
     pendingOpenBots: Boolean,
     pendingOpenTranscription: Boolean,
@@ -312,6 +327,39 @@ private fun BayanAppShell(
     onOpenBotsHandled: () -> Unit,
     onCreateBotHandled: () -> Unit
 ) {
+    val vaultScope = rememberCoroutineScope()
+    val passwordVaultSession = remember { com.example.util.VaultSession(vaultScope) }
+    val backupVaultSession = remember { com.example.util.VaultSession(vaultScope) }
+    LaunchedEffect(viewModel) {
+        viewModel.vaultLock.collect { lock ->
+            passwordVaultSession.bind(lock)
+            backupVaultSession.bind(lock)
+        }
+    }
+    val vaultContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    DisposableEffect(vaultContext) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) {
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> { passwordVaultSession.screenOff(); backupVaultSession.screenOff() }
+                    Intent.ACTION_SCREEN_ON -> { passwordVaultSession.screenOn(); backupVaultSession.screenOn() }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(vaultContext, receiver, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (vaultContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) {
+            passwordVaultSession.screenOff()
+            backupVaultSession.screenOff()
+        }
+        onDispose {
+            vaultContext.unregisterReceiver(receiver)
+            passwordVaultSession.lock()
+            backupVaultSession.lock()
+        }
+    }
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: Routes.HOME
@@ -443,6 +491,29 @@ private fun BayanAppShell(
         }
     }
 
+    LaunchedEffect(keyboardDestination) {
+        val destination = keyboardDestination ?: return@LaunchedEffect
+        when (destination) {
+            KeyboardDestination.NOTES -> navigateToChild(Routes.NOTES)
+            KeyboardDestination.NEW_NOTE -> navigateToChild(Routes.NEW_NOTE)
+            KeyboardDestination.DICTIONARY -> {
+                clipboardSearchDialog = "dictionary"
+                navigateToChild(Routes.CLIPBOARD)
+            }
+            else -> {
+                themeSection = if (destination == KeyboardDestination.THEMES) "APPEARANCE" else "KEYBOARD"
+                themeGroup = when (destination) {
+                    KeyboardDestination.THEMES -> "presets"
+                    KeyboardDestination.HEIGHT -> "size"
+                    KeyboardDestination.LANGUAGE -> "languages"
+                    else -> null
+                }
+                themeSearchItem = null
+                navigateToChild(Routes.THEME)
+            }
+        }
+        onKeyboardDestinationHandled()
+    }
     LaunchedEffect(pendingOpenPasswords) {
         if (pendingOpenPasswords) {
             navigateToChild(Routes.PASSWORDS)
@@ -474,7 +545,7 @@ private fun BayanAppShell(
             contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                if (currentRoute != Routes.CHAT && currentRoute != Routes.NOTES) TopAppBar(
+                if (currentRoute !in setOf(Routes.CHAT, Routes.NOTES, Routes.NEW_NOTE)) TopAppBar(
                     navigationIcon = if (currentRoute !in setOf(Routes.HOME, Routes.CHAT, Routes.TRANSCRIPTION, Routes.EXTENSIONS)) {
                         {
                             IconButton(onClick = { navController.popBackStack() }) {
@@ -853,7 +924,7 @@ private fun BayanAppShell(
                     composable(Routes.BACKUP) {
                         val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)
                         val duration by viewModel.vaultUnlockDuration.collectAsStateWithLifecycle(initialValue = 60)
-                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }, onReset = { viewModel.setVaultLock(true, it) }) {
+                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }, onReset = { viewModel.setVaultLock(true, it) }, session = backupVaultSession) {
                             BackupScreen(
                                 isAr = isAr,
                                 onExportBackup = viewModel::exportBackup,
@@ -895,10 +966,14 @@ private fun BayanAppShell(
                         val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as BayanApplication
                         com.example.ui.screens.NotesScreen(isAr, app.database.bayanDao(), onBack = { navController.popBackStack() })
                     }
+                    composable(Routes.NEW_NOTE) {
+                        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as BayanApplication
+                        com.example.ui.screens.NotesScreen(isAr, app.database.bayanDao(), startNew = true, onBack = { navController.popBackStack() })
+                    }
                     composable(Routes.PASSWORDS) {
                         val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)
                         val duration by viewModel.vaultUnlockDuration.collectAsStateWithLifecycle(initialValue = 60)
-                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }, onReset = { viewModel.setVaultLock(true, it) }) {
+                        com.example.ui.components.common.VaultAccess(lock, isAr, duration, { navController.popBackStack() }, onReset = { viewModel.setVaultLock(true, it) }, session = passwordVaultSession) {
                             val passwordEntries by viewModel.passwordEntries.collectAsStateWithLifecycle()
                             PasswordManagerScreen(
                                 lockSettings = {

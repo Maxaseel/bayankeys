@@ -11,6 +11,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -44,6 +47,57 @@ import java.util.Locale
 @Config(sdk = [35])
 class QuickToolsToolbarTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun gearOpensInKeyboardSettingsWithNotesAndThemes() {
+        var panel by mutableStateOf(KeyboardPanel.KEYS)
+        var size by mutableStateOf(KeyboardSizeConfig())
+        var opened: com.example.ime.KeyboardDestination? = null
+        var inserted = ""
+        var preset = ""
+        compose.setContent {
+            val config = Configuration(LocalConfiguration.current).apply { setLocale(Locale.ENGLISH) }
+            CompositionLocalProvider(LocalConfiguration provides config) {
+                MaterialTheme {
+                    BayanKeyboardView(
+                        state = KeyboardUiState(panel = panel), themeConfig = KeyboardThemeConfig(), sizeConfig = size,
+                        toolbarConfig = ToolbarVisibilityConfig(order = listOf(ToolbarAction.SETTINGS)),
+                        clipboardItems = emptyList(), isPreviewMode = true,
+                        onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                        onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                        onTranslateClick = {}, onUndoAiClick = {}, onSelectTranslateTarget = {},
+                        onPanelChange = { panel = it }, onClipboardPaste = { inserted = it; panel = KeyboardPanel.KEYS },
+                        onClipboardPinToggle = {}, onClipboardDelete = {},
+                        onOpenSettings = { error("The gear must open inside the keyboard") },
+                        notes = listOf(com.example.data.local.NoteEntity(title = "Meeting", content = "Review the agenda", folderId = 1)),
+                        noteFolders = listOf(com.example.data.local.NoteFolderEntity(id = 1, name = "Work"),
+                            com.example.data.local.NoteFolderEntity(id = 2, name = "Study")),
+                        onOpenKeyboardDestination = { opened = it },
+                        onApplyKeyboardPreset = { preset = it.id },
+                        onUpdateSizeConfig = { size = it(size) }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Keyboard Settings").performClick()
+        compose.onNodeWithText("Vibration").performClick()
+        compose.runOnIdle { assertFalse(size.hapticFeedback) }
+        compose.onNodeWithTag("keyboard_settings_shortcuts").performScrollToNode(hasText("Notes"))
+        compose.onNodeWithText("Notes").performClick()
+        compose.onNodeWithText("Study").performClick()
+        compose.onNodeWithText("Meeting").assertDoesNotExist()
+        compose.onNodeWithText("Work").performClick()
+        compose.onNodeWithContentDescription("New note").performClick()
+        compose.runOnIdle { assertEquals(com.example.ime.KeyboardDestination.NEW_NOTE, opened) }
+        compose.onNodeWithContentDescription("Open notes in Bayan").performClick()
+        compose.runOnIdle { assertEquals(com.example.ime.KeyboardDestination.NOTES, opened) }
+        compose.onNodeWithText("Meeting").performClick()
+        compose.runOnIdle { assertEquals("Review the agenda", inserted) }
+        compose.onNodeWithContentDescription("Keyboard Settings").performClick()
+        compose.onNodeWithTag("keyboard_settings_shortcuts").performScrollToNode(hasText("Themes"))
+        compose.onNodeWithText("Themes").performClick()
+        compose.onNodeWithText("Deep Black").performClick()
+        compose.runOnIdle { assertEquals("deep_black", preset) }
+    }
 
     @Test fun separateRowCanBeCollapsedExpandedDraggedAndUsed() {
         var size by mutableStateOf(KeyboardSizeConfig(quickToolsSecondRow = true))

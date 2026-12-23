@@ -925,7 +925,22 @@ class BubbleSizeOverlayTest {
             val preview = field("inlineView") as View
             val selectable = labels(preview).single { it.text.toString() == "Target line" }
             assertTrue(selectable.isTextSelectable)
+            fun selectionAction(root: View, en: String, ar: String) =
+                labels(root).single { it.text.toString() in setOf(en, ar) }
+
+            val previewCopySelection = selectionAction(preview, "Copy selection", "نسخ المحدد")
+            assertFalse(previewCopySelection.isShown)
             val selection = selectable.text as android.text.Spannable
+            android.text.Selection.setSelection(selection, 0, 6)
+            assertTrue(previewCopySelection.isShown)
+            selectionAction(preview, "Select all", "تحديد الكل").performClick()
+            assertEquals(0, selectable.selectionStart)
+            assertEquals("Target line".length, selectable.selectionEnd)
+            android.text.Selection.setSelection(selection, 6, 0)
+            previewCopySelection.performClick()
+            assertEquals("Target", service.getSystemService(android.content.ClipboardManager::class.java)
+                .primaryClip?.getItemAt(0)?.text.toString())
+            assertFalse(previewCopySelection.isShown)
             android.text.Selection.setSelection(selection, 0, 6)
             var finished = false
             val mode = object : android.view.ActionMode() {
@@ -975,8 +990,10 @@ class BubbleSizeOverlayTest {
             val toolsParams = tools.layoutParams as WindowManager.LayoutParams
             assertEquals(0, toolsParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             android.text.Selection.setSelection(toolsText.text as android.text.Spannable, 7, 11)
-            assertTrue(toolsText.customSelectionActionModeCallback.onActionItemClicked(mode, copyItem))
-            toolsText.customSelectionActionModeCallback.onDestroyActionMode(mode)
+            val toolsCopySelection = selectionAction(tools, "Copy selection", "نسخ المحدد")
+            assertTrue(toolsCopySelection.isShown)
+            toolsCopySelection.performClick()
+            assertFalse(toolsCopySelection.isShown)
             assertEquals("line", service.getSystemService(android.content.ClipboardManager::class.java)
                 .primaryClip?.getItemAt(0)?.text.toString())
             assertTrue(toolsParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
@@ -1021,12 +1038,17 @@ class BubbleSizeOverlayTest {
             assertTrue(shortControls.bottom <= resultCard.height)
             val label = labels(shortText).single { it.text.toString() == translatedLabel }
             assertTrue(label.isTextSelectable)
+            assertEquals(View.TEXT_ALIGNMENT_CENTER, label.textAlignment)
             val lastLine = label.lineCount - 1
             assertEquals(translatedLabel.length, label.layout.getLineEnd(lastLine))
             assertTrue(shortText.getChildAt(0).height <= shortText.height)
             assertTrue(resultParams.width >= (220 * service.resources.displayMetrics.density).roundToInt())
 
             val translationButtons = views(shortControls).filterIsInstance<android.widget.ImageButton>()
+            val firstEdge = translationButtons.minOf { it.left }
+            val lastEdge = translationButtons.maxOf { it.right }
+            assertTrue(kotlin.math.abs(firstEdge - (shortControls.width - lastEdge)) <= 1)
+            assertEquals(1, translationButtons.map { it.colorFilter }.distinct().size)
             val regenerateIndex = translationButtons.indexOfFirst { it.contentDescription.toString() in setOf("Regenerate", "إعادة إنشاء") }
             val copyIndex = translationButtons.indexOfFirst { it.contentDescription.toString() in setOf("Copy", "نسخ") }
             assertTrue(regenerateIndex >= 0)
@@ -1051,6 +1073,8 @@ class BubbleSizeOverlayTest {
             val item = checkNotNull(source.captureAt(100, 100))
             val showResult = service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java,
                 String::class.java, Function0::class.java, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+            val iconPrefs = BubblePreferences.get(context)
+            iconPrefs.edit().putBoolean(BubblePreferences.COLORED_CARD_ICONS, true).commit()
             for (regenerate in listOf(null, { Unit })) {
                 showResult.invoke(service, item, longResult, regenerate, regenerate != null)
                 val longCard = field("inlineView") as View
@@ -1065,11 +1089,18 @@ class BubbleSizeOverlayTest {
                 val controls = views(longCard).filterIsInstance<android.widget.HorizontalScrollView>().single()
                 assertTrue(scroll.bottom <= controls.top)
                 assertTrue(controls.bottom <= longCard.height)
+                assertTrue(labels(scroll).all { it.textAlignment == View.TEXT_ALIGNMENT_CENTER })
+                if (regenerate != null) {
+                    val icons = views(controls).filterIsInstance<android.widget.ImageButton>()
+                    assertTrue(icons.size > 1)
+                    assertEquals(icons.size, icons.map { it.colorFilter }.distinct().size)
+                }
                 scroll.scrollTo(0, scroll.getChildAt(0).height)
                 assertTrue("Viewport ${scroll.height}, content ${scroll.getChildAt(0).height}", scroll.scrollY > 0)
                 assertEquals(scroll.getChildAt(0).height, scroll.scrollY + scroll.height)
                 assertTrue(scroll.bottom <= controls.top)
             }
+            iconPrefs.edit().remove(BubblePreferences.COLORED_CARD_ICONS).commit()
 
             shadow.setWindows(listOf(window))
             submitted = null

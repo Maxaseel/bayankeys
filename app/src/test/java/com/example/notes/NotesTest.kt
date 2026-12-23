@@ -3,6 +3,15 @@ package com.example.notes
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -40,39 +49,91 @@ class NotesTest {
     @Before fun setup() { db = Room.inMemoryDatabaseBuilder(context, BayanDatabase::class.java).allowMainThreadQueries().build() }
     @After fun cleanup() { db.close() }
 
+    @Test fun notesHeadersStayBelowSystemInsetsAcrossScreensAndDirections() {
+        var topInset by mutableIntStateOf(80)
+        var isAr by mutableStateOf(false)
+        var showScreen by mutableStateOf(true)
+        compose.setContent {
+            if (showScreen) {
+                CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    MaterialTheme {
+                        NotesScreen(isAr = isAr, dao = db.bayanDao(),
+                            topInsets = WindowInsets(left = 0, top = topInset, right = 0, bottom = 0), onBack = {})
+                    }
+                }
+            }
+        }
+        try {
+            fun belowInset(tag: String, inset: Int): Float {
+                val node = compose.onNodeWithTag(tag)
+                node.assertIsDisplayed()
+                val top = node.fetchSemanticsNode().boundsInRoot.top
+                assertTrue("$tag should be below $inset px", top >= inset)
+                return top
+            }
+            val initialTop = belowInset("note_add", 80)
+            belowInset("note_add_folder", 80)
+            compose.onNodeWithTag("note_add_folder").performClick()
+            belowInset("note_folder_name", 80)
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithTag("note_add").performClick()
+            belowInset("note_save", 80)
+            compose.runOnIdle { topInset = 120 }
+            belowInset("note_save", 120)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.runOnIdle { isAr = true; topInset = 80 }
+            belowInset("note_add", 80)
+            belowInset("note_add_folder", 80)
+            compose.onNodeWithTag("note_add").performClick()
+            belowInset("note_save", 80)
+            compose.onNodeWithContentDescription("رجوع").performClick()
+            compose.runOnIdle { topInset = 0 }
+            assertEquals(initialTop - 80f, compose.onNodeWithTag("note_add").fetchSemanticsNode().boundsInRoot.top, 1f)
+        } finally {
+            compose.runOnIdle { showScreen = false }
+            compose.waitForIdle()
+        }
+    }
+
     @Test fun createFolderAndNoteThenPinMoveCopyEditAndDelete() {
         val dao = db.bayanDao()
-        compose.setContent { MaterialTheme { NotesScreen(isAr = false, dao = dao, onBack = {}) } }
-        compose.onNodeWithTag("note_add_folder").performClick()
-        compose.onNodeWithTag("note_folder_name").performTextInput("Work")
-        compose.onNodeWithTag("note_folder_save").performClick()
-        compose.waitUntil(5000) { runBlocking { dao.getNoteFoldersOnce().isNotEmpty() } }
-        compose.onNodeWithTag("note_add").performClick()
-        compose.onNodeWithTag("note_title").performTextInput("Meeting")
-        compose.onNodeWithTag("note_content").performTextInput("Bring notes")
-        compose.onNodeWithTag("note_save").performClick()
-        compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().size == 1 } }
-        val note = runBlocking { dao.getNotesOnce().single() }
-        assertEquals(runBlocking { dao.getNoteFoldersOnce().single().id }, note.folderId)
-        compose.onNodeWithTag("note_menu_${note.id}").performClick()
-        compose.onNodeWithText("Pin").performClick()
-        compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().single().isPinned } }
-        compose.onNodeWithContentDescription("Copy note").performClick()
-        assertEquals("Bring notes", (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text)
-        compose.onNodeWithTag("note_menu_${note.id}").performClick()
-        compose.onNodeWithText("Move to folder").performClick()
-        compose.onNodeWithText("No folder").performClick()
-        compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().single().folderId == null } }
-        compose.onNodeWithText("All").performClick()
-        compose.onNodeWithTag("note_${note.id}").performClick()
-        compose.onNodeWithTag("note_title").performTextReplacement("Updated")
-        compose.onNodeWithTag("note_save").performClick()
-        compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().single().title == "Updated" } }
-        compose.onNodeWithTag("note_menu_${note.id}").performClick()
-        compose.onNodeWithText("Delete").performClick()
-        compose.onNodeWithText("Delete note?").assertExists()
-        compose.onNodeWithText("Delete").performClick()
-        compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().isEmpty() } }
+        var showScreen by mutableStateOf(true)
+        compose.setContent { if (showScreen) MaterialTheme { NotesScreen(isAr = false, dao = dao, onBack = {}) } }
+        try {
+            compose.onNodeWithTag("note_add_folder").performClick()
+            compose.onNodeWithTag("note_folder_name").performTextInput("Work")
+            compose.onNodeWithTag("note_folder_save").performClick()
+            compose.waitUntil(5000) { runBlocking { dao.getNoteFoldersOnce().isNotEmpty() } }
+            compose.onNodeWithTag("note_add").performClick()
+            compose.onNodeWithTag("note_title").performTextInput("Meeting")
+            compose.onNodeWithTag("note_content").performTextInput("Bring notes")
+            compose.onNodeWithTag("note_save").performClick()
+            compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().size == 1 } }
+            val note = runBlocking { dao.getNotesOnce().single() }
+            assertEquals(runBlocking { dao.getNoteFoldersOnce().single().id }, note.folderId)
+            compose.onNodeWithTag("note_menu_${note.id}").performClick()
+            compose.onNodeWithText("Pin").performClick()
+            compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().single().isPinned } }
+            compose.onNodeWithContentDescription("Copy note").performClick()
+            assertEquals("Bring notes", (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text)
+            compose.onNodeWithTag("note_menu_${note.id}").performClick()
+            compose.onNodeWithText("Move to folder").performClick()
+            compose.onNodeWithText("No folder").performClick()
+            compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().single().folderId == null } }
+            compose.onNodeWithText("All").performClick()
+            compose.onNodeWithTag("note_${note.id}").performClick()
+            compose.onNodeWithTag("note_title").performTextReplacement("Updated")
+            compose.onNodeWithTag("note_save").performClick()
+            compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().single().title == "Updated" } }
+            compose.onNodeWithTag("note_menu_${note.id}").performClick()
+            compose.onNodeWithText("Delete").performClick()
+            compose.onNodeWithText("Delete note?").assertExists()
+            compose.onNodeWithText("Delete").performClick()
+            compose.waitUntil(5000) { runBlocking { dao.getNotesOnce().isEmpty() } }
+        } finally {
+            compose.runOnIdle { showScreen = false }
+            compose.waitForIdle()
+        }
     }
 
     @Test fun migrationAddsNotesWithoutDeletingExistingData() {
