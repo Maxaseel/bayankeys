@@ -2119,7 +2119,11 @@ class BayanInputMethodService :
     private fun handleTextEditTool(tool: QuickInputTool, selecting: Boolean) {
         val connection = currentInputConnection ?: return
         when {
-            tool == QuickInputTool.SELECT_ALL -> connection.toggleTextEditSelectAll()
+            tool == QuickInputTool.SELECT_ALL -> {
+                val finishComposition = composingWord.isNotEmpty()
+                composingWord.clear()
+                connection.updateTextSelection(TextSelectionAction.TOGGLE_ALL, finishComposition)
+            }
             connection.moveTextEditCursor(tool, selecting) -> Unit
             else -> handleQuickTool(tool)
         }
@@ -2129,70 +2133,13 @@ class BayanInputMethodService :
         val ic = currentInputConnection
         val isAr = keyboardState.value.activeLanguage == KeyboardLanguage.ARABIC
         when (tool) {
-            QuickInputTool.SELECT_ALL -> {
+            QuickInputTool.SELECT_ALL, QuickInputTool.DESELECT_ALL -> {
+                val finishComposition = composingWord.isNotEmpty()
                 composingWord.clear()
-                if (ic != null) {
-                    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-                    val text = extracted?.text
-                    if (extracted != null && text != null && extracted.startOffset == 0 &&
-                        extracted.partialStartOffset < 0 && extracted.partialEndOffset < 0
-                    ) {
-                        ic.beginBatchEdit()
-                        try {
-                            ic.setSelection(0, text.length)
-                        } finally {
-                            ic.endBatchEdit()
-                        }
-                    } else {
-                        // Some editors expose only a partial or no extracted text. Let the editor
-                        // handle select-all in those cases rather than guessing absolute offsets.
-                        val handled = ic.performContextMenuAction(android.R.id.selectAll)
-                        if (!handled && extracted != null && text != null) {
-                            val start = extracted.startOffset.coerceAtLeast(0)
-                            ic.beginBatchEdit()
-                            try {
-                                ic.setSelection(start, start + text.length)
-                            } finally {
-                                ic.endBatchEdit()
-                            }
-                        }
-                    }
-                }
-            }
-            QuickInputTool.DESELECT_ALL -> {
-                composingWord.clear()
-                if (ic != null) {
-                    val selectedText = ic.getSelectedText(0)?.toString()
-                    val extracted = ic.getExtractedText(ExtractedTextRequest(), 0)
-                    val extractedStart = extracted?.startOffset ?: -1
-                    val extractedLength = extracted?.text?.length ?: -1
-                    val selectionStartInExtracted = extracted?.selectionStart ?: -1
-                    val selectionEndInExtracted = extracted?.selectionEnd ?: -1
-                    val selectionStart = if (extractedStart >= 0 && selectionStartInExtracted >= 0) {
-                        extractedStart + selectionStartInExtracted
-                    } else {
-                        -1
-                    }
-                    val selectionEnd = if (extractedStart >= 0 && selectionEndInExtracted >= 0) {
-                        extractedStart + selectionEndInExtracted
-                    } else {
-                        -1
-                    }
-                    val selectionIsInSnapshot = selectionStart >= 0 && selectionEnd >= 0 &&
-                        selectionStart != selectionEnd &&
-                        (extractedLength < 0 || maxOf(selectionStart, selectionEnd) <= extractedStart + extractedLength)
-                    val hasSelection = (selectionStart >= 0 && selectionEnd >= 0 &&
-                        selectionStart != selectionEnd) || !selectedText.isNullOrEmpty()
-                    if (hasSelection && selectionIsInSnapshot) {
-                        ic.beginBatchEdit()
-                        try {
-                            val cursor = maxOf(selectionStart, selectionEnd)
-                            ic.setSelection(cursor, cursor)
-                        } finally {
-                            ic.endBatchEdit()
-                        }
-                    }
-                }
+                ic?.updateTextSelection(
+                    if (tool == QuickInputTool.SELECT_ALL) TextSelectionAction.SELECT_ALL else TextSelectionAction.CLEAR,
+                    finishComposition
+                )
             }
             QuickInputTool.SELECT_WORD -> selectCurrentWord()
             QuickInputTool.COPY -> {

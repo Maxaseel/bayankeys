@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -147,7 +148,9 @@ internal fun TranscriptionRecorder(isAr: Boolean, enabled: Boolean, onRecordingC
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (recorder == null) {
-            OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = enabled, onClick = {
+            Button(modifier = Modifier.fillMaxWidth(), enabled = enabled,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary,
+                    contentColor = MaterialTheme.colorScheme.onTertiary), onClick = {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin()
                 else askMic.launch(Manifest.permission.RECORD_AUDIO)
             }) {

@@ -20,6 +20,8 @@ import com.example.data.model.normalizeDecorationOrder
 import com.example.data.model.moveDecorationStyle as reorderedDecorationStyle
 import com.example.data.model.AiProviderType
 import com.example.data.model.AppBackgroundStyle
+import com.example.data.model.DEFAULT_APP_FONT_SCALE
+import com.example.data.model.normalizeAppFontScale
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.KeyboardBackgroundMode
 import com.example.data.model.GradualPasteConfig
@@ -174,6 +176,7 @@ class SettingsRepository(private val context: Context) {
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         val APP_ACCENT_COLOR = longPreferencesKey("app_accent_color")
         val APP_BACKGROUND_STYLE = stringPreferencesKey("app_background_style")
+        val APP_FONT_SCALE = floatPreferencesKey("app_font_scale")
         val PRESET_ID = stringPreferencesKey("preset_id")
         val BG_ARGB = longPreferencesKey("bg_argb")
         val KEY_ARGB = longPreferencesKey("key_argb")
@@ -290,6 +293,9 @@ class SettingsRepository(private val context: Context) {
 
     val appAccentColorFlow: Flow<Long?> = context.bayanDataStore.data.map { it[Keys.APP_ACCENT_COLOR] }
     val appBackgroundStyleFlow: Flow<AppBackgroundStyle> = context.bayanDataStore.data.map { AppBackgroundStyle.fromId(it[Keys.APP_BACKGROUND_STYLE]) }
+    val appFontScaleFlow: Flow<Float> = context.bayanDataStore.data.map {
+        normalizeAppFontScale(it[Keys.APP_FONT_SCALE] ?: DEFAULT_APP_FONT_SCALE)
+    }
 
     suspend fun setAppAccentColor(argb: Long?) {
         context.bayanDataStore.edit { prefs ->
@@ -299,6 +305,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAppBackgroundStyle(style: AppBackgroundStyle) {
         context.bayanDataStore.edit { it[Keys.APP_BACKGROUND_STYLE] = style.id }
+    }
+
+    suspend fun setAppFontScale(scale: Float) {
+        context.bayanDataStore.edit { it[Keys.APP_FONT_SCALE] = normalizeAppFontScale(scale) }
     }
 
     val themeConfigFlow: Flow<KeyboardThemeConfig> = context.bayanDataStore.data.map { prefs ->
@@ -1274,12 +1284,12 @@ class SettingsRepository(private val context: Context) {
     }
 
     private val themeKeys = setOf(Keys.THEME_MODE, Keys.APP_THEME_MODE, Keys.APP_ACCENT_COLOR,
-        Keys.APP_BACKGROUND_STYLE, Keys.PRESET_ID, Keys.BG_ARGB, Keys.KEY_ARGB, Keys.SPECIAL_KEY_ARGB,
+        Keys.APP_BACKGROUND_STYLE, Keys.APP_FONT_SCALE, Keys.PRESET_ID, Keys.BG_ARGB, Keys.KEY_ARGB, Keys.SPECIAL_KEY_ARGB,
         Keys.ACCENT_ARGB, Keys.TEXT_ARGB, Keys.KEY_CORNER_RADIUS, Keys.SHOW_KEY_BORDERS, Keys.KEY_SHAPE,
         Keys.FONT_STYLE, Keys.CUSTOM_FONT_ID, Keys.IMPORTED_FONTS, Keys.BACKGROUND_MODE, Keys.GRADIENT_END_ARGB, Keys.BACKGROUND_IMAGE_URI,
         Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES)
 
-    private val profileKeys get() = (themeKeys - setOf(Keys.APP_THEME_MODE, Keys.APP_ACCENT_COLOR, Keys.APP_BACKGROUND_STYLE,
+    private val profileKeys get() = (themeKeys - setOf(Keys.APP_THEME_MODE, Keys.APP_ACCENT_COLOR, Keys.APP_BACKGROUND_STYLE, Keys.APP_FONT_SCALE,
         Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES, Keys.IMPORTED_FONTS)) + setOf(
         Keys.HEIGHT_SCALE, Keys.FONT_SCALE, Keys.BOTTOM_PADDING, Keys.TOOLBAR_ICON_SCALE, Keys.TOOLBAR_BUTTON_STYLE,
         Keys.QUICK_TOOLS_SECOND_ROW, Keys.QUICK_TOOLS_EXPANDED, Keys.SHOW_NUMBER_ROW, Keys.NUMBER_ROW_STYLE,

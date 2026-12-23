@@ -102,6 +102,9 @@ class BayanViewModel internal constructor(
     val appBackgroundStyle: StateFlow<AppBackgroundStyle> = settings.appBackgroundStyleFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppBackgroundStyle.WARM)
 
+    val appFontScale: StateFlow<Float> = settings.appFontScaleFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1f)
+
     val importedFonts: StateFlow<List<ImportedFont>> = settings.importedFontsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -722,6 +725,10 @@ class BayanViewModel internal constructor(
 
     fun setAppBackgroundStyle(style: AppBackgroundStyle) {
         viewModelScope.launch { settings.setAppBackgroundStyle(style) }
+    }
+
+    fun setAppFontScale(scale: Float) {
+        viewModelScope.launch { settings.setAppFontScale(scale) }
     }
 
     fun setThemeMode(mode: ThemeMode) {

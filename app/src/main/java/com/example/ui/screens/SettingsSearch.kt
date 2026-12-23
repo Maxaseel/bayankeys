@@ -115,7 +115,8 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = buildList {
             "${provider.displayNameEn} translation", SettingsDestination.AI, group = "translation"))
     }
     other(SettingsDestination.APP_APPEARANCE, "", "وضع مظهر التطبيق" to "App appearance mode",
-        "لون تمييز التطبيق" to "App accent color", "خلفية التطبيق" to "App background")
+        "لون تمييز التطبيق" to "App accent color", "خلفية التطبيق" to "App background",
+        "حجم خط التطبيق" to "App font size")
     other(SettingsDestination.AUDIO, "", "مفتاح Deepgram API" to "Deepgram API key",
         "لغة التفريغ" to "Transcription language", "تنسيق ذكي" to "Smart formatting",
         "علامات الترقيم" to "Punctuation", "تقسيم الفقرات" to "Paragraphs")

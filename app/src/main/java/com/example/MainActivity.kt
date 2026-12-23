@@ -52,6 +52,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -99,6 +100,7 @@ import com.example.ui.screens.ThemeStudioScreen
 import com.example.ui.screens.AppAppearanceScreen
 import com.example.ui.screens.TranscriptionScreen
 import com.example.ui.theme.BayanTheme
+import com.example.ui.theme.appFontDensity
 
 private object Routes {
     const val HOME = "home"
@@ -170,6 +172,7 @@ class MainActivity : ComponentActivity() {
             val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
             val appAccentColor by viewModel.appAccentColor.collectAsStateWithLifecycle()
             val appBackgroundStyle by viewModel.appBackgroundStyle.collectAsStateWithLifecycle()
+            val appFontScale by viewModel.appFontScale.collectAsStateWithLifecycle()
             val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
             val pendingMic by pendingMicRequest.collectAsStateWithLifecycle()
             val openPasswords by pendingOpenPasswords.collectAsStateWithLifecycle()
@@ -179,6 +182,8 @@ class MainActivity : ComponentActivity() {
             val createBot by pendingCreateBot.collectAsStateWithLifecycle()
             val micGranted by micGrantedState.collectAsStateWithLifecycle()
             val isAr = appUiLang == "ar"
+            val systemDensity = LocalDensity.current
+            val appDensity = remember(systemDensity, appFontScale) { appFontDensity(systemDensity, appFontScale) }
 
             BayanTheme(
                 themeMode = appThemeMode,
@@ -189,6 +194,7 @@ class MainActivity : ComponentActivity() {
                 customFontPath = themeConfig.customFontPath
             ) {
                 CompositionLocalProvider(
+                    LocalDensity provides appDensity,
                     LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr
                 ) {
                     ProvideSafeTextToolbar {
@@ -347,6 +353,7 @@ private fun BayanAppShell(
     val appThemeMode by viewModel.appThemeMode.collectAsStateWithLifecycle()
     val appAccentColor by viewModel.appAccentColor.collectAsStateWithLifecycle()
     val appBackgroundStyle by viewModel.appBackgroundStyle.collectAsStateWithLifecycle()
+    val appFontScale by viewModel.appFontScale.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val effectiveDark = when (appThemeMode) {
         ThemeMode.DARK -> true
@@ -567,7 +574,7 @@ private fun BayanAppShell(
                 )
             },
             bottomBar = {
-                if (!useNavRail && !isKeyboardOpen && currentRoute != Routes.CHAT) {
+                if (!useNavRail && !isKeyboardOpen) {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -576,6 +583,7 @@ private fun BayanAppShell(
                         destinations.forEach { dest ->
                             NavigationBarItem(
                                 selected = currentRoute == dest.route,
+                                alwaysShowLabel = true,
                                 onClick = { navigateTo(dest.route) },
                                 icon = { Icon(dest.icon, contentDescription = null) },
                                 label = {
@@ -606,11 +614,12 @@ private fun BayanAppShell(
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
             ) {
-                if (useNavRail && currentRoute != Routes.CHAT) {
+                if (useNavRail) {
                     NavigationRail {
                         destinations.forEach { dest ->
                             NavigationRailItem(
                                 selected = currentRoute == dest.route,
+                                alwaysShowLabel = true,
                                 onClick = { navigateTo(dest.route) },
                                 icon = { Icon(dest.icon, contentDescription = null) },
                                 label = {
@@ -620,6 +629,13 @@ private fun BayanAppShell(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
                                 modifier = Modifier.testTag("rail_${dest.route}")
                             )
                         }
@@ -779,7 +795,9 @@ private fun BayanAppShell(
                             isDark = effectiveDark,
                             onSetThemeMode = viewModel::setAppThemeMode,
                             onSetAccentColor = viewModel::setAppAccentColor,
-                            onSetBackgroundStyle = viewModel::setAppBackgroundStyle
+                            onSetBackgroundStyle = viewModel::setAppBackgroundStyle,
+                            fontScale = appFontScale,
+                            onSetFontScale = viewModel::setAppFontScale
                         )
                     }
                     composable(Routes.THEME) {

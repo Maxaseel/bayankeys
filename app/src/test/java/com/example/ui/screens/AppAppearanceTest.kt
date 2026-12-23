@@ -28,15 +28,33 @@ class AppAppearanceTest {
         settings.setAppThemeMode(ThemeMode.DARK)
         settings.setAppAccentColor(0xFF4F8BFF)
         settings.setAppBackgroundStyle(AppBackgroundStyle.BLACK)
+        settings.setAppFontScale(1.25f)
         val backup = settings.exportSettingsJson(JSONObject())
         settings.setAppThemeMode(ThemeMode.LIGHT)
         settings.setAppAccentColor(null)
         settings.setAppBackgroundStyle(AppBackgroundStyle.WARM)
+        settings.setAppFontScale(0.85f)
         settings.importSettingsJson(backup)
         val reopened = SettingsRepository(context)
         assertEquals(ThemeMode.DARK, reopened.appThemeModeFlow.first())
         assertEquals(0xFF4F8BFF, reopened.appAccentColorFlow.first())
         assertEquals(AppBackgroundStyle.BLACK, reopened.appBackgroundStyleFlow.first())
+        assertEquals(1.25f, reopened.appFontScaleFlow.first(), 0.001f)
+    }
+
+    @Test fun appFontSizeIsBoundedAndIndependentOfKeyboardFontSize() = runBlocking {
+        val settings = SettingsRepository(ApplicationProvider.getApplicationContext<Context>())
+        val original = settings.appFontScaleFlow.first()
+        val keyboardSize = settings.sizeConfigFlow.first().fontScale
+        try {
+            settings.setAppFontScale(2f)
+            assertEquals(1.30f, settings.appFontScaleFlow.first(), 0.001f)
+            assertEquals(keyboardSize, settings.sizeConfigFlow.first().fontScale, 0.001f)
+            settings.setAppFontScale(Float.NaN)
+            assertEquals(1f, settings.appFontScaleFlow.first(), 0.001f)
+        } finally {
+            settings.setAppFontScale(original)
+        }
     }
 
     @Test fun colorsFollowModeAndBlackOnlyAppliesInDarkMode() {

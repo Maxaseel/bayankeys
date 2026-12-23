@@ -345,7 +345,7 @@ fun HomeScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = BayanDimens.cardElevation),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth().height(208.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(160.dp)) {
                         Image(
                             painter = painterResource(id = R.drawable.img_keyboard_hero_1795539755533),
                             contentDescription = pick(isAr, "لوحة بيان الذكية", "Bayan AI Keyboard"),

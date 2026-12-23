@@ -28,12 +28,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -50,12 +52,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppBackgroundStyle
+import com.example.data.model.DEFAULT_APP_FONT_SCALE
+import com.example.data.model.MIN_APP_FONT_SCALE
+import com.example.data.model.MAX_APP_FONT_SCALE
+import com.example.data.model.normalizeAppFontScale
 import com.example.data.model.ThemeMode
 import com.example.ui.AppStrings.pick
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val accentPresets = listOf(0xFFE37C5FL, 0xFF4F8BFFL, 0xFF3EBE87L, 0xFF9879F8L, 0xFFE65C86L, 0xFFE9A72DL)
 
@@ -69,6 +76,8 @@ fun AppAppearanceScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAccentColor: (Long?) -> Unit,
     onSetBackgroundStyle: (AppBackgroundStyle) -> Unit,
+    fontScale: Float = DEFAULT_APP_FONT_SCALE,
+    onSetFontScale: (Float) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -76,6 +85,7 @@ fun AppAppearanceScreen(
     var showColorDialog by rememberSaveable { mutableStateOf(false) }
     var colorText by rememberSaveable { mutableStateOf("") }
     var imageError by rememberSaveable { mutableStateOf(false) }
+    var pendingFontScale by remember(fontScale) { mutableStateOf(normalizeAppFontScale(fontScale)) }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val extracted = runCatching { withContext(Dispatchers.IO) { readAccentFromImage(context, uri) } }.getOrNull()
@@ -131,6 +141,23 @@ fun AppAppearanceScreen(
                     onSelect = onSetBackgroundStyle
                 )
                 Text(pick(isAr, "تُطبّق الخلفية السوداء في الوضع الداكن فقط.", "Black background applies in dark mode only."), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                Text(pick(isAr, "حجم خط التطبيق", "App font size"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(pick(isAr, "الحجم: ${(pendingFontScale * 100).roundToInt()}٪", "Size: ${(pendingFontScale * 100).roundToInt()}%"),
+                    style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = pendingFontScale,
+                    onValueChange = { pendingFontScale = it },
+                    onValueChangeFinished = { onSetFontScale(pendingFontScale) },
+                    valueRange = MIN_APP_FONT_SCALE..MAX_APP_FONT_SCALE,
+                    steps = 8,
+                    modifier = Modifier.fillMaxWidth().testTag("app_font_scale")
+                )
+                TextButton(onClick = {
+                    pendingFontScale = DEFAULT_APP_FONT_SCALE
+                    onSetFontScale(DEFAULT_APP_FONT_SCALE)
+                }, modifier = Modifier.testTag("reset_app_font_scale")) {
+                    Text(pick(isAr, "حجم الخط الافتراضي", "Reset font size"))
+                }
             }
         }
     }

@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
 import com.example.ui.TranscriptionUiState
 import com.example.ui.ConnectionTestState
 import com.example.ui.FetchedModelsState
@@ -33,6 +35,26 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class SettingsSearchUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun groupedSettingsStillOpenTheAudioProvider() {
+        compose.setContent {
+            MaterialTheme {
+                ExtensionsScreen(
+                    isAr = false, onOpenAiSettings = {}, onOpenTheme = {}, onOpenAppAppearance = {},
+                    onOpenClipboard = {}, onOpenBackup = {}, onOpenPasswords = {}, onOpenBots = {},
+                    onOpenAbout = {}, onOpenTranscription = {}, transcriptionState = TranscriptionUiState(),
+                    onSaveAudioApiKey = {}, onTestAudioApiKey = {}, onDeleteAudioApiKey = {},
+                    onSetAudioLanguage = {}, onSetAudioSmartFormat = {}, onSetAudioPunctuate = {}, onSetAudioParagraphs = {}
+                )
+            }
+        }
+        compose.onNodeWithText("AI & audio").assertExists()
+        compose.onNodeWithTag("settings_search_list").performScrollToNode(hasText("Data & privacy"))
+        compose.onNodeWithText("Data & privacy").assertExists()
+        compose.onNodeWithTag("settings_search_list").performScrollToNode(hasText("Audio Transcription"))
+        compose.onNodeWithText("Audio Transcription").performClick()
+        compose.onNodeWithText("Deepgram API key").assertExists()
+    }
 
     @Test fun searchingAnInnerSettingOpensItsActualGroup() {
         var target = ""

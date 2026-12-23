@@ -855,7 +855,9 @@ fun TranscriptionScreen(
 private fun TranscriptionHeader(isAr: Boolean, working: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BayanIconTile(Icons.Rounded.Mic, null, size = 46.dp)
+        BayanIconTile(Icons.Rounded.Mic, null, size = 46.dp,
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(pick(isAr, "التفريغ الصوتي", "Audio transcription"),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -878,14 +880,14 @@ private fun TranscriptionNavigation(isAr: Boolean, selected: Int, onSelect: (Int
                     modifier = Modifier.weight(1f).selectable(selected = selected == index,
                         role = Role.Tab, onClick = { onSelect(index) }),
                     shape = RoundedCornerShape(16.dp),
-                    color = if (selected == index) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent
+                    color = if (selected == index) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent
                 ) {
                     Column(Modifier.padding(vertical = 9.dp, horizontal = 2.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val color = if (selected == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        val color = if (selected == index) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         Icon(icons[index], null, tint = color, modifier = Modifier.size(19.dp))
                         Text(label, style = MaterialTheme.typography.labelMedium,
-                            color = if (selected == index) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (selected == index) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = if (selected == index) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

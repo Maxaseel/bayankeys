@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import com.example.data.model.AppBackgroundStyle
 import com.example.data.model.ThemeMode
 import org.junit.Assert.assertEquals
@@ -24,6 +26,21 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class AppAppearanceScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun changesAndResetsAppFontSize() {
+        var scale by mutableStateOf(1f)
+        compose.setContent {
+            MaterialTheme {
+                AppAppearanceScreen(false, ThemeMode.DARK, null, AppBackgroundStyle.WARM, true,
+                    {}, {}, {}, fontScale = scale, onSetFontScale = { scale = it })
+            }
+        }
+        compose.onNodeWithTag("app_font_scale").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1.25f) }
+        compose.runOnIdle { assertEquals(1.25f, scale, 0.001f) }
+        compose.onNodeWithTag("reset_app_font_scale").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1f, scale, 0.001f) }
+    }
 
     @Test fun selectsModePresetBackgroundAndCustomColor() {
         var mode by mutableStateOf(ThemeMode.SYSTEM)

@@ -110,14 +110,29 @@ fun ExtensionsScreen(
         ExtensionCard(Icons.Rounded.Mic, "التفريغ الصوتي", "Audio Transcription", { showAudioSettings = !showAudioSettings }, opensAudioSettings = true),
         ExtensionCard(Icons.Rounded.Info, "حول بيان", "About Bayan", onOpenAbout)
     )
+    val groups = listOf(
+        Triple("الذكاء والصوت", "AI & audio", listOf(cards[0], cards[6], cards[7])),
+        Triple("المظهر", "Appearance", listOf(cards[1], cards[2])),
+        Triple("البيانات والخصوصية", "Data & privacy", listOf(cards[3], cards[5], cards[4])),
+        Triple("عن التطبيق", "About", listOf(cards[8]))
+    )
     val results = remember(search, userThemes, keyboardProfiles) {
         searchSettings(search, userThemes, keyboardProfiles)
     }
     LaunchedEffect(showAudioSettings, search) {
         if (showAudioSettings && search.isBlank()) {
-            val audioRow = cards.chunked(2).indexOfFirst { row -> row.any { it.opensAudioSettings } }
-            if (audioRow >= 0) {
-                listState.scrollToItem(2 + audioRow + 1)
+            var index = 2
+            var audioIndex = -1
+            for ((_, _, groupCards) in groups) {
+                index++ // section heading
+                for (row in groupCards.chunked(2)) {
+                    index++
+                    if (row.any { it.opensAudioSettings }) { audioIndex = index; break }
+                }
+                if (audioIndex >= 0) break
+            }
+            if (audioIndex >= 0) {
+                listState.scrollToItem(audioIndex)
                 withFrameNanos { }
                 audioAnchor.bringIntoView()
             }
@@ -176,7 +191,12 @@ fun ExtensionsScreen(
                 }
             }
         } else {
-        cards.chunked(2).forEach { rowCards ->
+        groups.forEach { (titleAr, titleEn, groupCards) ->
+        item {
+            Text(pick(isAr, titleAr, titleEn), style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        }
+        groupCards.chunked(2).forEach { rowCards ->
             item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingMd)) {
                 rowCards.forEach { card ->
@@ -237,6 +257,7 @@ fun ExtensionsScreen(
                 )
                 }
             }
+        }
         }
         }
         item { Spacer(modifier = Modifier.height(BayanDimens.spacingMd)) }

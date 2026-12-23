@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_ocr:
+        description: Build the OCR add-on
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,11 +21,22 @@ concurrency:
 
 jobs:
   build-release-apks:
-    name: Build unsigned release APKs
+    name: Test and build unsigned release
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check OCR add-on changes
+        id: ocr
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BUILD_OCR: ${{ inputs.build_ocr }}
+        run: echo "build=$(bash .github/scripts/should-build-ocr.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -60,8 +76,12 @@ jobs:
             sleep "$((attempt * 10))"
           done
 
-      - name: Build unsigned release APKs
-        run: gradle --no-daemon :app:assembleRelease :ocr-engine:assembleRelease -PunsignedRelease=true
+      - name: Build unsigned app APK
+        run: gradle --no-daemon :app:assembleRelease -PunsignedRelease=true
+
+      - name: Build unsigned OCR add-on APK
+        if: steps.ocr.outputs.build == 'true'
+        run: gradle --no-daemon :ocr-engine:assembleRelease -PunsignedRelease=true
 
       - name: Check universal app APK size
         run: test "$(stat -c %s app/build/outputs/apk/release/app-release-unsigned.apk)" -le 15000000
@@ -75,6 +95,7 @@ jobs:
           retention-days: 14
 
       - name: Upload unsigned OCR add-on APK
+        if: steps.ocr.outputs.build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: bayan-ocr-engine-unsigned-release-apk
