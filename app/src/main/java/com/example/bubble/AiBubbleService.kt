@@ -10,6 +10,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
@@ -49,6 +50,7 @@ import android.view.ViewTreeObserver
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -70,6 +72,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.example.BayanApplication
 import com.example.data.model.AiProviderConfig
+import com.example.data.model.AppBackgroundStyle
+import com.example.data.model.ThemeMode
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.BotIconOption
 import com.example.data.model.CustomBotItem
@@ -96,6 +100,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -223,6 +229,11 @@ class AiBubbleService : AccessibilityService() {
     }
     private var connected = false
     private var languageObserver: Job? = null
+    private var appearanceObserver: Job? = null
+    private var appearanceMode = ThemeMode.DARK
+    private var appearanceStyle = AppBackgroundStyle.WARM
+    private var appliedAppearance: BubbleAppearance? = null
+    private var lastConfiguration: Configuration? = null
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (!savingDock && key != BubblePreferences.CUSTOM_BOTS &&
@@ -245,6 +256,7 @@ class AiBubbleService : AccessibilityService() {
         }
         if (!connected) {
             connected = true
+            lastConfiguration = Configuration(resources.configuration)
             isAr = resources.configuration.locales[0].language == "ar"
             languageObserver = scope.launch {
                 app.settingsRepository.appUiLanguageFlow.catch { emit(if (isAr) "ar" else "en") }.collect { language ->
@@ -255,6 +267,15 @@ class AiBubbleService : AccessibilityService() {
                         // preference is loaded asynchronously.
                         styleBubble()
                     }
+                }
+            }
+            appearanceObserver = scope.launch {
+                combine(app.settingsRepository.appThemeModeFlow, app.settingsRepository.appBackgroundStyleFlow) { mode, style ->
+                    mode to style
+                }.distinctUntilChanged().collect { (mode, style) ->
+                    appearanceMode = mode
+                    appearanceStyle = style
+                    updateAppearance(resources.configuration)
                 }
             }
             prefs.registerOnSharedPreferenceChangeListener(prefsListener)
@@ -269,6 +290,12 @@ class AiBubbleService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val changes = lastConfiguration?.diff(newConfig) ?: 0
+        lastConfiguration = Configuration(newConfig)
+        updateAppearance(newConfig)
+        // A theme-only switch should not discard an active result or editor.
+        if (changes != 0 && changes and ActivityInfo.CONFIG_UI_MODE != 0 &&
+            changes and ActivityInfo.CONFIG_UI_MODE.inv() == 0) return
         cancelOcr()
         dockAnimation?.end()
         endDrag()
@@ -343,6 +370,8 @@ class AiBubbleService : AccessibilityService() {
             connected = false
             languageObserver?.cancel()
             languageObserver = null
+            appearanceObserver?.cancel()
+            appearanceObserver = null
             prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
             unregisterReceiver(screenReceiver)
         }
@@ -1094,11 +1123,11 @@ class AiBubbleService : AccessibilityService() {
         val dividerHeight = if (toolLoading) 0 else minOf(dp(1).coerceAtLeast(1), availableHeight - actionSize)
         var previewActions: LinearLayout? = null
         val view = InlineResultView(this, showsSource = !toolLoading).apply preview@ {
-            background = shape(cardColor, 14)
+            bindAppearance { background = shape(cardColor, 14) }
             clipToOutline = true
             layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             sourceText.apply {
-                setTextColor(this@AiBubbleService.textColor)
+                bindAppearance { setTextColor(this@AiBubbleService.textColor) }
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 gravity = Gravity.CENTER
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
@@ -1108,7 +1137,7 @@ class AiBubbleService : AccessibilityService() {
                 text = if (toolLoading) wording("جارٍ التحميل… ✕", "Loading… ✕") + "\n" + source.text
                     else source.text
                 if (!toolLoading) {
-                    enableTextSelection(this, source.packageName)
+                    enableTextSelection(this, source.packageName, focusOnLongPress = true)
                     setOnClickListener { if (inlineView === this@preview) openPanel(source) }
                 }
                 measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -1123,7 +1152,7 @@ class AiBubbleService : AccessibilityService() {
                     fun addAction(icon: Int, description: String, onClick: () -> Unit) {
                         addView(ImageButton(this@AiBubbleService).apply {
                             setImageResource(icon)
-                            setColorFilter(lensActionTint(icon, dark, this@AiBubbleService.textColor))
+                            bindAppearance { setColorFilter(lensActionTint(icon, dark, this@AiBubbleService.textColor)) }
                             setBackgroundColor(Color.TRANSPARENT)
                             val padding = minOf(dp(12), actionSize / 4)
                             setPadding(padding, padding, padding, padding)
@@ -1191,12 +1220,12 @@ class AiBubbleService : AccessibilityService() {
                         isFocusable = true
                         addView(ImageView(this@AiBubbleService).apply {
                             setImageResource(com.example.R.drawable.ic_bot_group)
-                            setColorFilter(lensActionTint(com.example.R.drawable.ic_bot_group, dark, this@AiBubbleService.textColor))
+                            bindAppearance { setColorFilter(lensActionTint(com.example.R.drawable.ic_bot_group, dark, this@AiBubbleService.textColor)) }
                             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                         }, LinearLayout.LayoutParams(actionSize / 2, actionSize / 2))
                         addView(TextView(this@AiBubbleService).apply {
                             text = bot.name
-                            setTextColor(this@AiBubbleService.textColor)
+                            bindAppearance { setTextColor(this@AiBubbleService.textColor) }
                             textSize = 9f
                             gravity = Gravity.CENTER
                             maxLines = 1
@@ -1318,6 +1347,7 @@ class AiBubbleService : AccessibilityService() {
         var prepareSelection: (((() -> Boolean)) -> Boolean)? = null
         var onSelectionChanged: ((Boolean) -> Unit)? = null
         var selectionMode: ActionMode? = null
+        var focusOnlyOnLongPress = false
 
         override fun onSelectionChanged(selStart: Int, selEnd: Int) {
             super.onSelectionChanged(selStart, selEnd)
@@ -1357,9 +1387,14 @@ class AiBubbleService : AccessibilityService() {
     private fun enableTextSelection(
         textView: SelectableTextView,
         sourcePackage: String,
+        focusOnLongPress: Boolean = false,
         selectionWindow: () -> View? = { inlineView }
     ) {
         textView.setTextIsSelectable(true)
+        // A selectable TextView otherwise consumes the first tap to gain focus.
+        // The preview needs that tap to open tools; enable focus for a long press instead.
+        textView.focusOnlyOnLongPress = focusOnLongPress
+        if (focusOnLongPress) textView.isFocusableInTouchMode = false
         textView.showSoftInputOnFocus = false
         textView.customSelectionActionModeCallback = object : ActionMode.Callback {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
@@ -1375,12 +1410,14 @@ class AiBubbleService : AccessibilityService() {
             override fun onDestroyActionMode(mode: ActionMode) {
                 if (textView.selectionMode === mode) textView.selectionMode = null
                 leaveTextSelection(textView, selectionWindow())
+                if (focusOnLongPress) textView.isFocusableInTouchMode = false
             }
         }
         textView.prepareSelection = { start ->
             val card = selectionWindow()
             val params = card?.layoutParams as? WindowManager.LayoutParams
             if (card == null || params == null) false else {
+                if (focusOnLongPress) textView.isFocusableInTouchMode = true
                 val oldFlags = params.flags
                 val observer = card.viewTreeObserver
                 val listener = object : ViewTreeObserver.OnWindowFocusChangeListener {
@@ -1393,7 +1430,10 @@ class AiBubbleService : AccessibilityService() {
                                 return
                             }
                             textView.requestFocus()
-                            if (!start()) leaveTextSelection(textView, selectionWindow())
+                            if (!start()) {
+                                leaveTextSelection(textView, selectionWindow())
+                                if (focusOnLongPress) textView.isFocusableInTouchMode = false
+                            }
                         }
                     }
                 }
@@ -1403,6 +1443,7 @@ class AiBubbleService : AccessibilityService() {
                 if (runCatching { wm.updateViewLayout(card, params) }.isFailure) {
                     params.flags = oldFlags
                     if (observer.isAlive) observer.removeOnWindowFocusChangeListener(listener)
+                    if (focusOnLongPress) textView.isFocusableInTouchMode = false
                     false
                 } else {
                     textView.requestFocus()
@@ -1451,6 +1492,9 @@ class AiBubbleService : AccessibilityService() {
         if (textView.rootView !== card.rootView) return
         textView.clearFocus()
         restoreSelectionWindow(card)
+        if ((textView as? SelectableTextView)?.focusOnlyOnLongPress == true) {
+            textView.isFocusableInTouchMode = false
+        }
     }
 
     private fun restoreSelectionWindow(card: View) {
@@ -1474,7 +1518,7 @@ class AiBubbleService : AccessibilityService() {
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            background = shape(backgroundColor, 22)
+            bindAppearance { background = shape(backgroundColor, 22) }
             clipToOutline = true
             elevation = dp(10).toFloat()
             addView(content)
@@ -1567,10 +1611,50 @@ class AiBubbleService : AccessibilityService() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + .5f).toInt()
     private fun wording(ar: String, en: String) = if (isAr) ar else en
-    private val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    private val backgroundColor get() = if (dark) 0xFF191C24.toInt() else 0xFFFCFBFF.toInt()
-    private val cardColor get() = if (dark) 0xFF2B3041.toInt() else 0xFFEAEFFF.toInt()
-    private val textColor get() = if (dark) 0xFFF1F3FB.toInt() else 0xFF191C24.toInt()
+    private fun appearanceFor(config: Configuration): BubbleAppearance = bubbleAppearance(
+        appearanceMode, appearanceStyle, config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    )
+    private val appearance get() = appliedAppearance ?: appearanceFor(resources.configuration)
+    private val dark get() = appearance.dark
+    private val backgroundColor get() = appearance.background
+    private val cardColor get() = appearance.card
+    private val textColor get() = appearance.text
+
+    private fun updateAppearance(config: Configuration) {
+        val next = appearanceFor(config)
+        if (next == appliedAppearance) return
+        appliedAppearance = next
+        refreshAppearance(inlineView)
+        refreshAppearance(panel)
+    }
+
+    private fun <T : View> T.bindAppearance(update: T.() -> Unit): T {
+        setTag(com.example.R.id.bubble_theme_binding, Runnable { update(this) })
+        update(this)
+        return this
+    }
+
+    private fun refreshAppearance(view: View?) {
+        if (view == null) return
+        (view.getTag(com.example.R.id.bubble_theme_binding) as? Runnable)?.run()
+        if (view is ViewGroup) for (i in 0 until view.childCount) refreshAppearance(view.getChildAt(i))
+    }
+
+    private class BubbleDiffSpan(val kind: DiffKind, color: Int) : ForegroundColorSpan(color)
+    private fun diffColor(kind: DiffKind): Int = when (kind) {
+        DiffKind.CORRECTED_ADDED -> if (dark) 0xFF20B99B.toInt() else 0xFF006C50.toInt()
+        else -> if (dark) 0xFFEF5350.toInt() else 0xFFB3261E.toInt()
+    }
+    private fun refreshDiffColors(view: TextView) {
+        val text = view.text as? Spannable ?: return
+        text.getSpans(0, text.length, BubbleDiffSpan::class.java).forEach { span ->
+            val start = text.getSpanStart(span)
+            val end = text.getSpanEnd(span)
+            val flags = text.getSpanFlags(span)
+            text.removeSpan(span)
+            text.setSpan(BubbleDiffSpan(span.kind, diffColor(span.kind)), start, end, flags)
+        }
+    }
 
     private fun shape(color: Int, radius: Int, outline: Int? = null) = GradientDrawable().apply {
         setColor(color)
@@ -1787,11 +1871,13 @@ class AiBubbleService : AccessibilityService() {
         fun input(hintText: String, multiline: Boolean): EditText = EditText(this).apply {
             hint = hintText
             contentDescription = hintText
-            setTextColor(this@AiBubbleService.textColor)
-            setHintTextColor(ColorUtils.setAlphaComponent(this@AiBubbleService.textColor, 150))
+            bindAppearance {
+                setTextColor(this@AiBubbleService.textColor)
+                setHintTextColor(ColorUtils.setAlphaComponent(this@AiBubbleService.textColor, 150))
+                background = shape(cardColor, 12)
+            }
             textSize = 15f
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = shape(cardColor, 12)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
                 if (multiline) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0
             gravity = Gravity.TOP or Gravity.START
@@ -2056,7 +2142,7 @@ class AiBubbleService : AccessibilityService() {
         }.apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = content.layoutDirection
-            background = shape(if (comparison) 0xFF1E1E1E.toInt() else cardColor, 14)
+            bindAppearance { background = shape(cardColor, 14) }
             clipToOutline = true
         }
         val textScroll = ScrollView(this).apply {
@@ -2075,11 +2161,13 @@ class AiBubbleService : AccessibilityService() {
         fun addText(value: CharSequence) {
             content.addView(SelectableTextView(this).apply {
                 textSize = 16f
-                setTextColor(this@AiBubbleService.textColor)
+                bindAppearance {
+                    setTextColor(this@AiBubbleService.textColor)
+                    refreshDiffColors(this)
+                }
                 gravity = Gravity.CENTER
                 text = value
                 enableTextSelection(this, item.packageName)
-                if (comparison) setTextColor(0xFFF5F5F5.toInt())
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 setPadding(dp(8), dp(5), dp(8), dp(5))
@@ -2092,8 +2180,7 @@ class AiBubbleService : AccessibilityService() {
         fun addControl(icon: Int, description: String, action: () -> Unit) {
             controls.addView(ImageButton(this).apply {
                 setImageResource(icon)
-                setColorFilter(lensActionTint(icon, comparison || dark,
-                    if (comparison) 0xFFF5F5F5.toInt() else this@AiBubbleService.textColor))
+                bindAppearance { setColorFilter(lensActionTint(icon, dark, this@AiBubbleService.textColor)) }
                 setBackgroundColor(Color.TRANSPARENT)
                 setPadding(dp(12), dp(12), dp(12), dp(12))
                 contentDescription = description
@@ -2124,18 +2211,18 @@ class AiBubbleService : AccessibilityService() {
             } else {
                 listOf(DiffSegment(item.text, DiffKind.WRONG_REMOVED), DiffSegment(result, DiffKind.CORRECTED_ADDED))
             }
-            fun line(omit: DiffKind, highlight: DiffKind, color: Int, prefix: String = "") =
+            fun line(omit: DiffKind, highlight: DiffKind, prefix: String = "") =
                 SpannableStringBuilder(prefix).apply {
                     segments.filter { it.kind != omit }.forEach { segment ->
                         val start = length
                         append(segment.text)
                         if (segment.kind == highlight && length > start) {
-                            setSpan(ForegroundColorSpan(color), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            setSpan(BubbleDiffSpan(highlight, diffColor(highlight)), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
                     }
                 }
-            addText(line(DiffKind.WRONG_REMOVED, DiffKind.CORRECTED_ADDED, 0xFF20B99B.toInt()))
-            addText(line(DiffKind.CORRECTED_ADDED, DiffKind.WRONG_REMOVED, 0xFFEF5350.toInt(), wording("الأصلي: ", "Original: ")))
+            addText(line(DiffKind.WRONG_REMOVED, DiffKind.CORRECTED_ADDED))
+            addText(line(DiffKind.CORRECTED_ADDED, DiffKind.WRONG_REMOVED, wording("الأصلي: ", "Original: ")))
         }
         val maxWidth = minOf(dp(360), frame.width().coerceAtLeast(1))
         val maxHeight = minOf(dp(360), frame.height().coerceAtLeast(1))
@@ -2231,12 +2318,14 @@ class AiBubbleService : AccessibilityService() {
         val selectable = SelectableTextView(this).apply {
             text = item.text
             textSize = 16f
-            setTextColor(this@AiBubbleService.textColor)
+            bindAppearance {
+                setTextColor(this@AiBubbleService.textColor)
+                background = shape(cardColor, 14)
+            }
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             enableTextSelection(this, item.packageName) { panel }
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = shape(cardColor, 14)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setOnClickListener { maxLines = if (maxLines == 2) Int.MAX_VALUE else 2 }
@@ -2266,8 +2355,10 @@ class AiBubbleService : AccessibilityService() {
         text = title
         isAllCaps = false
         textSize = 14f
-        setTextColor(this@AiBubbleService.textColor)
-        background = shape(cardColor, 14)
+        bindAppearance {
+            setTextColor(this@AiBubbleService.textColor)
+            background = shape(cardColor, 14)
+        }
         stateListAnimator = null
         minHeight = dp(48)
         minimumWidth = 0
@@ -2279,7 +2370,7 @@ class AiBubbleService : AccessibilityService() {
     private fun textView(value: String, size: Int, bold: Boolean = false) = TextView(this).apply {
         text = value
         textSize = size.toFloat()
-        setTextColor(this@AiBubbleService.textColor)
+        bindAppearance { setTextColor(this@AiBubbleService.textColor) }
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }

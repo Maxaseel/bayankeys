@@ -3,6 +3,7 @@ package com.example.data.remote
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
@@ -38,6 +39,32 @@ class TranscriptionReviewTest {
         {"punctuated_word":"أهلاً","start":2.0,"end":2.5,"speaker":1},
         {"punctuated_word":"بك","start":2.5,"end":3.0,"speaker":1}
     ]"""
+
+    @Test fun editedCaptionPersistsWithTimingAndOtherHistoryFields() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, BayanDatabase::class.java).build()
+        try {
+            val dao = db.bayanDao()
+            val id = dao.upsertTranscription(TranscriptionHistoryEntity(
+                originalName = "meeting.wav", language = "ar", transcript = "مرحباً.\nأهلاً بك",
+                wordsJson = words, durationMs = 3800, favorite = true,
+                cueTimingEdits = """{"limit":7,"times":{"0":[400,1400]}}"""
+            ))
+            val before = dao.getTranscriptionById(id)!!
+            val (text, edits) = editTranscriptCue(before.wordsJson, 7, before.transcript, before.durationMs,
+                before.cueTimingEdits, 0, "أهلاً وسهلاً.")!!
+            dao.updateTranscriptCue(id, text, edits)
+            val restored = dao.getTranscriptionById(id)!!
+            assertTrue(restored.favorite)
+            assertEquals("أهلاً وسهلاً.\nأهلاً بك", restored.transcript)
+            val cues = reviewTranscriptCues(restored.wordsJson, 7, restored.transcript, restored.durationMs, restored.cueTimingEdits)
+            assertEquals(400L, cues[0].startMs)
+            assertEquals(1400L, cues[0].endMs)
+            assertEquals("أهلاً وسهلاً.", cues[0].text)
+            assertEquals(2000L, cues[1].startMs)
+            assertTrue(exportTranscriptCues(cues).contains("00:00:00,400 --> 00:00:01,400\nأهلاً وسهلاً."))
+        } finally { db.close() }
+    }
 
     @Test fun providerPreservesSpeakerAndRealWordTimingAndExportUsesEdits() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()

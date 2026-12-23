@@ -99,6 +99,7 @@ import com.example.ui.screens.CreateOrEditBotScreen
 import com.example.ui.screens.ExtensionsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.PasswordManagerScreen
+import com.example.ui.screens.StartupGate
 import com.example.ui.screens.ThemeStudioScreen
 import com.example.ui.screens.AppAppearanceScreen
 import com.example.ui.screens.TranscriptionScreen
@@ -153,6 +154,7 @@ class MainActivity : ComponentActivity() {
     private val transcriptionViewModel: TranscriptionViewModel
         get() = (application as BayanApplication).transcriptionCenter
 
+    private val bypassStartup = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val pendingMicRequest = kotlinx.coroutines.flow.MutableStateFlow(false)
     private val keyboardDestination = kotlinx.coroutines.flow.MutableStateFlow<KeyboardDestination?>(null)
     private val pendingOpenPasswords = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -172,6 +174,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         viewModel.refreshImeStatus(this)
         refreshMicStatus()
+        val showStartup = isLauncherIntent(intent)
         consumeIntentExtras(intent)
 
         setContent {
@@ -181,6 +184,7 @@ class MainActivity : ComponentActivity() {
             val appBackgroundStyle by viewModel.appBackgroundStyle.collectAsStateWithLifecycle()
             val appFontScale by viewModel.appFontScale.collectAsStateWithLifecycle()
             val themeConfig by viewModel.themeConfig.collectAsStateWithLifecycle()
+            val bypassIntro by bypassStartup.collectAsStateWithLifecycle()
             val pendingMic by pendingMicRequest.collectAsStateWithLifecycle()
             val openKeyboardDestination by keyboardDestination.collectAsStateWithLifecycle()
             val openPasswords by pendingOpenPasswords.collectAsStateWithLifecycle()
@@ -206,35 +210,37 @@ class MainActivity : ComponentActivity() {
                     LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr
                 ) {
                     ProvideSafeTextToolbar {
-                        BayanAppShell(
-                            isAr = isAr,
-                            viewModel = viewModel,
-                            transcriptionViewModel = transcriptionViewModel,
-                            micPermissionGranted = micGranted,
-                            pendingMicRequest = pendingMic,
-                            keyboardDestination = openKeyboardDestination,
-                            onKeyboardDestinationHandled = { keyboardDestination.value = null },
-                            pendingOpenPasswords = openPasswords,
-                            pendingOpenBots = openBots,
-                            pendingOpenTranscription = openTranscription,
-                            onOpenTranscriptionHandled = { pendingOpenTranscription.value = false },
-                            pendingOpenChat = openChat,
-                            onOpenChatHandled = { pendingOpenChat.value = false },
-                            pendingCreateBot = createBot,
-                            onMicRequestHandled = { granted ->
-                                pendingMicRequest.value = false
-                                micGrantedState.value = granted
-                            },
-                            onOpenPasswordsHandled = {
-                                pendingOpenPasswords.value = false
-                            },
-                            onOpenBotsHandled = {
-                                pendingOpenBots.value = false
-                            },
-                            onCreateBotHandled = {
-                                pendingCreateBot.value = false
-                            }
-                        )
+                        StartupGate(showOnLaunch = showStartup, bypass = bypassIntro, isAr = isAr) {
+                            BayanAppShell(
+                                isAr = isAr,
+                                viewModel = viewModel,
+                                transcriptionViewModel = transcriptionViewModel,
+                                micPermissionGranted = micGranted,
+                                pendingMicRequest = pendingMic,
+                                keyboardDestination = openKeyboardDestination,
+                                onKeyboardDestinationHandled = { keyboardDestination.value = null },
+                                pendingOpenPasswords = openPasswords,
+                                pendingOpenBots = openBots,
+                                pendingOpenTranscription = openTranscription,
+                                onOpenTranscriptionHandled = { pendingOpenTranscription.value = false },
+                                pendingOpenChat = openChat,
+                                onOpenChatHandled = { pendingOpenChat.value = false },
+                                pendingCreateBot = createBot,
+                                onMicRequestHandled = { granted ->
+                                    pendingMicRequest.value = false
+                                    micGrantedState.value = granted
+                                },
+                                onOpenPasswordsHandled = {
+                                    pendingOpenPasswords.value = false
+                                },
+                                onOpenBotsHandled = {
+                                    pendingOpenBots.value = false
+                                },
+                                onCreateBotHandled = {
+                                    pendingCreateBot.value = false
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -244,6 +250,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!isLauncherIntent(intent)) bypassStartup.value = true
         consumeIntentExtras(intent)
     }
 
@@ -1015,6 +1022,7 @@ private fun BayanAppShell(
                             onToggleFavorite = transcriptionViewModel::toggleFavorite,
                             onRenameSpeaker = transcriptionViewModel::renameSpeaker,
                             onSaveCueTiming = transcriptionViewModel::saveCueTiming,
+                            onSaveCueText = transcriptionViewModel::saveCueText,
                             onResetCueTimings = transcriptionViewModel::resetCueTimings,
                             onDeleteHistory = transcriptionViewModel::deleteHistory,
                             onSelectHistory = transcriptionViewModel::selectHistory,
@@ -1104,3 +1112,6 @@ private fun BayanAppShell(
         }
     }
 }
+
+internal fun isLauncherIntent(intent: Intent?): Boolean =
+    intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)

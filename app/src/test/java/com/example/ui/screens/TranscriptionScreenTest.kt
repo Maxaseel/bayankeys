@@ -21,6 +21,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import com.example.data.local.TranscriptionHistoryEntity
 import com.example.data.remote.TranscriptCue
 import com.example.ui.TranscriptionUiState
@@ -112,6 +113,27 @@ class TranscriptionScreenTest {
         compose.onNodeWithText("Choose an SRT file").assertIsDisplayed()
     }
 
+    @Test fun captionTextCanBeEditedAndCancelledFromTimedReview() {
+        val transcript = TranscriptionHistoryEntity(7, "audio.wav", 1, "en", "Hello world", "[]")
+        val state = TranscriptionUiState(currentTranscript = transcript,
+            cues = listOf(TranscriptCue("Hello world", 1000, 2000, null)))
+        var saved: Pair<Int, String>? = null
+        compose.setContent { MaterialTheme { Workspace(state, onCueText = { i, text -> saved = i to text; true }) } }
+        compose.onNodeWithText("Show timestamps").performScrollTo().performClick()
+        compose.onNodeWithTag("transcription_page").performTouchInput { swipeUp() }
+        compose.onNodeWithTag("edit_caption_0").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("caption_text_editor").assertTextContains("Hello world").performTextClearance()
+        compose.onNodeWithTag("caption_text_editor").performTextInput("Corrected line")
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(null, saved) }
+        compose.onNodeWithTag("edit_caption_0").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("caption_text_editor").performTextClearance()
+        compose.onNodeWithTag("caption_text_editor").performTextInput("Corrected line")
+        compose.onNodeWithTag("save_caption_text").performClick()
+        compose.runOnIdle { assertEquals(0 to "Corrected line", saved) }
+        compose.onNodeWithText("00:00:01,000 · Timing").assertExists()
+    }
+
     @Test fun arabicNavigationAndImportAreAvailableInRtl() {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -165,6 +187,7 @@ class TranscriptionScreenTest {
         onFavorite: (Long) -> Unit = {},
         onSave: () -> Unit = {},
         onEdited: (String) -> Unit = {},
+        onCueText: (Int, String) -> Boolean = { _, _ -> true },
         onStart: () -> Unit = {},
         onChat: (String) -> Unit = {},
         arabic: Boolean = false
@@ -172,7 +195,7 @@ class TranscriptionScreenTest {
         TranscriptionScreen(
             isAr = arabic, state = state, onSelectFiles = {}, onTranscribe = onStart, onRetryFailed = {},
             onCancelBatch = {}, onIdentifySpeakers = {}, onToggleFavorite = onFavorite, onRenameSpeaker = { _, _ -> },
-            onSaveCueTiming = { _, _, _ -> true }, onResetCueTimings = {}, onDeleteHistory = {}, onSelectHistory = {},
+            onSaveCueTiming = { _, _, _ -> true }, onSaveCueText = onCueText, onResetCueTimings = {}, onDeleteHistory = {}, onSelectHistory = {},
             onSetMaxWordsPerLine = {}, onSaveEditedTranscript = { _, text -> onEdited(text) }, onSaveCorrectedAlternative = { _, _ -> onSave() },
             onDiscardCorrectedAlternative = {}, onCorrectedAlternativeSaveAcknowledged = {}, onOpenProviderSettings = {},
             onChatWithTranscript = { _, text -> onChat(text) }, onProofreadTranscript = { _, _, _ -> }, onClearMessage = {},

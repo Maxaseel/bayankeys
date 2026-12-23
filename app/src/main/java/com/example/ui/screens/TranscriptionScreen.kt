@@ -144,6 +144,7 @@ fun TranscriptionScreen(
     onToggleFavorite: (Long) -> Unit,
     onRenameSpeaker: (Int, String) -> Unit,
     onSaveCueTiming: (Int, Long, Long) -> Boolean,
+    onSaveCueText: (Int, String) -> Boolean,
     onResetCueTimings: () -> Unit,
     onDeleteHistory: (Long) -> Unit,
     onSelectHistory: (Long) -> Unit,
@@ -188,6 +189,7 @@ fun TranscriptionScreen(
     var selectedTab by rememberSaveable { mutableStateOf(if (current != null) 1 else 0) }
     val pageScroll = rememberScrollState()
     LaunchedEffect(selectedTab) { pageScroll.scrollTo(0) }
+    LaunchedEffect(state.reviewSaveError) { if (state.reviewSaveError) pageScroll.animateScrollTo(0) }
     var historyQuery by rememberSaveable { mutableStateOf("") }
     var historySort by rememberSaveable { mutableStateOf(0) }
     var historySortOpen by remember { mutableStateOf(false) }
@@ -517,6 +519,16 @@ fun TranscriptionScreen(
                     pick(isAr, "اختر تسجيلاً وابدأ التفريغ، أو افتح نتيجة من السجل.", "Choose a recording to transcribe, or open a result from history."))
             }
             if (selectedTab == 1 && transcript.isNotBlank()) {
+                if (state.reviewSaveError) {
+                    Text(pick(isAr, "تعذّر حفظ تعديل المقطع. يمكنك نسخ النص وإعادة المحاولة.",
+                        "Could not save the caption. You can copy the text and try again."), color = MaterialTheme.colorScheme.error)
+                    state.unsavedCueText?.let { unsaved ->
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(unsaved)) }) {
+                            Text(pick(isAr, "نسخ النص غير المحفوظ", "Copy unsaved text"))
+                        }
+                    }
+                    TextButton(onClick = onClearMessage) { Text(pick(isAr, "إغلاق", "Dismiss")) }
+                }
                 TranscriptionPanel {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         TranscriptionSectionTitle(Icons.Rounded.Description,
@@ -653,11 +665,13 @@ fun TranscriptionScreen(
                             Text(pick(isAr, "توقيت الجمل تقديري لعدم توفر توقيت الكلمات.", "Caption timing is estimated because word timing is unavailable."),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TranscriptionPlayback(
-                            current?.mediaUri?.let(Uri::parse), isAr, state.cues, state.speakerNames,
-                            onTimingEdit = onSaveCueTiming, onRenameSpeaker = onRenameSpeaker,
-                            showTimings = showTimings
-                        )
+                        androidx.compose.runtime.key(current?.id) {
+                            TranscriptionPlayback(
+                                current?.mediaUri?.let(Uri::parse), isAr, state.cues, state.speakerNames,
+                                onTimingEdit = onSaveCueTiming, onCueTextEdit = if (isEditing) null else onSaveCueText,
+                                onRenameSpeaker = onRenameSpeaker, showTimings = showTimings
+                            )
+                        }
                         if (showSrtOptions) {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(pick(isAr, "الحد الأقصى لكلمات سطر SRT: ${state.maxWordsPerLine}", "Maximum words per SRT line: ${state.maxWordsPerLine}"), style = MaterialTheme.typography.labelLarge)

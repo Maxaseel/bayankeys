@@ -296,6 +296,9 @@ interface BayanDao {
     @Query("UPDATE transcription_history SET speakerNames = :names, cueTimingEdits = :edits WHERE id = :id")
     suspend fun updateTranscriptionReview(id: Long, names: String, edits: String)
 
+    @Query("UPDATE transcription_history SET transcript = :transcript, cueTimingEdits = :edits WHERE id = :id")
+    suspend fun updateTranscriptCue(id: Long, transcript: String, edits: String)
+
     @Query("DELETE FROM transcription_history WHERE id = :id")
     suspend fun deleteTranscription(id: Long)
 

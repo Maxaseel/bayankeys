@@ -941,6 +941,8 @@ class BubbleSizeOverlayTest {
             val previewCopySelection = selectionAction(preview, "Copy selection", "نسخ المحدد")
             assertFalse(previewCopySelection.isShown)
             val selection = selectable.text as android.text.Spannable
+            assertTrue(selectable.performLongClick())
+            assertTrue(selectable.isFocusableInTouchMode)
             android.text.Selection.setSelection(selection, 0, 6)
             assertTrue(previewCopySelection.isShown)
             selectionAction(preview, "Select all", "تحديد الكل").performClick()
@@ -951,6 +953,7 @@ class BubbleSizeOverlayTest {
             assertEquals("Target", service.getSystemService(android.content.ClipboardManager::class.java)
                 .primaryClip?.getItemAt(0)?.text.toString())
             assertFalse(previewCopySelection.isShown)
+            assertFalse(selectable.isFocusableInTouchMode)
             android.text.Selection.setSelection(selection, 0, 6)
             var finished = false
             val mode = object : android.view.ActionMode() {
@@ -969,7 +972,9 @@ class BubbleSizeOverlayTest {
             }
             val selectionParams = preview.layoutParams as WindowManager.LayoutParams
             assertTrue(selectionParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+            assertFalse(selectable.isFocusableInTouchMode)
             assertTrue(selectable.performLongClick())
+            assertTrue(selectable.isFocusableInTouchMode)
             assertEquals(0, selectionParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             assertTrue(selectionParams.flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM != 0)
             val copyItem = java.lang.reflect.Proxy.newProxyInstance(
@@ -978,6 +983,7 @@ class BubbleSizeOverlayTest {
             assertTrue(selectable.customSelectionActionModeCallback.onActionItemClicked(mode, copyItem))
             assertTrue(finished)
             selectable.customSelectionActionModeCallback.onDestroyActionMode(mode)
+            assertFalse(selectable.isFocusableInTouchMode)
             assertTrue(selectionParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
             assertEquals(0, selectionParams.flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
             assertEquals("Target", service.getSystemService(android.content.ClipboardManager::class.java)
@@ -991,9 +997,25 @@ class BubbleSizeOverlayTest {
             assertNull(field("inlineView"))
             assertNull(submitted)
             drop.invoke(service, 100, 100)
-            // A short tap on the selectable text still opens the tools.
-            labels(field("inlineView") as View).single { it.text.toString() == "Target line" }.performClick()
-            val tools = field("panel") as View
+            // Dispatch the real touch sequence; performClick() alone bypasses TextView focus handling.
+            val freshPreview = field("inlineView") as View
+            val freshParams = freshPreview.layoutParams as WindowManager.LayoutParams
+            freshPreview.measure(View.MeasureSpec.makeMeasureSpec(freshParams.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(freshParams.height, View.MeasureSpec.EXACTLY))
+            freshPreview.layout(0, 0, freshParams.width, freshParams.height)
+            val previewText = labels(freshPreview).single { it.text.toString() == "Target line" }
+            assertFalse(previewText.isFocusableInTouchMode)
+            val x = previewText.left + previewText.width / 2f
+            val y = previewText.top + previewText.height / 2f
+            val downAt = android.os.SystemClock.uptimeMillis()
+            fun tap(action: Int, at: Long) {
+                val event = MotionEvent.obtain(downAt, at, action, x, y, 0)
+                try { freshPreview.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            tap(MotionEvent.ACTION_DOWN, downAt)
+            tap(MotionEvent.ACTION_UP, downAt + 60)
+            looper.idle()
+            val tools = checkNotNull(field("panel")) { "First touch on preview did not open tools" } as View
             val toolsText = labels(tools).single { it.text.toString() == "Target line" }
             assertTrue(toolsText.isTextSelectable)
             assertTrue(toolsText.performLongClick())

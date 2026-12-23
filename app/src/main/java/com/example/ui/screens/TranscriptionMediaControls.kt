@@ -23,7 +23,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -172,6 +175,7 @@ internal fun TranscriptionPlayback(
     cues: List<TranscriptCue> = emptyList(),
     speakerNames: Map<Int, String> = emptyMap(),
     onTimingEdit: ((Int, Long, Long) -> Boolean)? = null,
+    onCueTextEdit: ((Int, String) -> Boolean)? = null,
     onRenameSpeaker: ((Int, String) -> Unit)? = null,
     showTimings: Boolean = true
 ) {
@@ -184,6 +188,7 @@ internal fun TranscriptionPlayback(
     var failed by remember(uri) { mutableStateOf(false) }
     var scrubPosition by remember(uri) { mutableStateOf<Float?>(null) }
     var editingCue by remember(uri) { mutableStateOf<Int?>(null) }
+    var editingTextCue by remember(uri) { mutableStateOf<Int?>(null) }
     var editingSpeaker by remember(uri) { mutableStateOf<Int?>(null) }
     DisposableEffect(uri, lifecycle) {
         val media = uri?.let { MediaPlayer() }
@@ -302,6 +307,11 @@ internal fun TranscriptionPlayback(
                             if (onTimingEdit != null) TextButton(onClick = { editingCue = index }) {
                                 Text(formatTranscriptTime(cue.startMs) + " · " + localized(isAr, "التوقيت", "Timing"))
                             }
+                            if (onCueTextEdit != null) IconButton(
+                                onClick = { editingTextCue = index }, modifier = Modifier.testTag("edit_caption_$index")
+                            ) {
+                                Icon(Icons.Rounded.Edit, localized(isAr, "تعديل نص المقطع", "Edit caption text"))
+                            }
                         }
                         if (player != null) TextButton(onClick = {
                             seek(cue.startMs)
@@ -313,6 +323,30 @@ internal fun TranscriptionPlayback(
         }
     }
 
+    editingTextCue?.let { index ->
+        cues.getOrNull(index)?.let { cue ->
+            var text by remember(index) { mutableStateOf(cue.text) }
+            var invalid by remember(index) { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = { editingTextCue = null },
+                title = { Text(localized(isAr, "تعديل نص المقطع", "Edit caption text")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(formatTranscriptTime(cue.startMs) + " – " + formatTranscriptTime(cue.endMs))
+                        OutlinedTextField(text, { text = it; invalid = false },
+                            modifier = Modifier.fillMaxWidth().testTag("caption_text_editor"),
+                            label = { Text(localized(isAr, "النص", "Text")) }, isError = invalid)
+                        if (invalid) Text(localized(isAr, "أدخل نصًا صالحًا للمقطع.", "Enter valid caption text."),
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                confirmButton = { TextButton(onClick = {
+                    if (onCueTextEdit?.invoke(index, text) == true) editingTextCue = null else invalid = true
+                }, modifier = Modifier.testTag("save_caption_text")) { Text(localized(isAr, "حفظ", "Save")) } },
+                dismissButton = { TextButton(onClick = { editingTextCue = null }) { Text(localized(isAr, "إلغاء", "Cancel")) } }
+            )
+        }
+    }
     editingCue?.let { index ->
         cues.getOrNull(index)?.let { cue ->
             var start by remember(index) { mutableStateOf(formatTranscriptTime(cue.startMs)) }

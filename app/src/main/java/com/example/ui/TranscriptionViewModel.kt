@@ -12,8 +12,9 @@ import com.example.data.local.TranscriptionSettingsStore
 import com.example.data.remote.AudioProvider
 import com.example.data.remote.DeepgramProvider
 import com.example.data.remote.TranscriptCue
-import com.example.data.remote.buildTranscriptCues
+import com.example.data.remote.editTranscriptCue
 import com.example.data.remote.exportTranscriptCues
+import com.example.data.remote.reviewTranscriptCues
 import com.example.data.remote.updateCueTiming
 import java.io.File
 import org.json.JSONObject
@@ -76,6 +77,8 @@ data class TranscriptionUiState(
     val punctuateEnabled: Boolean = true,
     val paragraphsEnabled: Boolean = true,
     val errorMessage: String? = null,
+    val reviewSaveError: Boolean = false,
+    val unsavedCueText: String? = null,
     val currentSrt: String? = null,
     val completedTranscriptId: Long? = null,
     val completedTranscriptCount: Int = 0,
@@ -94,6 +97,9 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
     private val provider: AudioProvider = DeepgramProvider(app.contentResolver)
     private val recorderPreferences = app.getSharedPreferences("transcription_review", 0)
     private var batchJob: Job? = null
+    private var reviewWrite: Job? = null
+    private var historySelection = 0L
+    private val pendingReviewWrites = mutableMapOf<Long, Int>()
     @Volatile private var activeRun: Any? = null
     private val mutableState = MutableStateFlow(TranscriptionUiState())
     val uiState: StateFlow<TranscriptionUiState> = mutableState.asStateFlow()
@@ -113,8 +119,10 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
                 val currentId = mutableState.value.currentTranscript?.id
                 val selected = items.firstOrNull { it.id == currentId }
                 val old = mutableState.value
-                mutableState.value = old.copy(history = items, currentTranscript = selected ?: old.currentTranscript)
-                if (selected != old.currentTranscript) refreshSrt()
+                val current = if (currentId != null && (pendingReviewWrites[currentId] ?: 0) > 0) old.currentTranscript
+                    else selected ?: old.currentTranscript
+                mutableState.value = old.copy(history = items, currentTranscript = current)
+                if (current != old.currentTranscript) refreshSrt()
             }
         }
     }
@@ -316,7 +324,19 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
     }
 
     fun selectHistory(id: Long) {
-        viewModelScope.launch { dao.getTranscriptionById(id)?.let(::showResult) }
+        val request = ++historySelection
+        if (mutableState.value.currentTranscript?.id == id) return
+        viewModelScope.launch {
+            while (request == historySelection) {
+                val previous = reviewWrite
+                previous?.join()
+                if (previous !== reviewWrite) continue
+                val row = dao.getTranscriptionById(id)
+                if (previous !== reviewWrite) continue
+                if (request == historySelection && row != null && pendingReviewWrites[id] == null) showResult(row)
+                return@launch
+            }
+        }
     }
 
     private fun showResult(item: TranscriptionHistoryEntity) {
@@ -330,6 +350,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
     fun saveEditedTranscript(id: Long, editedText: String) {
         if (editedText.isBlank()) return
         viewModelScope.launch {
+            reviewWrite?.join()
             val saved = withContext(Dispatchers.IO) {
                 dao.getTranscriptionById(id)?.copy(transcript = editedText, cueTimingEdits = "{}", createdAt = System.currentTimeMillis())?.also {
                     dao.upsertTranscription(it)
@@ -438,8 +459,28 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
 
     fun setMaxWordsPerLine(value: Int) {
         if (mutableState.value.hasTimingEdits) return
-        mutableState.update { it.copy(maxWordsPerLine = value.coerceIn(1, 20)) }
+        val limit = value.coerceIn(1, 20)
+        mutableState.update { it.copy(maxWordsPerLine = limit) }
+        val row = mutableState.value.currentTranscript
+        val edits = row?.let { decodeObject(it.cueTimingEdits) }
+        if (row != null && edits != null && (edits.has("segments") || edits.has("limit"))) {
+            edits.remove("segments")
+            edits.put("limit", limit)
+            persistReview(row.copy(cueTimingEdits = edits.toString()))
+        } else refreshSrt()
+    }
+
+    fun saveCueText(index: Int, text: String): Boolean {
+        val state = mutableState.value
+        val row = state.currentTranscript ?: return false
+        val (updatedText, updatedEdits) = editTranscriptCue(
+            row.wordsJson, state.maxWordsPerLine, row.transcript, row.durationMs, row.cueTimingEdits, index, text
+        ) ?: return false
+        val updated = row.copy(transcript = updatedText, cueTimingEdits = updatedEdits)
+        mutableState.update { it.copy(currentTranscript = updated) }
         refreshSrt()
+        enqueueReviewWrite(row.id, text) { dao.updateTranscriptCue(row.id, updatedText, updatedEdits) }
+        return true
     }
 
     fun saveCueTiming(index: Int, start: Long, end: Long): Boolean {
@@ -456,7 +497,9 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
 
     fun resetCueTimings() {
         val row = mutableState.value.currentTranscript ?: return
-        persistReview(row.copy(cueTimingEdits = "{}"))
+        val edits = decodeObject(row.cueTimingEdits)
+        edits.remove("times")
+        persistReview(row.copy(cueTimingEdits = if (edits.has("segments")) edits.toString() else "{}"))
     }
 
     fun renameSpeaker(speaker: Int, name: String) {
@@ -469,10 +512,35 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
     private fun persistReview(row: TranscriptionHistoryEntity) {
         mutableState.update { it.copy(currentTranscript = row) }
         refreshSrt()
-        viewModelScope.launch { dao.updateTranscriptionReview(row.id, row.speakerNames, row.cueTimingEdits) }
+        enqueueReviewWrite(row.id) { dao.updateTranscriptionReview(row.id, row.speakerNames, row.cueTimingEdits) }
     }
 
-    fun clearMessage() { mutableState.update { it.copy(errorMessage = null) } }
+    private fun enqueueReviewWrite(id: Long, failedText: String? = null, save: suspend () -> Unit) {
+        pendingReviewWrites[id] = (pendingReviewWrites[id] ?: 0) + 1
+        val previous = reviewWrite
+        reviewWrite = viewModelScope.launch {
+            previous?.join()
+            try {
+                save()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableState.update { it.copy(reviewSaveError = true, unsavedCueText = failedText ?: it.unsavedCueText) }
+            } finally {
+                val remaining = (pendingReviewWrites[id] ?: 1) - 1
+                if (remaining > 0) pendingReviewWrites[id] = remaining else {
+                    pendingReviewWrites.remove(id)
+                    val saved = dao.getTranscriptionById(id)
+                    if (saved != null && pendingReviewWrites[id] == null && mutableState.value.currentTranscript?.id == id) {
+                        mutableState.update { it.copy(currentTranscript = saved) }
+                        refreshSrt()
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearMessage() { mutableState.update { it.copy(errorMessage = null, reviewSaveError = false, unsavedCueText = null) } }
 
     fun acknowledgeCompletionNotice() { mutableState.update { it.copy(completedTranscriptId = null) } }
 
@@ -481,10 +549,7 @@ class TranscriptionViewModel(private val app: BayanApplication) : ViewModel() {
         val row = state.currentTranscript
         val edits = row?.let { decodeObject(it.cueTimingEdits).optJSONObject("times") }
         val cues = row?.let {
-            buildTranscriptCues(it.wordsJson, state.maxWordsPerLine, it.transcript, it.durationMs).mapIndexed { i, cue ->
-                val edit = edits?.optJSONArray(i.toString()) ?: return@mapIndexed cue
-                if (edit.length() != 2) cue else cue.copy(startMs = edit.optLong(0, cue.startMs), endMs = edit.optLong(1, cue.endMs))
-            }
+            reviewTranscriptCues(it.wordsJson, state.maxWordsPerLine, it.transcript, it.durationMs, it.cueTimingEdits)
         }.orEmpty()
         val names = row?.let { decodeObject(it.speakerNames) } ?: JSONObject()
         val speakerNames = names.keys().asSequence().mapNotNull { key ->

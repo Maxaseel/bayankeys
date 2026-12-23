@@ -1,6 +1,9 @@
 package com.example.data.remote
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,6 +16,29 @@ class TranscriptSrtTest {
         values.joinToString(prefix = "{\"words\":[", postfix = "]}") { (word, start, end) ->
             "{\"word\":\"$word\",\"punctuated_word\":\"$word\",\"start\":$start,\"end\":$end}"
         }
+
+    @Test fun captionEditsKeepTimingSpeakersWhitespaceAndExportAcrossReloads() {
+        val data = """[{"word":"First","start":0.1,"end":0.5,"speaker":0},
+            {"word":"line.","start":0.5,"end":1.0,"speaker":0},
+            {"word":"Second","start":2.0,"end":2.5,"speaker":1},
+            {"word":"line","start":2.5,"end":3.0,"speaker":1}]"""
+        val original = "First line.\n\nSecond line"
+        val timings = """{"limit":7,"times":{"0":[200,1200]}}"""
+        val (text, saved) = editTranscriptCue(data, 7, original, 4000, timings, 0, "Corrected first line!")!!
+        assertEquals("Corrected first line!\n\nSecond line", text)
+        val cues = reviewTranscriptCues(data, 7, text, 4000, saved)
+        assertEquals(listOf("Corrected first line!", "Second line"), cues.map { it.text })
+        assertEquals(listOf(200L, 2000L), cues.map { it.startMs })
+        assertEquals(listOf(1200L, 3000L), cues.map { it.endMs })
+        assertEquals(listOf(0, 1), cues.map { it.speaker })
+        assertTrue(exportTranscriptCues(cues).contains("00:00:00,200 --> 00:00:01,200\nCorrected first line!"))
+        val (twice, savedAgain) = editTranscriptCue(data, 7, text, 4000, saved, 1, "Last")!!
+        assertEquals("Corrected first line!\n\nLast", twice)
+        val reset = JSONObject(savedAgain).apply { remove("times") }.toString()
+        assertEquals(listOf(100L, 2000L), reviewTranscriptCues(data, 7, twice, 4000, reset).map { it.startMs })
+        assertNull(editTranscriptCue(data, 7, twice, 4000, savedAgain, 1, "  "))
+        assertNull(editTranscriptCue(data, 7, twice, 4000, savedAgain, 2, "missing"))
+    }
 
     @Test fun groupsWordsAtConfiguredMaximum() {
         val result = buildTranscriptSrt(words(

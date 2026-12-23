@@ -17,6 +17,61 @@ fun buildTranscriptSrt(
 
 data class TranscriptCue(val text: String, val startMs: Long, val endMs: Long, val speaker: Int?)
 
+/** Saved caption boundaries keep edits attached to the same audio interval. */
+internal fun reviewBaseCues(wordsJson: String, limit: Int, transcript: String, durationMs: Long?, edits: JSONObject): List<TranscriptCue> {
+    val saved = edits.optJSONArray("segments")
+    if (saved != null && saved.length() > 0) {
+        val cues = (0 until saved.length()).mapNotNull { i ->
+            val item = saved.optJSONObject(i) ?: return@mapNotNull null
+            val text = item.optString("text")
+            val start = item.optLong("start", -1)
+            val end = item.optLong("end", -1)
+            if (text.isBlank() || start < 0 || end <= start) null else
+                TranscriptCue(text, start, end, if (item.isNull("speaker")) null else item.optInt("speaker"))
+        }
+        val tokens = Regex("\\S+")
+        if (cues.size == saved.length() && cues.flatMap { tokens.findAll(it.text).map { m -> m.value }.toList() } ==
+            tokens.findAll(transcript).map { it.value }.toList()) return cues
+    }
+    return buildTranscriptCues(wordsJson, limit, transcript, durationMs)
+}
+
+internal fun reviewTranscriptCues(wordsJson: String, limit: Int, transcript: String, durationMs: Long?, editsJson: String): List<TranscriptCue> {
+    val edits = runCatching { JSONObject(editsJson) }.getOrElse { JSONObject() }
+    val times = edits.optJSONObject("times")
+    return reviewBaseCues(wordsJson, limit, transcript, durationMs, edits).mapIndexed { index, cue ->
+        val time = times?.optJSONArray(index.toString())
+        if (time == null || time.length() != 2) cue
+        else cue.copy(startMs = time.optLong(0, cue.startMs), endMs = time.optLong(1, cue.endMs))
+    }
+}
+
+/** Returns the edited transcript and serialized boundaries, preserving whitespace outside the edited caption. */
+internal fun editTranscriptCue(
+    wordsJson: String, limit: Int, transcript: String, durationMs: Long?, editsJson: String, index: Int, replacement: String
+): Pair<String, String>? {
+    val cleaned = replacement.trim().takeIf { it.isNotEmpty() } ?: return null
+    val edits = runCatching { JSONObject(editsJson) }.getOrElse { JSONObject() }
+    val cues = reviewBaseCues(wordsJson, limit, transcript, durationMs, edits)
+    val target = cues.getOrNull(index) ?: return null
+    val token = Regex("\\S+")
+    val matches = token.findAll(transcript).toList()
+    val cueTokens = cues.flatMap { token.findAll(it.text).map { m -> m.value }.toList() }
+    if (cueTokens != matches.map { it.value }) return null
+    val first = cues.take(index).sumOf { token.findAll(it.text).count() }
+    val count = token.findAll(target.text).count()
+    if (count == 0 || first + count > matches.size) return null
+    val updatedText = transcript.replaceRange(matches[first].range.first, matches[first + count - 1].range.last + 1, cleaned)
+    val segments = JSONArray()
+    cues.forEachIndexed { i, cue ->
+        val updated = if (i == index) cue.copy(text = cleaned) else cue
+        segments.put(JSONObject().put("text", updated.text).put("start", updated.startMs).put("end", updated.endMs)
+            .put("speaker", updated.speaker ?: JSONObject.NULL))
+    }
+    edits.put("limit", limit).put("segments", segments)
+    return updatedText to edits.toString()
+}
+
 fun buildTranscriptCues(
     wordsJson: String,
     maxWordsPerLine: Int,

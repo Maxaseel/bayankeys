@@ -141,6 +141,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -2657,20 +2658,36 @@ private fun KeyboardKeyButton(
     val quickActionsGapPx = with(density) { 4.dp.roundToPx() }
     val popupEdgePaddingPx = with(density) { 4.dp.roundToPx() }
     val enterReservePx = with(density) { 68.dp.roundToPx() }
+    val isPeriodKey = spec.kind == KeyKind.CHARACTER && spec.output == "."
     val optionColumns = if (spec.longPressChars.size > 8) 5 else spec.longPressChars.size.coerceAtLeast(1)
     val optionRows = (spec.longPressChars.size + optionColumns - 1) / optionColumns
-    val popupWidth = (optionColumns * 38).dp
-    val popupHeight = (optionRows * 36 + 8).dp
+    val windowWidthDp = LocalConfiguration.current.screenWidthDp.coerceAtLeast(48)
+    val popupWidth = if (isPeriodKey) (optionColumns * 38).dp
+        else minOf(spec.longPressChars.size * 38 + 8, windowWidthDp - 8).coerceAtLeast(38).dp
+    val popupHeight = if (isPeriodKey) (optionRows * 36 + 8).dp else 44.dp
     val popupWidthPx = with(density) { popupWidth.toPx() }
     val optionCellWidthPx = with(density) { 38.dp.toPx() }
     val optionCellHeightPx = with(density) { 36.dp.toPx() }
     val popupHeightPx = with(density) { popupHeight.toPx() }
+    val alternativeStepPx = with(density) { 36.dp.toPx() }
+    val layoutDirection = LocalLayoutDirection.current
+    val rootView = LocalView.current.rootView
+    val alternativesListState = rememberLazyListState()
+    var keyWindowLeftPx by remember { mutableFloatStateOf(0f) }
     var showLongPressOptions by remember { mutableStateOf(false) }
     var selectedLongPressIndex by remember { mutableIntStateOf(-1) }
     var isPressed by remember { mutableStateOf(false) }
     var selectedQuickActionIndex by remember { mutableIntStateOf(-1) }
     val quickActionStepPx = with(density) { 36.dp.toPx() }
     val quickActionsHeightPx = with(density) { 48.dp.toPx() }
+    LaunchedEffect(showLongPressOptions, selectedLongPressIndex) {
+        if (!isPeriodKey && showLongPressOptions && selectedLongPressIndex >= 0 &&
+            alternativesListState.layoutInfo.visibleItemsInfo.none { it.index == selectedLongPressIndex }) {
+            alternativesListState.scrollToItem(selectedLongPressIndex)
+        } else if (!isPeriodKey && showLongPressOptions && selectedLongPressIndex < 0) {
+            alternativesListState.scrollToItem(0)
+        }
+    }
     val quickActionsPositionProvider = remember(popupEdgePaddingPx, enterReservePx, quickActionsGapPx) {
         CommaQuickActionsPositionProvider(popupEdgePaddingPx, enterReservePx, quickActionsGapPx)
     }
@@ -2722,6 +2739,7 @@ private fun KeyboardKeyButton(
                     )
                 } else Modifier
             )
+            .onGloballyPositioned { keyWindowLeftPx = it.positionInWindow().x }
             .pointerInput(spec, isShifted, isCapsLocked) {
                 if (spec.kind == KeyKind.SPACE) {
                     var totalDrag = 0f
@@ -2735,8 +2753,9 @@ private fun KeyboardKeyButton(
                     )
                 }
             }
-            .then(if (isQuickActionsTrigger) Modifier.testTag("keyboard_comma_quick_actions") else Modifier)
-            .pointerInput(spec, isShifted, isCapsLocked) {
+            .then(if (isQuickActionsTrigger) Modifier.testTag("keyboard_comma_quick_actions")
+                else if (spec.longPressChars.isNotEmpty()) Modifier.testTag("keyboard_variant_key_${spec.label}") else Modifier)
+            .pointerInput(spec, isShifted, isCapsLocked, layoutDirection) {
                 if ((spec.longPressChars.isNotEmpty() || isQuickActionsTrigger) && !isPreviewMode) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -2775,7 +2794,7 @@ private fun KeyboardKeyButton(
                                     if (action < 0) onDismissQuickActions()
                                 }
                                 if (action >= 0) selectQuickAction(action)
-                            } else {
+                            } else if (isPeriodKey) {
                             showLongPressOptions = true
                             selectedLongPressIndex = -1
                             val popupStartX = (size.width - popupWidthPx) / 2f
@@ -2806,6 +2825,44 @@ private fun KeyboardKeyButton(
                             if (selected in spec.longPressChars.indices) {
                                 onLongPressChar(spec.longPressChars[selected])
                             }
+                            } else {
+                                showLongPressOptions = true
+                                selectedLongPressIndex = -1
+                                val origin = longPressChange.position
+                                val count = spec.longPressChars.size
+                                val windowWidth = rootView.width.takeIf { it > 0 }?.toFloat()
+                                    ?: with(density) { windowWidthDp.dp.toPx() }
+                                val startX = (keyWindowLeftPx + origin.x).coerceIn(0f, windowWidth)
+                                val startingSlot = (startX / windowWidth) * (count - 1)
+                                val step = if (count > 1) minOf(alternativeStepPx, windowWidth / (count - 1))
+                                    .coerceAtLeast(1f) else alternativeStepPx
+                                var dragged = false
+                                var selected = -1
+                                try {
+                                    while (true) {
+                                        val pointer = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                            ?: break
+                                        if (pointer.isConsumed || !showLongPressOptions) break
+                                        val dx = pointer.position.x - origin.x
+                                        if (kotlin.math.abs(dx) >= viewConfiguration.touchSlop) dragged = true
+                                        val withinVerticalRange = pointer.position.y in
+                                            -popupHeightPx..(size.height + viewConfiguration.touchSlop)
+                                        selectedLongPressIndex = if (dragged && withinVerticalRange) {
+                                            val slot = (startingSlot + dx / step).roundToInt().coerceIn(0, count - 1)
+                                            if (layoutDirection == LayoutDirection.Rtl) count - 1 - slot else slot
+                                        } else -1
+                                        pointer.consume()
+                                        if (!pointer.pressed) {
+                                            selected = selectedLongPressIndex
+                                            break
+                                        }
+                                    }
+                                } finally {
+                                    showLongPressOptions = false
+                                    selectedLongPressIndex = -1
+                                    isPressed = false
+                                }
+                                if (selected in spec.longPressChars.indices) onLongPressChar(spec.longPressChars[selected])
                             }
                         } else {
                             isPressed = false
@@ -2943,7 +3000,7 @@ private fun KeyboardKeyButton(
             }
         }
 
-        // Show all long-press variants in a scrollable popup, outside the clipped key bounds.
+        // Keep variants in one row; follow the highlighted item when the row exceeds the screen.
         if (showLongPressOptions && spec.longPressChars.isNotEmpty()) {
             val popupColor = keyboardPopupColor(palette)
             Popup(
@@ -2957,9 +3014,10 @@ private fun KeyboardKeyButton(
                     contentColor = readableColor(palette.text, popupColor),
                     shadowElevation = 6.dp
                 ) {
+                    if (isPeriodKey) {
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(optionColumns),
-                        modifier = Modifier.width(popupWidth).height(popupHeight),
+                        modifier = Modifier.width(popupWidth).height(popupHeight).testTag("keyboard_period_popup"),
                         contentPadding = PaddingValues(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -2971,6 +3029,45 @@ private fun KeyboardKeyButton(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(34.dp)
+                                        .testTag("keyboard_period_option_$index")
+                                        .semantics { selected = index == selectedLongPressIndex }
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(keyboardPopupSelectionColor(palette, index == selectedLongPressIndex))
+                                        .clickable {
+                                            selectedLongPressIndex = index
+                                            showLongPressOptions = false
+                                            onLongPressChar(variant)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = displayLongPressVariant(variant),
+                                        color = readableColor(palette.text,
+                                            keyboardPopupSelectionColor(palette, index == selectedLongPressIndex), popupColor),
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    } else LazyRow(
+                        state = alternativesListState,
+                        modifier = Modifier.width(popupWidth).height(popupHeight).testTag("keyboard_variant_popup"),
+                        contentPadding = PaddingValues(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        userScrollEnabled = false
+                    ) {
+                        spec.longPressChars.forEachIndexed { index, variant ->
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .width(36.dp)
+                                        .height(34.dp)
+                                        .testTag("keyboard_variant_option_$index")
+                                        .semantics { selected = index == selectedLongPressIndex }
                                         .clip(RoundedCornerShape(7.dp))
                                         .background(keyboardPopupSelectionColor(palette, index == selectedLongPressIndex))
                                         .clickable {
