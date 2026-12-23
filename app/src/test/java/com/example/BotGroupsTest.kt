@@ -40,7 +40,7 @@ class BotGroupsTest {
 
     private fun openDatabase() {
         db = Room.databaseBuilder(context, BayanDatabase::class.java, databaseName)
-            .addMigrations(BayanDatabase.MIGRATION_10_11, BayanDatabase.MIGRATION_11_12, BayanDatabase.MIGRATION_12_13).build()
+            .addMigrations(BayanDatabase.MIGRATION_10_11, BayanDatabase.MIGRATION_11_12, BayanDatabase.MIGRATION_12_13, BayanDatabase.MIGRATION_13_14).build()
         repository = BayanRepository(db.bayanDao(), SettingsRepository(context))
     }
 

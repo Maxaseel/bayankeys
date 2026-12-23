@@ -23,6 +23,9 @@ internal fun readableColor(color: Color, background: Color, backdrop: Color = Co
         .firstOrNull { ratio(it) >= 4.5f } ?: target
 }
 
+/** Preserve the accent while keeping a white glyph readable. */
+internal fun darkIconTileColor(accent: Color): Color = readableColor(accent, Color.White)
+
 /** Material components inside the IME must use the keyboard palette, not Compose's light default. */
 internal fun keyboardColorScheme(palette: ResolvedKeyboardPalette): ColorScheme {
     val base = if (palette.isDark) darkColorScheme() else lightColorScheme()

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -23,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,6 +35,29 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class DecorationOrderTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun closeButtonStaysOnRightInBothLanguages() {
+        var isArabic by mutableStateOf(true)
+        var closed = 0
+        compose.setContent {
+            MaterialTheme {
+                ArabicDecorationPanel(
+                    styles = listOf("None", "First"), selectedIndex = 0, order = listOf(1),
+                    onMove = { _, _ -> }, palette = KeyboardThemeConfig().resolvePalette(false),
+                    height = 350.dp, isArabicUi = isArabic, decorationEnabled = true,
+                    onToggleDecorationEnabled = {}, onSelect = {}, onClose = { closed++ }
+                )
+            }
+        }
+        for (arabic in listOf(true, false)) {
+            compose.runOnIdle { isArabic = arabic }
+            val title = compose.onNodeWithText(if (arabic) "زخرفة الكتابة" else "Text decoration").fetchSemanticsNode().boundsInRoot
+            val close = compose.onNodeWithContentDescription(if (arabic) "إغلاق" else "Close").fetchSemanticsNode().boundsInRoot
+            assertTrue("Close should be right of title", close.left >= title.right)
+            compose.onNodeWithContentDescription(if (arabic) "إغلاق" else "Close").performClick()
+        }
+        compose.runOnIdle { assertEquals(2, closed) }
+    }
 
     @Test fun orderNormalizesOldOrInvalidDataAndMovesToAnyPosition() {
         val order = normalizeDecorationOrder(listOf(3, 3, -1, 8, 1, 0), 5)

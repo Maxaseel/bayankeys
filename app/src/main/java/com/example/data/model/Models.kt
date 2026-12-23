@@ -583,6 +583,29 @@ enum class AppBackgroundStyle(val id: String, val labelAr: String, val labelEn: 
 data class ImportedFont(val id: String, val name: String)
 data class FontImportSummary(val added: Int, val duplicates: Int, val failed: Int)
 
+enum class KeyboardImageFit(val id: String) {
+    CROP("crop"), FIT("fit");
+
+    companion object {
+        fun fromId(id: String?): KeyboardImageFit = entries.firstOrNull { it.id == id } ?: CROP
+    }
+}
+
+data class KeyboardImageOptions(
+    val fit: KeyboardImageFit = KeyboardImageFit.CROP,
+    val zoom: Float = 1f,
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val opacity: Float = 1f
+) {
+    fun normalized(): KeyboardImageOptions = copy(
+        zoom = if (zoom.isFinite()) zoom.coerceIn(1f, 3f) else 1f,
+        offsetX = if (offsetX.isFinite()) offsetX.coerceIn(-1f, 1f) else 0f,
+        offsetY = if (offsetY.isFinite()) offsetY.coerceIn(-1f, 1f) else 0f,
+        opacity = if (opacity.isFinite()) opacity.coerceIn(0.2f, 1f) else 1f
+    )
+}
+
 data class KeyboardThemeConfig(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val presetId: String = KeyboardThemePresets.midnightEmerald.id,
@@ -599,7 +622,8 @@ data class KeyboardThemeConfig(
     val customFontPath: String? = null,
     val backgroundMode: KeyboardBackgroundMode = KeyboardBackgroundMode.SOLID,
     val gradientEndArgb: Long = KeyboardThemePresets.midnightEmerald.keyArgb,
-    val backgroundImageUri: String? = null
+    val backgroundImageUri: String? = null,
+    val backgroundImageOptions: KeyboardImageOptions = KeyboardImageOptions()
 ) {
     fun resolvePalette(isSystemDark: Boolean): ResolvedKeyboardPalette {
         val useDark = when (themeMode) {
@@ -640,7 +664,8 @@ data class KeyboardThemeConfig(
                 } else null,
                 backgroundImageUri = if (backgroundMode == KeyboardBackgroundMode.IMAGE) {
                     backgroundImageUri
-                } else null
+                } else null,
+                backgroundImageOptions = backgroundImageOptions.normalized()
             )
             ThemeMode.SYSTEM -> {
                 val preset = if (isSystemDark) {
@@ -707,7 +732,8 @@ data class ResolvedKeyboardPalette(
     val toolbarBackground: Color = Color.Transparent,
     val keyPalette: List<Color> = emptyList(),
     val backgroundGradientEnd: Color? = null,
-    val backgroundImageUri: String? = null
+    val backgroundImageUri: String? = null,
+    val backgroundImageOptions: KeyboardImageOptions = KeyboardImageOptions()
 )
 
 enum class NumberRowStyle(
@@ -1011,17 +1037,33 @@ enum class PasswordServiceBrand(
     val labelAr: String,
     val labelEn: String,
     val badgeBgArgb: Long,
-    val badgeFgArgb: Long
+    val badgeFgArgb: Long,
+    val defaultUrl: String = ""
 ) {
-    GOOGLE("google", "جوجل", "Google", 0xFFFFFFFF, 0xFF4285F4),
-    X_TWITTER("x", "إكس", "X", 0xFF000000, 0xFFFFFFFF),
-    GITHUB("github", "جيت هب", "GitHub", 0xFF111827, 0xFFFFFFFF),
-    INSTAGRAM("instagram", "إنستغرام", "Instagram", 0xFFE1306C, 0xFFFFFFFF),
-    FACEBOOK("facebook", "فيسبوك", "Facebook", 0xFF1877F2, 0xFFFFFFFF),
-    MICROSOFT("microsoft", "مايكروسوفت", "Microsoft", 0xFF0F172A, 0xFF38BDF8),
-    APPLE("apple", "أبل", "Apple", 0xFF1E293B, 0xFFFFFFFF),
-    TELEGRAM("telegram", "تيليجرام", "Telegram", 0xFF229ED9, 0xFFFFFFFF),
-    YOUTUBE("youtube", "يوتيوب", "YouTube", 0xFFFF0000, 0xFFFFFFFF),
+    GOOGLE("google", "جوجل", "Google", 0xFFFFFFFF, 0xFF4285F4, "https://accounts.google.com"),
+    X_TWITTER("x", "إكس", "X", 0xFF000000, 0xFFFFFFFF, "https://x.com"),
+    GITHUB("github", "جيت هب", "GitHub", 0xFF111827, 0xFFFFFFFF, "https://github.com"),
+    INSTAGRAM("instagram", "إنستغرام", "Instagram", 0xFFE1306C, 0xFFFFFFFF, "https://www.instagram.com"),
+    FACEBOOK("facebook", "فيسبوك", "Facebook", 0xFF1877F2, 0xFFFFFFFF, "https://www.facebook.com"),
+    MICROSOFT("microsoft", "مايكروسوفت", "Microsoft", 0xFF0F172A, 0xFF38BDF8, "https://account.microsoft.com"),
+    APPLE("apple", "أبل", "Apple", 0xFF1E293B, 0xFFFFFFFF, "https://account.apple.com"),
+    TELEGRAM("telegram", "تيليجرام", "Telegram", 0xFF229ED9, 0xFFFFFFFF, "https://web.telegram.org"),
+    YOUTUBE("youtube", "يوتيوب", "YouTube", 0xFFFF0000, 0xFFFFFFFF, "https://www.youtube.com"),
+    WHATSAPP("whatsapp", "واتساب", "WhatsApp", 0xFF128C48, 0xFFFFFFFF, "https://web.whatsapp.com"),
+    TIKTOK("tiktok", "تيك توك", "TikTok", 0xFF111111, 0xFFFFFFFF, "https://www.tiktok.com"),
+    SNAPCHAT("snapchat", "سناب شات", "Snapchat", 0xFFFFFC00, 0xFF000000, "https://accounts.snapchat.com"),
+    DISCORD("discord", "ديسكورد", "Discord", 0xFF5865F2, 0xFFFFFFFF, "https://discord.com"),
+    REDDIT("reddit", "ريديت", "Reddit", 0xFFCB3700, 0xFFFFFFFF, "https://www.reddit.com"),
+    LINKEDIN("linkedin", "لينكد إن", "LinkedIn", 0xFF0A66C2, 0xFFFFFFFF, "https://www.linkedin.com"),
+    PINTEREST("pinterest", "بينترست", "Pinterest", 0xFFE60023, 0xFFFFFFFF, "https://www.pinterest.com"),
+    THREADS("threads", "ثريدز", "Threads", 0xFF101010, 0xFFFFFFFF, "https://www.threads.com"),
+    TWITCH("twitch", "تويتش", "Twitch", 0xFF9146FF, 0xFFFFFFFF, "https://www.twitch.tv"),
+    SPOTIFY("spotify", "سبوتيفاي", "Spotify", 0xFF137A39, 0xFFFFFFFF, "https://www.spotify.com"),
+    NETFLIX("netflix", "نتفليكس", "Netflix", 0xFF141414, 0xFFE50914, "https://www.netflix.com"),
+    PAYPAL("paypal", "باي بال", "PayPal", 0xFF003087, 0xFFFFFFFF, "https://www.paypal.com"),
+    STEAM("steam", "ستيم", "Steam", 0xFF171A21, 0xFFFFFFFF, "https://store.steampowered.com"),
+    AMAZON("amazon", "أمازون", "Amazon", 0xFF232F3E, 0xFFFFFFFF, "https://www.amazon.com"),
+    CHATGPT("chatgpt", "شات جي بي تي", "ChatGPT", 0xFF171717, 0xFFFFFFFF, "https://chatgpt.com"),
     BANK("bank", "بنك / مالي", "Bank", 0xFF0F766E, 0xFFFFFFFF),
     CUSTOM("custom", "موقع / تطبيق", "Website", 0xFFF8FAFC, 0xFF94A3B8);
 
@@ -1041,6 +1083,21 @@ enum class PasswordServiceBrand(
                 "apple" in haystack || "icloud" in haystack -> APPLE
                 "telegram" in haystack || "t.me" in haystack -> TELEGRAM
                 "youtube" in haystack || "youtu.be" in haystack -> YOUTUBE
+                "whatsapp" in haystack || "wa.me" in haystack -> WHATSAPP
+                "tiktok" in haystack -> TIKTOK
+                "snapchat" in haystack -> SNAPCHAT
+                "discord" in haystack -> DISCORD
+                "reddit" in haystack -> REDDIT
+                "linkedin" in haystack -> LINKEDIN
+                "pinterest" in haystack -> PINTEREST
+                "threads" in haystack -> THREADS
+                "twitch" in haystack -> TWITCH
+                "spotify" in haystack -> SPOTIFY
+                "netflix" in haystack -> NETFLIX
+                "paypal" in haystack -> PAYPAL
+                "steampowered" in haystack || "steamcommunity" in haystack || "steam" in haystack -> STEAM
+                "amazon" in haystack -> AMAZON
+                "chatgpt" in haystack || "openai" in haystack -> CHATGPT
                 "bank" in haystack || "بنك" in haystack || "مصرف" in haystack -> BANK
                 else -> CUSTOM
             }

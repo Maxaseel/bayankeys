@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.assertTextContains
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -91,8 +95,50 @@ class ChatStreamingScrollTest {
                 )
             }
         }
-        compose.onNodeWithText("Careful response mode").assertIsDisplayed()
+        compose.onNodeWithText("Show reasoning section").assertIsDisplayed()
+        compose.onNodeWithText("Configure web search provider").assertExists()
+        compose.onNodeWithText("Careful response mode").assertDoesNotExist()
+        compose.onNodeWithText("Web search").assertDoesNotExist()
         compose.runOnIdle { org.junit.Assert.assertEquals(0, request) }
+    }
+
+    @Config(qualifiers = "w400dp-h900dp")
+    @Test fun longMessageCanExpandAndFoldAgainWhileShortMessageHasNoToggle() {
+        var message by mutableStateOf(ChatMessage(1, "Hello", isUser = true))
+        compose.setContent {
+            MaterialTheme {
+                ChatScreen(
+                    isAr = false, messages = listOf(message), sessions = emptyList(), activeChatSessionId = 1,
+                    isBusy = false, errorMessage = null, temporaryChat = false, chatAiConfig = AiProviderConfig(),
+                    webSearchEnabled = false, deepThinkingEnabled = false, showReasoning = true,
+                    chatModelsState = FetchedModelsState.Idle, chatModelPricing = emptyMap(),
+                    chatModelCapabilities = emptyMap(), customProviders = emptyList(),
+                    onSelectChatAiProvider = {}, onSelectSavedChatCustomProvider = {}, onSelectChatAiModel = {},
+                    onSaveChatAiCredentials = { _, _ -> }, onFetchChatModels = {}, onSend = { _, _ -> },
+                    onToggleWebSearch = {}, onToggleDeepThinking = {}, onToggleReasoningVisibility = {},
+                    onOpenAiSettings = {}, onStopGeneration = {}, onRegenerate = {}, onContinueResponse = {},
+                    onClear = {}, onStartNewChat = {}, onOpenSession = {},
+                    onTogglePinSession = {}, onDeleteSession = {}
+                )
+            }
+        }
+        compose.onNodeWithText("Hello").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Expand text").assertDoesNotExist()
+        val longText = (1..8).joinToString("\n") { "Message line $it" }
+        compose.runOnIdle { message = message.copy(text = longText) }
+        fun visibleLineCount(): Int {
+            val layouts = mutableListOf<TextLayoutResult>()
+            val textNode = compose.onNodeWithText(longText).fetchSemanticsNode()
+            check(textNode.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true)
+            return layouts.single().lineCount
+        }
+        assertEquals(5, visibleLineCount())
+        compose.onNodeWithContentDescription("Expand text").performClick()
+        assertEquals(8, visibleLineCount())
+        compose.onNodeWithContentDescription("Collapse text").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("chat_messages").performScrollToIndex(0)
+        assertEquals(5, visibleLineCount())
+        compose.onNodeWithContentDescription("Expand text").assertExists()
     }
 
     @Test fun followsGrowingAnswerButRespectsUserScrollingUp() {

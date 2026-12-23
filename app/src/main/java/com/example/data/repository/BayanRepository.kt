@@ -12,6 +12,8 @@ import com.example.data.local.LearnedWordEntity
 import com.example.data.local.PasswordEntryEntity
 import com.example.data.local.SettingsRepository
 import com.example.data.local.WordBigramEntity
+import com.example.data.local.NoteEntity
+import com.example.data.local.NoteFolderEntity
 import com.example.data.dictionary.ImportedDictionaryStore
 import android.net.Uri
 import com.example.data.model.BackupSection
@@ -193,6 +195,7 @@ class BayanRepository(
 
 
     suspend fun exportBackup(password: String): String = withContext(Dispatchers.IO) {
+        val (noteFolders, notes) = dao.getNotesSnapshot()
         val words = dao.getAllLearnedWords()
         val wordsJson = JSONArray().apply {
             words.forEach { word ->
@@ -263,6 +266,16 @@ class BayanRepository(
             put("passwords", passwordsJson)
             put("passwordIcons", settings.exportPasswordIcons(entries.mapNotNull { it.localIconPath }))
             put("customProviders", providersJson)
+            put("noteFolders", JSONArray().apply {
+                noteFolders.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) }
+            })
+            put("notes", JSONArray().apply {
+                notes.forEach { note ->
+                    put(JSONObject().put("id", note.id).put("title", note.title).put("content", note.content)
+                        .put("folderId", note.folderId ?: JSONObject.NULL).put("isPinned", note.isPinned)
+                        .put("updatedAt", note.updatedAt))
+                }
+            })
             put("deepgramApiKey", deepgramKeys?.read() ?: JSONObject.NULL)
             val themeImages = JSONObject()
             put("settings", settings.exportSettingsJson(themeImages))
@@ -284,6 +297,27 @@ class BayanRepository(
             val encrypted = envelope.has("format")
             val root = if (encrypted) JSONObject(BackupCrypto.decrypt(rawJson, password)) else envelope
             require(root.has("backupVersion") && root.optJSONArray("learnedWords") != null) { "Invalid backup" }
+            val restoreNotes = encrypted && BackupSection.NOTES in sections && (root.has("notes") || root.has("noteFolders"))
+            val noteFolders = if (restoreNotes) root.getJSONArray("noteFolders").let { items ->
+                (0 until items.length()).map { i -> items.getJSONObject(i).let { item ->
+                    NoteFolderEntity(id = item.getLong("id"), name = item.getString("name"))
+                } }.also { folders ->
+                    require(folders.all { it.id > 0 && it.name.isNotBlank() })
+                    require(folders.map { it.id }.distinct().size == folders.size)
+                    require(folders.map { it.name }.distinct().size == folders.size)
+                }
+            } else null
+            val notes = if (restoreNotes) root.getJSONArray("notes").let { items ->
+                val folderIds = noteFolders.orEmpty().map { it.id }.toSet()
+                (0 until items.length()).map { i -> items.getJSONObject(i).let { item ->
+                    NoteEntity(id = item.getLong("id"), title = item.getString("title"), content = item.getString("content"),
+                        folderId = if (item.isNull("folderId")) null else item.getLong("folderId"),
+                        isPinned = item.getBoolean("isPinned"), updatedAt = item.getLong("updatedAt"))
+                } }.also { restoredNotes ->
+                    require(restoredNotes.all { it.id > 0 && it.title.isNotBlank() && (it.folderId == null || it.folderId in folderIds) })
+                    require(restoredNotes.map { it.id }.distinct().size == restoredNotes.size)
+                }
+            } else null
             if (encrypted && restoreDictionary && root.has("importedDictionaries") && importedDictionaries != null) {
                 importedDictionaries.restoreBackup(root.getJSONArray("importedDictionaries"), ::normalizeForMatch)
             }
@@ -374,7 +408,8 @@ class BayanRepository(
             )
             dao.restoreBackupRows(
                 restored.takeIf { restoreDictionary }, restoredBigrams.takeIf { restoreDictionary },
-                pinned.takeIf { BackupSection.CLIPBOARD in sections }, passwords.takeIf { restorePasswords }, providers
+                pinned.takeIf { BackupSection.CLIPBOARD in sections }, passwords.takeIf { restorePasswords }, providers,
+                noteFolders, notes
             )
             if (restoreDictionary) restored.size else 0
         }

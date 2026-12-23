@@ -516,6 +516,8 @@ private fun PasswordEntryEditorDialog(
 ) {
     var siteName by remember(initial) { mutableStateOf(initial?.siteName.orEmpty()) }
     var siteUrl by remember(initial) { mutableStateOf(initial?.siteUrl.orEmpty()) }
+    var suggestedName by remember(initial) { mutableStateOf<String?>(null) }
+    var suggestedUrl by remember(initial) { mutableStateOf<String?>(null) }
     var username by remember(initial) { mutableStateOf(initial?.username.orEmpty()) }
     var password by remember(initial) { mutableStateOf(initial?.password.orEmpty()) }
     var notes by remember(initial) { mutableStateOf(initial?.notes.orEmpty()) }
@@ -717,8 +719,9 @@ private fun PasswordEntryEditorDialog(
                                             value = siteName,
                                             onValueChange = {
                                                 siteName = it
+                                                suggestedName = null
                                                 if (initial == null) {
-                                                    val detected = PasswordServiceBrand.detectFrom(it, siteUrl)
+                                                    val detected = PasswordServiceBrand.detectFrom(it, "")
                                                     if (detected != PasswordServiceBrand.CUSTOM) selectedBrand = detected
                                                 }
                                             },
@@ -746,10 +749,19 @@ private fun PasswordEntryEditorDialog(
                                         onClick = {
                                             dialogToolbar.hide()
                                             selectedBrand = brand
-                                            if (siteName.isBlank() && brand != PasswordServiceBrand.CUSTOM) siteName = brand.labelEn
+                                            localIconPath = null
+                                            if (siteName.isBlank() || (suggestedName != null && siteName == suggestedName)) {
+                                                siteName = if (brand == PasswordServiceBrand.CUSTOM) "" else brand.labelEn
+                                                suggestedName = siteName.takeIf { it.isNotEmpty() }
+                                            }
+                                            if (siteUrl.isBlank() || (suggestedUrl != null && siteUrl == suggestedUrl)) {
+                                                siteUrl = brand.defaultUrl
+                                                suggestedUrl = siteUrl.takeIf { it.isNotEmpty() }
+                                            }
                                         },
                                         leadingIcon = { ServiceBrandIcon(brand = brand, size = 18.dp) },
-                                        label = { Text(if (isAr) brand.labelAr else brand.labelEn, style = MaterialTheme.typography.labelSmall) }
+                                        label = { Text(if (isAr) brand.labelAr else brand.labelEn, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.testTag("pw_brand_${brand.id}")
                                     )
                                 }
                             }
@@ -792,12 +804,12 @@ private fun PasswordEntryEditorDialog(
                             }
                             OutlinedTextField(
                                 value = siteUrl,
-                                onValueChange = { siteUrl = it },
+                                onValueChange = { siteUrl = it; suggestedUrl = null },
                                 label = { Text(pick(isAr, "الرابط", "Website URL"), fontSize = 13.sp) },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().testTag("pw_url_input")
                             )
                             OutlinedTextField(
                                 value = notes,

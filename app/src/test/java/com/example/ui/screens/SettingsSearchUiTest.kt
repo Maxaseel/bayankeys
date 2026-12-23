@@ -1,10 +1,13 @@
 package com.example.ui.screens
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
@@ -18,13 +21,18 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import com.example.ui.TranscriptionUiState
 import com.example.ui.ConnectionTestState
 import com.example.ui.FetchedModelsState
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.KeyboardThemeConfig
 import com.example.data.model.UserKeyboardTheme
+import com.example.data.model.ThemeMode
+import com.example.ui.theme.BayanTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +43,53 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class SettingsSearchUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun darkToolCardsKeepTheirActionsAndFollowReadingDirection() {
+        var isAr by mutableStateOf(true)
+        var opened = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                BayanTheme(themeMode = ThemeMode.DARK) {
+                    ExtensionsScreen(
+                        isAr = isAr, onOpenAiSettings = { opened++ }, onOpenTheme = {}, onOpenAppAppearance = {},
+                        onOpenClipboard = {}, onOpenBackup = {}, onOpenPasswords = {}, onOpenBots = {},
+                        onOpenAbout = {}, onOpenTranscription = {}, transcriptionState = TranscriptionUiState(),
+                        onSaveAudioApiKey = {}, onTestAudioApiKey = {}, onDeleteAudioApiKey = {},
+                        onSetAudioLanguage = {}, onSetAudioSmartFormat = {}, onSetAudioPunctuate = {}, onSetAudioParagraphs = {}
+                    )
+                }
+            }
+        }
+        for (arabic in listOf(true, false)) {
+            compose.runOnIdle { isAr = arabic }
+            val icon = compose.onNodeWithTag("extension_icon_Settings & AI", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val label = compose.onNodeWithText(if (arabic) "الإعدادات والذكاء" else "Settings & AI", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue(if (arabic) icon.left >= label.right else icon.right <= label.left)
+            compose.onNodeWithTag("extension_card_Settings & AI").performClick()
+        }
+        compose.runOnIdle { assertEquals(2, opened) }
+    }
+
+    @Test fun lightToolCardsKeepTheirLabelsAndActions() {
+        var opened = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                BayanTheme(themeMode = ThemeMode.LIGHT) {
+                    ExtensionsScreen(
+                        isAr = true, onOpenAiSettings = { opened++ }, onOpenTheme = {}, onOpenAppAppearance = {},
+                        onOpenClipboard = {}, onOpenBackup = {}, onOpenPasswords = {}, onOpenBots = {},
+                        onOpenAbout = {}, onOpenTranscription = {}, transcriptionState = TranscriptionUiState(),
+                        onSaveAudioApiKey = {}, onTestAudioApiKey = {}, onDeleteAudioApiKey = {},
+                        onSetAudioLanguage = {}, onSetAudioSmartFormat = {}, onSetAudioPunctuate = {}, onSetAudioParagraphs = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("الإعدادات والذكاء", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("extension_icon_Settings & AI", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("extension_card_Settings & AI").performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+    }
 
     @Test fun groupedSettingsStillOpenTheAudioProvider() {
         compose.setContent {
@@ -52,6 +107,8 @@ class SettingsSearchUiTest {
         compose.onNodeWithTag("settings_search_list").performScrollToNode(hasText("Data & privacy"))
         compose.onNodeWithText("Data & privacy").assertExists()
         compose.onNodeWithTag("settings_search_list").performScrollToNode(hasText("Audio Transcription"))
+        // The pinned search bar covers the top of a scrolled-to card; bring its centre into view.
+        compose.onNodeWithTag("settings_search_list").performTouchInput { swipeDown(startY = height * 0.5f, endY = height * 0.8f) }
         compose.onNodeWithText("Audio Transcription").performClick()
         compose.onNodeWithText("Deepgram API key").assertExists()
     }

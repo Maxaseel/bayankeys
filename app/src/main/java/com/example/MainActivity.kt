@@ -111,6 +111,7 @@ private object Routes {
     const val APP_APPEARANCE = "app_appearance"
     const val CLIPBOARD = "clipboard"
     const val PASSWORDS = "passwords"
+    const val NOTES = "notes"
     const val BACKUP = "backup"
     const val BOTS = "bots"
     const val CREATE_BOT = "create_bot"
@@ -473,7 +474,7 @@ private fun BayanAppShell(
             contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                if (currentRoute != Routes.CHAT) TopAppBar(
+                if (currentRoute != Routes.CHAT && currentRoute != Routes.NOTES) TopAppBar(
                     navigationIcon = if (currentRoute !in setOf(Routes.HOME, Routes.CHAT, Routes.TRANSCRIPTION, Routes.EXTENSIONS)) {
                         {
                             IconButton(onClick = { navController.popBackStack() }) {
@@ -514,7 +515,6 @@ private fun BayanAppShell(
                         scrolledContainerColor = MaterialTheme.colorScheme.surface
                     ),
                     actions = {
-                        com.example.bubble.WindowReadButton(isAr)
                         IconButton(
                             onClick = {
                                 textToolbar.hide()
@@ -741,6 +741,7 @@ private fun BayanAppShell(
                                     "CLIPBOARD" -> { clipboardSearchDialog = group.takeIf { it.isNotEmpty() }; navigateToChild(Routes.CLIPBOARD) }
                                     "BACKUP" -> navigateToChild(Routes.BACKUP)
                                     "PASSWORDS" -> navigateToChild(Routes.PASSWORDS)
+                                    "NOTES" -> navigateToChild(Routes.NOTES)
                                     "BOTS" -> navigateToChild(Routes.BOTS)
                                     "ABOUT" -> navigateToChild(Routes.ABOUT)
                                 }
@@ -749,6 +750,7 @@ private fun BayanAppShell(
                             onOpenClipboard = { clipboardSearchDialog = null; navigateToChild(Routes.CLIPBOARD) },
                             onOpenBackup = { navigateToChild(Routes.BACKUP) },
                             onOpenPasswords = { navigateToChild(Routes.PASSWORDS) },
+                            onOpenNotes = { navigateToChild(Routes.NOTES) },
                             onOpenBots = { navigateToChild(Routes.BOTS) },
                             onOpenTranscription = { navigateTo(Routes.TRANSCRIPTION) },
                             onOpenAbout = { navigateToChild(Routes.ABOUT) },
@@ -825,6 +827,7 @@ private fun BayanAppShell(
                             onSetThemeMode = viewModel::setThemeMode,
                             onApplyPreset = viewModel::applyThemePreset,
                             onUpdateKeyboardBackground = viewModel::updateKeyboardBackground,
+                            onUpdateKeyboardImageOptions = viewModel::updateKeyboardImageOptions,
                             onSaveUserKeyboardTheme = viewModel::saveUserKeyboardTheme,
                             onApplyUserKeyboardTheme = viewModel::applyUserKeyboardTheme,
                             onDeleteUserKeyboardTheme = viewModel::deleteUserKeyboardTheme,
@@ -887,6 +890,10 @@ private fun BayanAppShell(
                             onOpenBackup = { navigateToChild(Routes.BACKUP) },
                             onBack = { navController.popBackStack() }
                         )
+                    }
+                    composable(Routes.NOTES) {
+                        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as BayanApplication
+                        com.example.ui.screens.NotesScreen(isAr, app.database.bayanDao(), onBack = { navController.popBackStack() })
                     }
                     composable(Routes.PASSWORDS) {
                         val lock by viewModel.vaultLock.collectAsStateWithLifecycle(initialValue = null)

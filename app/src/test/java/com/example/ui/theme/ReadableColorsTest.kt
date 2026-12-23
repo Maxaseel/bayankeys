@@ -72,4 +72,39 @@ class ReadableColorsTest {
             }
         }
     }
+
+    @Test fun lightModeUsesBrightSurfacesAndDarkLegibleText() {
+        for (style in AppBackgroundStyle.entries) {
+            for (accent in listOf(null, Color(0xFFFFE600), Color(0xFF001433))) {
+                val scheme = resolveAppColorScheme(ThemeMode.LIGHT, true, accent, style)
+                assertTrue(scheme.background.luminance() > 0.95f)
+                assertTrue(scheme.surfaceContainerLow.luminance() < scheme.background.luminance())
+                assertEquals(scheme.surface, scheme.surfaceTint)
+                for (background in listOf(scheme.background, scheme.surface, scheme.surfaceContainerLow,
+                    scheme.surfaceContainerHigh, scheme.surfaceContainerHighest)) {
+                    assertTrue(contrast(scheme.onSurface, background) >= 7f)
+                    assertTrue(contrast(scheme.onSurfaceVariant, background) >= 7f)
+                }
+                assertTrue(contrast(Color.White, darkIconTileColor(scheme.primary)) >= 4.5f)
+            }
+        }
+        val light = resolveAppColorScheme(ThemeMode.LIGHT, true, null, AppBackgroundStyle.WARM)
+        val system = resolveAppColorScheme(ThemeMode.SYSTEM, false, null, AppBackgroundStyle.WARM)
+        assertEquals(Color.White, light.background)
+        assertEquals(light, system)
+    }
+
+    @Test fun darkSurfacesUseWhiteTextAndIconAccentsKeepContrast() {
+        for (background in AppBackgroundStyle.entries) {
+            val scheme = resolveAppColorScheme(ThemeMode.DARK, false, null, background)
+            assertEquals(Color.White, scheme.onBackground)
+            assertEquals(Color.White, scheme.onSurface)
+            assertEquals(Color.White, scheme.onSurfaceVariant)
+            assertTrue(contrast(Color.White, scheme.surfaceVariant) >= 4.5f)
+            assertTrue(contrast(Color.White, darkIconTileColor(scheme.primary)) >= 4.5f)
+        }
+        for (accent in listOf(Color(0xFF001433), Color(0xFFFFE600), Color(0xFF4C9BFF))) {
+            assertTrue(contrast(Color.White, darkIconTileColor(accent)) >= 4.5f)
+        }
+    }
 }

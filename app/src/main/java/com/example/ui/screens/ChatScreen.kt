@@ -76,6 +76,8 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Description
@@ -560,7 +562,6 @@ fun ChatScreen(
                         Icon(Icons.Rounded.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                com.example.bubble.WindowReadButton(isAr)
                 IconButton(onClick = { showChatSettings = true }) {
                     Icon(Icons.Rounded.Settings, contentDescription = pick(isAr, "إعدادات الدردشة", "Chat settings"))
                 }
@@ -620,13 +621,8 @@ fun ChatScreen(
                 ChatSettingsSheet(
                     isAr = isAr,
                     config = chatAiConfig,
-                    deepThinkingEnabled = deepThinkingEnabled,
                     showReasoning = showReasoning,
-                    webSearchEnabled = canUseWebSearch && webSearchEnabled,
-                    canUseWebSearch = canUseWebSearch,
-                    onToggleDeepThinking = onToggleDeepThinking,
                     onToggleReasoningVisibility = onToggleReasoningVisibility,
-                    onToggleWebSearch = onToggleWebSearch,
                     onOpenSearchSettings = { showChatSettings = false; onOpenAiSettings() },
                     onOpenProviders = {
                         showChatSettings = false
@@ -908,14 +904,9 @@ private enum class ChatPickerSection { Providers, Models }
 private fun ChatSettingsSheet(
     isAr: Boolean,
     config: AiProviderConfig,
-    deepThinkingEnabled: Boolean,
     showReasoning: Boolean,
-    webSearchEnabled: Boolean,
-    canUseWebSearch: Boolean,
     canChangeProvider: Boolean,
-    onToggleDeepThinking: (Boolean) -> Unit,
     onToggleReasoningVisibility: (Boolean) -> Unit,
-    onToggleWebSearch: (Boolean) -> Unit,
     onOpenSearchSettings: () -> Unit,
     onOpenProviders: () -> Unit,
     onDismiss: () -> Unit
@@ -950,24 +941,12 @@ private fun ChatSettingsSheet(
             }
             HorizontalDivider()
             ChatSettingSwitch(
-                pick(isAr, "التفكير المتأني", "Careful response mode"),
-                pick(isAr, "اطلب من النموذج إجابة أكثر تأنياً.", "Ask the model for a more considered answer."),
-                deepThinkingEnabled, onToggleDeepThinking
-            )
-            ChatSettingSwitch(
                 pick(isAr, "إظهار خانة التفكير", "Show reasoning section"),
                 pick(isAr, "اعرض التفكير الذي يرسله المزوّد في قسم قابل للطي.", "Show reasoning supplied by the provider in a collapsible section."),
                 showReasoning, onToggleReasoningVisibility
             )
-            ChatSettingSwitch(
-                pick(isAr, "بحث الويب", "Web search"),
-                pick(isAr, "أضف نتائج البحث إلى طلب الدردشة عند توفرها.", "Include search results in chat when available."),
-                webSearchEnabled, onToggleWebSearch, enabled = canUseWebSearch
-            )
-            if (!canUseWebSearch) {
-                TextButton(onClick = onOpenSearchSettings) {
-                    Text(pick(isAr, "إعداد مفتاح You.com للبحث", "Set up You.com search"))
-                }
+            TextButton(onClick = onOpenSearchSettings) {
+                Text(pick(isAr, "إعداد مزوّد بحث الويب", "Configure web search provider"))
             }
         }
     }
@@ -1408,12 +1387,25 @@ private fun AssistantResponseContent(
     }
     val currentContent = parsedContent?.takeIf { it.source == markdown }
     val renderedImages = currentContent?.renderedImages.orEmpty()
+    val firstText = currentContent?.parts?.firstNotNullOfOrNull { it.text?.takeIf(String::isNotBlank) }
+    val canFold = !isStreaming && firstText != null && (firstText.length > 480 || firstText.lineSequence().take(8).count() >= 8)
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (isStreaming || currentContent == null) {
             if (markdown.isNotBlank()) {
                 SelectionContainer {
                     Text(markdown, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 }
+            }
+        } else if (canFold && !expanded && firstText != null) {
+            SelectionContainer {
+                Text(
+                    firstText.take(480),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = CHAT_PREVIEW_LINES,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         } else {
             currentContent.parts.forEach { part ->
@@ -1428,8 +1420,9 @@ private fun AssistantResponseContent(
                 }
             }
         }
+        if (canFold) ChatFoldButton(expanded, isAr) { expanded = !expanded }
         attachments.forEach { attachment ->
-            val duplicateImage = attachment.isImage &&
+            val duplicateImage = attachment.isImage && (!canFold || expanded) &&
                 normalizeChatMediaSource(attachment.uri.toString()) in renderedImages
             if (!duplicateImage) ChatMediaAttachmentRow(attachment, isAr)
         }
@@ -1460,29 +1453,41 @@ private fun ChatMessageBubble(
     val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? ClipboardManager
     val copyText: (String) -> Unit = { value -> clipboard?.setPrimaryClip(ClipData.newPlainText("Bayan", value)) }
     if (message.isUser) {
-        Row(modifier = androidx.compose.ui.Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(modifier = androidx.compose.ui.Modifier.widthIn(max = 340.dp), color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp)) {
-                Column(modifier = androidx.compose.ui.Modifier.padding(horizontal = 17.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (message.text.isNotBlank()) SelectionContainer { Text(message.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer) }
+        var expanded by rememberSaveable(message.id, message.text) { mutableStateOf(false) }
+        var hasMore by remember(message.text) { mutableStateOf(false) }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(
+                modifier = Modifier.widthIn(max = 340.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 22.dp, bottomEnd = 8.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     if (message.text.isNotBlank()) {
-                        Row(
-                            modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            IconButton(
-                                onClick = { copyText(message.text.trim()) },
-                                modifier = androidx.compose.ui.Modifier.size(36.dp)
-                            ) {
+                        SelectionContainer {
+                            Text(
+                                message.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = if (expanded) Int.MAX_VALUE else CHAT_PREVIEW_LINES,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { if (!expanded) hasMore = it.hasVisualOverflow }
+                            )
+                        }
+                    }
+                    message.attachments.forEach { ChatMediaAttachmentRow(it, isAr) }
+                    if (message.text.isNotBlank()) {
+                        Row(modifier = Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                            if (hasMore || expanded) ChatFoldButton(expanded, isAr) { expanded = !expanded }
+                            IconButton(onClick = { copyText(message.text.trim()) }) {
                                 Icon(
                                     painter = painterResource(id = com.example.R.drawable.ic_archive_output_copy),
                                     contentDescription = pick(isAr, "نسخ رسالتي", "Copy my message"),
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = androidx.compose.ui.Modifier.size(17.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
                     }
-                    message.attachments.forEach { ChatMediaAttachmentRow(it, isAr) }
                 }
             }
         }
@@ -1591,6 +1596,18 @@ private fun ChatMessageBubble(
                 }, enabled = body.isNotBlank(), modifier = androidx.compose.ui.Modifier.size(38.dp)) { Icon(Icons.Rounded.Share, pick(isAr, "مشاركة", "Share"), modifier = androidx.compose.ui.Modifier.size(18.dp)) }
             }
         }
+    }
+}
+
+private const val CHAT_PREVIEW_LINES = 5
+
+@Composable
+private fun ChatFoldButton(expanded: Boolean, isAr: Boolean, onToggle: () -> Unit) {
+    IconButton(onClick = onToggle) {
+        Icon(
+            if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+            if (expanded) pick(isAr, "طي النص", "Collapse text") else pick(isAr, "عرض النص كاملاً", "Expand text")
+        )
     }
 }
 

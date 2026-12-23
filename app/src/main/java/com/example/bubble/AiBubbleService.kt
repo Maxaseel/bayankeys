@@ -384,7 +384,6 @@ class AiBubbleService : AccessibilityService() {
         }
         if (runCatching { wm.addView(view, params) }.isFailure) return
         bubble = view
-        BubbleReader.service.value = this
         bubbleParams = params
         lastFrame = frame
         view.requestApplyInsets()
@@ -1035,7 +1034,6 @@ class AiBubbleService : AccessibilityService() {
 
     private fun removeBubble() {
         cancelOcr()
-        BubbleReader.service.compareAndSet(this, null)
         gradualWork?.cancel()
         undoLastApply = null
         val animation = dockAnimation
@@ -1307,7 +1305,11 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun enableTextSelection(textView: SelectableTextView, sourcePackage: String) {
+    private fun enableTextSelection(
+        textView: SelectableTextView,
+        sourcePackage: String,
+        selectionWindow: () -> View? = { inlineView }
+    ) {
         textView.setTextIsSelectable(true)
         textView.showSoftInputOnFocus = false
         textView.customSelectionActionModeCallback = object : ActionMode.Callback {
@@ -1324,11 +1326,11 @@ class AiBubbleService : AccessibilityService() {
                 return true
             }
             override fun onDestroyActionMode(mode: ActionMode) {
-                leaveTextSelection(textView)
+                leaveTextSelection(textView, selectionWindow())
             }
         }
         textView.prepareSelection = { start ->
-            val card = inlineView
+            val card = selectionWindow()
             val params = card?.layoutParams as? WindowManager.LayoutParams
             if (card == null || params == null) false else {
                 val oldFlags = params.flags
@@ -1337,9 +1339,13 @@ class AiBubbleService : AccessibilityService() {
                     override fun onWindowFocusChanged(hasFocus: Boolean) {
                         if (!hasFocus) return
                         if (observer.isAlive) observer.removeOnWindowFocusChangeListener(this)
-                        if (inlineView === card) {
+                        if (selectionWindow() === card && botEditorPanel !== card) {
+                            if (textView.rootView !== card.rootView) {
+                                restoreSelectionWindow(card)
+                                return
+                            }
                             textView.requestFocus()
-                            if (!start()) leaveTextSelection(textView)
+                            if (!start()) leaveTextSelection(textView, selectionWindow())
                         }
                     }
                 }
@@ -1358,11 +1364,15 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun leaveTextSelection(textView: TextView) {
-        val card = inlineView ?: return
+    private fun leaveTextSelection(textView: TextView, card: View?) {
+        if (card == null || botEditorPanel === card) return
         if (textView.rootView !== card.rootView) return
-        val params = card.layoutParams as? WindowManager.LayoutParams ?: return
         textView.clearFocus()
+        restoreSelectionWindow(card)
+    }
+
+    private fun restoreSelectionWindow(card: View) {
+        val params = card.layoutParams as? WindowManager.LayoutParams ?: return
         params.flags = (params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
             WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM.inv()
         runCatching { wm.updateViewLayout(card, params) }
@@ -1499,15 +1509,6 @@ class AiBubbleService : AccessibilityService() {
         content.addView(header)
     }
 
-    internal fun prepareWindowRead() {
-        if (!connected || bubble == null || locked) return
-        openPanel(null)
-        resetBody(wording("قراءة نص النافذة", "Read window text"))
-        message(wording("انتقل إلى التطبيق المطلوب ثم اضغط قراءة النص الظاهر.",
-            "Switch to the desired app, then tap Read visible text."))
-        actions(listOf(windowReadAction()))
-    }
-
     private fun windowReadAction(): Pair<String, () -> Unit> =
         wording("قراءة النص الظاهر", "Read visible text") to {
             work?.cancel()
@@ -1595,7 +1596,7 @@ class AiBubbleService : AccessibilityService() {
                 else showTools()
             }))
         } else {
-            preview(item.text, if (item.canApply) wording("النص القابل للتحرير", "Editable text") else wording("النص الأصلي", "Original text"))
+            preview(item, if (item.canApply) wording("النص القابل للتحرير", "Editable text") else wording("النص الأصلي", "Original text"))
         }
         val quick = mutableListOf<Pair<String, () -> Unit>>()
         if (item != null) quick += wording("نسخ الأصل", "Copy original") to {
@@ -1660,12 +1661,13 @@ class AiBubbleService : AccessibilityService() {
         })
     }
 
-    /** The editor alone takes focus, so normal tool panels keep the original app focused. */
+    /** Unlike text selection, the bot editor needs access to the keyboard. */
     private fun enterBotEditor(): Boolean {
         val view = panel ?: return false
         val params = view.layoutParams as? WindowManager.LayoutParams ?: return false
         val oldFlags = params.flags
-        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        params.flags = params.flags and
+            (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM).inv()
         params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         if (runCatching { wm.updateViewLayout(view, params) }.isFailure) {
             params.flags = oldFlags
@@ -2138,9 +2140,14 @@ class AiBubbleService : AccessibilityService() {
         body?.addView(textView(text, 14).apply { setPadding(0, dp(8), 0, dp(5)) })
     }
 
-    private fun preview(value: String, title: String) {
+    private fun preview(item: BubbleCapture, title: String) {
         message(title)
-        body?.addView(textView(value, 16).apply {
+        body?.addView(SelectableTextView(this).apply {
+            text = item.text
+            textSize = 16f
+            setTextColor(this@AiBubbleService.textColor)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            enableTextSelection(this, item.packageName) { panel }
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = shape(cardColor, 14)

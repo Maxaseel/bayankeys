@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.BayanDimens
+import com.example.ui.theme.darkIconTileColor
 
 @Composable
 fun BayanCard(
@@ -52,7 +54,8 @@ fun BayanCard(
     Card(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+            MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp, pressedElevation = 2.dp)
     ) {
@@ -125,11 +128,15 @@ fun BayanIconTile(
     size: Dp = BayanDimens.iconTileMedium,
     containerColor: Color? = null,
     contentColor: Color? = null,
-    shape: Shape = MaterialTheme.shapes.medium
+    shape: Shape? = null
 ) {
-    val tileColor = containerColor ?: MaterialTheme.colorScheme.primaryContainer
-    val iconColor = contentColor ?: MaterialTheme.colorScheme.onPrimaryContainer
-    Box(modifier = modifier.size(size).clip(shape).background(tileColor), contentAlignment = Alignment.Center) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val useAccentDefault = containerColor == null
+    val tileColor = containerColor ?: darkIconTileColor(scheme.primary)
+    val iconColor = contentColor ?: if (useAccentDefault) Color.White else scheme.onPrimaryContainer
+    val tileShape = shape ?: if (useAccentDefault || dark) CircleShape else MaterialTheme.shapes.medium
+    Box(modifier = modifier.size(size).clip(tileShape).background(tileColor), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = contentDescription, tint = iconColor, modifier = Modifier.size(size * 0.48f))
     }
 }

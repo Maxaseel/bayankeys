@@ -363,6 +363,7 @@ fun ThemeStudioScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     onApplyPreset: (KeyboardThemePreset) -> Unit,
     onUpdateKeyboardBackground: (KeyboardBackgroundMode?, Long?, String?) -> Unit,
+    onUpdateKeyboardImageOptions: (com.example.data.model.KeyboardImageOptions) -> Unit = {},
     onSaveUserKeyboardTheme: (String, KeyboardThemeConfig) -> Unit,
     onApplyUserKeyboardTheme: (UserKeyboardTheme) -> Unit,
     onDeleteUserKeyboardTheme: (String) -> Unit,
@@ -747,6 +748,17 @@ fun ThemeStudioScreen(
                                                 } else {
                                                     pick(isAr, "تغيير صورة الخلفية", "Change background image")
                                                 }
+                                            )
+                                        }
+                                    }
+                                    if (themeConfig.backgroundMode == KeyboardBackgroundMode.IMAGE) {
+                                        themeConfig.backgroundImageUri?.let { uri ->
+                                            KeyboardImageEditor(
+                                                isAr = isAr,
+                                                uri = uri,
+                                                options = themeConfig.backgroundImageOptions,
+                                                background = Color(themeConfig.backgroundArgb),
+                                                onApply = onUpdateKeyboardImageOptions
                                             )
                                         }
                                     }

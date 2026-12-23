@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import com.example.data.model.PasswordServiceBrand
+import com.example.R
 
 @Composable
 fun ServiceBrandIcon(
@@ -246,6 +248,43 @@ fun ServiceBrandIcon(
                     contentDescription = brand.labelEn,
                     tint = Color.White,
                     modifier = Modifier.size(size * 0.64f)
+                )
+            }
+            PasswordServiceBrand.WHATSAPP, PasswordServiceBrand.TIKTOK,
+            PasswordServiceBrand.SNAPCHAT, PasswordServiceBrand.DISCORD,
+            PasswordServiceBrand.REDDIT, PasswordServiceBrand.PINTEREST,
+            PasswordServiceBrand.THREADS, PasswordServiceBrand.TWITCH,
+            PasswordServiceBrand.SPOTIFY, PasswordServiceBrand.NETFLIX,
+            PasswordServiceBrand.PAYPAL, PasswordServiceBrand.STEAM,
+            PasswordServiceBrand.CHATGPT -> {
+                val icon = when (brand) {
+                    PasswordServiceBrand.WHATSAPP -> R.drawable.ic_vault_whatsapp
+                    PasswordServiceBrand.TIKTOK -> R.drawable.ic_vault_tiktok
+                    PasswordServiceBrand.SNAPCHAT -> R.drawable.ic_vault_snapchat
+                    PasswordServiceBrand.DISCORD -> R.drawable.ic_vault_discord
+                    PasswordServiceBrand.REDDIT -> R.drawable.ic_vault_reddit
+                    PasswordServiceBrand.PINTEREST -> R.drawable.ic_vault_pinterest
+                    PasswordServiceBrand.THREADS -> R.drawable.ic_vault_threads
+                    PasswordServiceBrand.TWITCH -> R.drawable.ic_vault_twitch
+                    PasswordServiceBrand.SPOTIFY -> R.drawable.ic_vault_spotify
+                    PasswordServiceBrand.NETFLIX -> R.drawable.ic_vault_netflix
+                    PasswordServiceBrand.PAYPAL -> R.drawable.ic_vault_paypal
+                    PasswordServiceBrand.STEAM -> R.drawable.ic_vault_steam
+                    else -> R.drawable.ic_brand_openai
+                }
+                Icon(
+                    painter = painterResource(icon),
+                    contentDescription = brand.labelEn,
+                    tint = Color(brand.badgeFgArgb),
+                    modifier = Modifier.size(size * 0.58f)
+                )
+            }
+            PasswordServiceBrand.LINKEDIN, PasswordServiceBrand.AMAZON -> {
+                Text(
+                    text = if (brand == PasswordServiceBrand.LINKEDIN) "in" else "a",
+                    color = Color(brand.badgeFgArgb),
+                    fontSize = (size.value * 0.5f).sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
             PasswordServiceBrand.BANK -> {

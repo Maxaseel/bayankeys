@@ -21,14 +21,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.NoteAlt
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.Icon
@@ -65,6 +66,8 @@ private data class ExtensionCard(
     val ar: String,
     val en: String,
     val onClick: () -> Unit,
+    val descriptionAr: String,
+    val descriptionEn: String,
     val opensAudioSettings: Boolean = false
 )
 
@@ -93,6 +96,7 @@ fun ExtensionsScreen(
     onSetAudioSmartFormat: (Boolean) -> Unit,
     onSetAudioPunctuate: (Boolean) -> Unit,
     onSetAudioParagraphs: (Boolean) -> Unit,
+    onOpenNotes: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showAudioSettings by rememberSaveable { mutableStateOf(false) }
@@ -100,20 +104,21 @@ fun ExtensionsScreen(
     val listState = rememberLazyListState()
     var search by rememberSaveable { mutableStateOf("") }
     val cards = listOf(
-        ExtensionCard(Icons.Rounded.Settings, "الإعدادات والذكاء", "Settings & AI", onOpenAiSettings),
-        ExtensionCard(Icons.Rounded.Palette, "المظهر واللوحة", "Appearance & Keyboard", onOpenTheme),
-        ExtensionCard(Icons.Rounded.Palette, "مظهر التطبيق", "App appearance", onOpenAppAppearance),
-        ExtensionCard(Icons.Rounded.ContentPaste, "الحافظة والقاموس", "Clipboard & Dictionary", onOpenClipboard),
-        ExtensionCard(Icons.Rounded.CloudUpload, "النسخ الاحتياطي", "Backup & Restore", onOpenBackup),
-        ExtensionCard(Icons.Rounded.Lock, "مدير كلمات المرور", "Password Manager", onOpenPasswords),
-        ExtensionCard(Icons.Rounded.SmartToy, "المساعد والروبوتات", "Bots & Assistant", onOpenBots),
-        ExtensionCard(Icons.Rounded.Mic, "التفريغ الصوتي", "Audio Transcription", { showAudioSettings = !showAudioSettings }, opensAudioSettings = true),
-        ExtensionCard(Icons.Rounded.Info, "حول بيان", "About Bayan", onOpenAbout)
+        ExtensionCard(Icons.Outlined.Settings, "الإعدادات والذكاء", "Settings & AI", onOpenAiSettings, "إدارة مزوّدي الذكاء", "Manage AI providers"),
+        ExtensionCard(Icons.Outlined.Palette, "المظهر واللوحة", "Appearance & Keyboard", onOpenTheme, "خصّص لوحة المفاتيح", "Customize the keyboard"),
+        ExtensionCard(Icons.Outlined.Palette, "مظهر التطبيق", "App appearance", onOpenAppAppearance, "اختر ألوان التطبيق وخطه", "Choose app colors and font"),
+        ExtensionCard(Icons.Outlined.ContentPaste, "الحافظة والقاموس", "Clipboard & Dictionary", onOpenClipboard, "إدارة النصوص والكلمات المحفوظة", "Manage saved text and words"),
+        ExtensionCard(Icons.Outlined.CloudUpload, "النسخ الاحتياطي", "Backup & Restore", onOpenBackup, "احفظ إعداداتك واستعدها", "Save and restore settings"),
+        ExtensionCard(Icons.Outlined.Lock, "مدير كلمات المرور", "Password Manager", onOpenPasswords, "احفظ حساباتك", "Save your accounts"),
+        ExtensionCard(Icons.Outlined.SmartToy, "المساعد والروبوتات", "Bots & Assistant", onOpenBots, "أنشئ أدواتك المخصصة", "Create your own assistants"),
+        ExtensionCard(Icons.Outlined.Mic, "التفريغ الصوتي", "Audio Transcription", { showAudioSettings = !showAudioSettings }, "إعداد تحويل الصوت إلى نص", "Set up audio transcription", opensAudioSettings = true),
+        ExtensionCard(Icons.Outlined.Info, "حول بيان", "About Bayan", onOpenAbout, "معلومات التطبيق", "App information"),
+        ExtensionCard(Icons.Outlined.NoteAlt, "ملاحظاتي", "Notes", onOpenNotes, "احفظ ملاحظاتك ونظّمها", "Save and organize your notes")
     )
     val groups = listOf(
         Triple("الذكاء والصوت", "AI & audio", listOf(cards[0], cards[6], cards[7])),
         Triple("المظهر", "Appearance", listOf(cards[1], cards[2])),
-        Triple("البيانات والخصوصية", "Data & privacy", listOf(cards[3], cards[5], cards[4])),
+        Triple("البيانات والخصوصية", "Data & privacy", listOf(cards[3], cards[9], cards[5], cards[4])),
         Triple("عن التطبيق", "About", listOf(cards[8]))
     )
     val results = remember(search, userThemes, keyboardProfiles) {
@@ -207,31 +212,37 @@ fun ExtensionsScreen(
                         border = androidx.compose.foundation.BorderStroke(BayanDimens.borderThin, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = BayanDimens.cardElevation,
                         modifier = Modifier.weight(1f).heightIn(min = BayanDimens.touchTarget * 2 + BayanDimens.spacingSm)
+                            .testTag("extension_card_${card.en}")
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(BayanDimens.cardPadding),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(BayanDimens.cardPaddingCompact),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(BayanDimens.spacingSm)
                         ) {
                             BayanIconTile(
                                 icon = card.icon,
-                                contentDescription = pick(isAr, card.ar, card.en),
-                                size = BayanDimens.iconTileLarge
+                                contentDescription = null,
+                                size = BayanDimens.iconTileSmall,
+                                modifier = Modifier.testTag("extension_icon_${card.en}")
                             )
-                            Text(
-                                pick(isAr, card.ar, card.en),
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 2
-                            )
-                            if (card.opensAudioSettings) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(pick(isAr, "إعدادات المزود", "Provider settings"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                                    Icon(
-                                        if (showAudioSettings) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BayanDimens.spacingXs)) {
+                                Text(
+                                    pick(isAr, card.ar, card.en),
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(pick(isAr, card.descriptionAr, card.descriptionEn),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall)
+                                if (card.opensAudioSettings) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(pick(isAr, "إعدادات المزود", "Provider settings"), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                                        Icon(
+                                            if (showAudioSettings) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -278,6 +289,7 @@ private fun SettingsDestination.label(isAr: Boolean, section: String): String = 
     SettingsDestination.CLIPBOARD -> pick(isAr, "الحافظة والقاموس", "Clipboard & Dictionary")
     SettingsDestination.BACKUP -> pick(isAr, "النسخ الاحتياطي", "Backup")
     SettingsDestination.PASSWORDS -> pick(isAr, "مدير كلمات المرور", "Password manager")
+    SettingsDestination.NOTES -> pick(isAr, "ملاحظاتي", "Notes")
     SettingsDestination.BOTS -> pick(isAr, "المساعد والروبوتات", "Bots & Assistant")
     SettingsDestination.ABOUT -> pick(isAr, "حول بيان", "About Bayan")
 }

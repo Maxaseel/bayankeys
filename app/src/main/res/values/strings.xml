@@ -6,6 +6,6 @@
     <string name="subtype_fr">Français</string>
     <string name="subtype_es">Español</string>
     <string name="subtype_tr">Türkçe</string>
-    <string name="ai_bubble_name">AI Bubble</string>
+    <string name="ai_bubble_name">#Bayan Keyboard Smart Lens</string>
     <string name="ai_bubble_description">Reads available text only when you open the bubble, use the lens or request visible window text. Optional OCR reads the selected area of the window image on your device. Shows writing tools and applies changes only when you tap Apply.</string>
 </resources>

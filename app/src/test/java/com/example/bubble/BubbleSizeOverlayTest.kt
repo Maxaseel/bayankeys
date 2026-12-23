@@ -968,6 +968,19 @@ class BubbleSizeOverlayTest {
             drop.invoke(service, 100, 100)
             // A short tap on the selectable text still opens the tools.
             labels(field("inlineView") as View).single { it.text.toString() == "Target line" }.performClick()
+            val tools = field("panel") as View
+            val toolsText = labels(tools).single { it.text.toString() == "Target line" }
+            assertTrue(toolsText.isTextSelectable)
+            assertTrue(toolsText.performLongClick())
+            val toolsParams = tools.layoutParams as WindowManager.LayoutParams
+            assertEquals(0, toolsParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            android.text.Selection.setSelection(toolsText.text as android.text.Spannable, 7, 11)
+            assertTrue(toolsText.customSelectionActionModeCallback.onActionItemClicked(mode, copyItem))
+            toolsText.customSelectionActionModeCallback.onDestroyActionMode(mode)
+            assertEquals("line", service.getSystemService(android.content.ClipboardManager::class.java)
+                .primaryClip?.getItemAt(0)?.text.toString())
+            assertTrue(toolsParams.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+            assertSame(tools, field("panel"))
             labels(field("panel") as View).single { it.text.toString() in setOf("Copy original", "نسخ الأصل") }.performClick()
             val clipboard = service.getSystemService(android.content.ClipboardManager::class.java)
             val copied = checkNotNull(clipboard.primaryClip)

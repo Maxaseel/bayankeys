@@ -75,9 +75,7 @@ class BubbleSizeSettingsTest {
         compose.runOnIdle { assertTrue(prefs.getStringSet(BubblePreferences.PREVIEW_BOTS, emptySet()).orEmpty().isEmpty()) }
     }
 
-    @Test fun appReaderWaitsForConfirmationAndShowsReadOnlyWindowText() {
-        compose.setContent { MaterialTheme { WindowReadButton(isAr = false) } }
-        compose.onNodeWithTag("read_window_text").assertDoesNotExist()
+    @Test fun bubbleToolsReadOnlyWindowTextOnRequest() {
         BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
         val controller = Robolectric.buildService(AiBubbleService::class.java).create()
         val service = controller.get()
@@ -90,7 +88,7 @@ class BubbleSizeSettingsTest {
         }
         try {
             service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
-            compose.onNodeWithTag("read_window_text").performClick()
+            (field("bubble") as View).performClick()
             assertEquals(null, field("capture"))
             val node = AccessibilityNodeInfo.obtain(TextView(context), 1).apply {
                 packageName = context.packageName
@@ -148,7 +146,6 @@ class BubbleSizeSettingsTest {
         } finally {
             controller.destroy()
         }
-        compose.onNodeWithTag("read_window_text").assertDoesNotExist()
     }
 
     @Test fun customSizeUpdatesPreviewAndSurvivesReopening() {

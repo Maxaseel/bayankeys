@@ -126,6 +126,11 @@ class BackupTest {
         image.writeBytes(contents)
         val sourceUri = Uri.fromFile(image).toString()
         settings.updateKeyboardBackground(imageUri = sourceUri)
+        val imageOptions = com.example.data.model.KeyboardImageOptions(
+            fit = com.example.data.model.KeyboardImageFit.FIT, zoom = 1.75f,
+            offsetX = -0.5f, offsetY = 0.25f, opacity = 0.6f
+        )
+        settings.updateKeyboardImageOptions(imageOptions)
         settings.saveUserKeyboardTheme("Portable", settings.themeConfigFlow.first())
         settings.updateSizeConfig { it.copy(toolbarIconScale = 1.25f) }
         settings.updateToolbarVisibility { it.withQuickToolsVisibility(visible = false) }
@@ -137,6 +142,7 @@ class BackupTest {
         val backup = repository.exportBackup("portable password")
         assertTrue(image.delete())
         settings.updateSizeConfig { it.copy(toolbarIconScale = 1f) }
+        settings.updateKeyboardImageOptions(com.example.data.model.KeyboardImageOptions())
         settings.updateToolbarVisibility { it.withQuickToolsVisibility(visible = true) }
         db.bayanDao().clearPinnedClipboard()
 
@@ -149,6 +155,11 @@ class BackupTest {
         val restoredUri = settings.themeConfigFlow.first().backgroundImageUri
         assertNotEquals(sourceUri, restoredUri)
         assertEquals(restoredUri, settings.userKeyboardThemesFlow.first().single().config.backgroundImageUri)
+        assertEquals(imageOptions, settings.themeConfigFlow.first().backgroundImageOptions)
+        assertEquals(imageOptions, settings.userKeyboardThemesFlow.first().single().config.backgroundImageOptions)
+        settings.updateKeyboardImageOptions(com.example.data.model.KeyboardImageOptions())
+        settings.applyUserKeyboardTheme(settings.userKeyboardThemesFlow.first().single())
+        assertEquals(imageOptions, settings.themeConfigFlow.first().backgroundImageOptions)
         val restored = context.contentResolver.openInputStream(Uri.parse(restoredUri!!))!!.use { it.readBytes() }
         assertArrayEquals(contents, restored)
     }
@@ -236,5 +247,27 @@ class BackupTest {
         assertEquals(1, repository.importBackup(legacy).getOrThrow())
         assertEquals("audio-secret", keyStore.key)
         assertEquals("custom-secret", db.bayanDao().getCustomProviderById(42)?.apiKey)
+    }
+
+    @Test fun encryptedNotesBackupRestoresAndLegacyBackupKeepsExistingNotes() = runBlocking {
+        val dao = db.bayanDao()
+        val folder = dao.insertNoteFolder(com.example.data.local.NoteFolderEntity(name = "Study"))
+        dao.insertNote(com.example.data.local.NoteEntity(title = "Saved note", content = "Private note text", folderId = folder, isPinned = true))
+        val backup = repository.exportBackup("synthetic backup password")
+        assertFalse(backup.contains("Private note text"))
+        dao.insertNote(com.example.data.local.NoteEntity(title = "Keep when excluded", content = "Other"))
+        repository.importBackup(backup, "synthetic backup password", setOf(com.example.data.model.BackupSection.CLIPBOARD)).getOrThrow()
+        assertEquals(2, dao.getNotesOnce().size)
+        dao.clearNotes()
+        dao.clearNoteFolders()
+        repository.importBackup(backup, "synthetic backup password", setOf(com.example.data.model.BackupSection.NOTES)).getOrThrow()
+        val (folders, notes) = dao.getNotesSnapshot()
+        assertEquals("Study", folders.single().name)
+        assertEquals("Private note text", notes.single().content)
+        assertEquals(folders.single().id, notes.single().folderId)
+        assertTrue(notes.single().isPinned)
+        val legacy = """{"backupVersion":5,"learnedWords":[],"settings":[]}"""
+        repository.importBackup(legacy, "", setOf(com.example.data.model.BackupSection.NOTES)).getOrThrow()
+        assertEquals("Saved note", dao.getNotesOnce().single().title)
     }
 }

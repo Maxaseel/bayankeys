@@ -5,6 +5,22 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.ColumnInfo
 
+@Entity(tableName = "note_folders", indices = [Index(value = ["name"], unique = true)])
+data class NoteFolderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String
+)
+
+@Entity(tableName = "notes")
+data class NoteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val content: String,
+    val folderId: Long? = null,
+    val isPinned: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 @Entity(
     tableName = "clipboard_items",
     indices = [Index(value = ["isPinned", "timestamp"])]

@@ -19,6 +19,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,6 +29,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.PasswordEntryItem
+import com.example.data.model.PasswordServiceBrand
 import com.example.ui.components.common.VaultLockSetting
 import com.example.util.VaultLock
 import org.junit.Assert.assertEquals
@@ -133,5 +137,57 @@ class PasswordManagerGridTest {
         compose.onNodeWithText("Enter at least 8 characters").assertExists()
         compose.onNodeWithTag("vault_settings_close").performClick()
         compose.onNodeWithTag("vault_settings_dialog").assertDoesNotExist()
+    }
+
+    @Test fun selectedServiceSuggestsUrlAndPreservesManualChanges() {
+        var savedUrl = ""
+        var savedBrand = PasswordServiceBrand.CUSTOM
+        compose.setContent {
+            MaterialTheme {
+                PasswordManagerScreen(isAr = false, entries = emptyList(),
+                    onSaveEntry = { _, _, url, _, _, brand -> savedUrl = url; savedBrand = brand },
+                    onDeleteEntry = {})
+            }
+        }
+        compose.onNodeWithTag("add_password_button").performClick()
+        compose.onNodeWithTag("pw_brand_google").performScrollTo().performClick()
+        compose.onNodeWithTag("pw_url_input").performScrollTo().assertTextContains("https://accounts.google.com")
+        compose.onNodeWithTag("pw_brand_instagram").performScrollTo().performClick()
+        compose.onNodeWithTag("pw_url_input").performScrollTo().assertTextContains("https://www.instagram.com")
+        compose.onNodeWithTag("pw_url_input").performTextReplacement("https://example.org/custom")
+        compose.onNodeWithTag("pw_brand_whatsapp").performScrollTo().performClick()
+        compose.onNodeWithTag("pw_url_input").performScrollTo().assertTextContains("https://example.org/custom")
+        compose.onNodeWithTag("pw_user_input").performScrollTo().performTextInput("alice")
+        compose.onNodeWithTag("pw_secret_input").performScrollTo().performTextInput("secret")
+        compose.onNodeWithTag("pw_save_button").performClick()
+        compose.runOnIdle {
+            assertEquals("https://example.org/custom", savedUrl)
+            assertEquals(PasswordServiceBrand.WHATSAPP, savedBrand)
+        }
+    }
+
+    @Test fun editingExistingAccountDoesNotReplaceItsUrlWhenChoosingAnIcon() {
+        compose.setContent {
+            MaterialTheme {
+                PasswordManagerScreen(isAr = false, entries = entries,
+                    onSaveEntry = { _, _, _, _, _, _ -> }, onDeleteEntry = {})
+            }
+        }
+        compose.onNodeWithTag("password_card_1").performClick()
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNodeWithTag("pw_brand_google").performScrollTo().performClick()
+        compose.onNodeWithTag("pw_url_input").performScrollTo().assertTextContains("alpha.example")
+    }
+
+    @Test fun knownServicesHaveDistinctIdsAndHttpsDefaults() {
+        val services = PasswordServiceBrand.entries.filter { it != PasswordServiceBrand.CUSTOM && it != PasswordServiceBrand.BANK }
+        assertEquals(services.size, services.map { it.id }.toSet().size)
+        services.forEach { brand ->
+            assertTrue("Missing HTTPS URL for $brand", brand.defaultUrl.startsWith("https://"))
+            assertEquals(brand, PasswordServiceBrand.fromId(brand.id))
+        }
+        assertEquals(PasswordServiceBrand.WHATSAPP, PasswordServiceBrand.detectFrom("", "https://web.whatsapp.com"))
+        assertEquals(PasswordServiceBrand.TIKTOK, PasswordServiceBrand.detectFrom("TikTok", ""))
+        assertEquals(PasswordServiceBrand.CUSTOM, PasswordServiceBrand.fromId("unknown"))
     }
 }

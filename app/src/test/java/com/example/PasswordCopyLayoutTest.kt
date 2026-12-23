@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -34,6 +35,42 @@ import java.util.Locale
 @Config(sdk = [35])
 class PasswordCopyLayoutTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun passwordHeaderControlsStayOnRightAndKeepTheirActions() {
+        var language by mutableStateOf("ar")
+        var state by mutableStateOf(KeyboardUiState(panel = KeyboardPanel.PASSWORDS))
+        var openCount = 0
+        compose.setContent {
+            val config = Configuration(LocalConfiguration.current).apply { setLocale(Locale.forLanguageTag(language)) }
+            CompositionLocalProvider(LocalConfiguration provides config) {
+                MaterialTheme {
+                    BayanKeyboardView(
+                        state = state, themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                        clipboardItems = emptyList(), passwordEntries = emptyList(), isPreviewMode = true,
+                        onKeyText = {}, onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {},
+                        onSwitchLanguage = {}, onEnter = {}, onSuggestionClick = {}, onProofreadClick = {},
+                        onTranslateClick = {}, onUndoAiClick = {}, onSelectTranslateTarget = {},
+                        onPanelChange = { state = state.copy(panel = it) },
+                        onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {},
+                        onOpenPasswordVault = { openCount++ }
+                    )
+                }
+            }
+        }
+        for (locale in listOf("ar", "en")) {
+            compose.runOnIdle { language = locale; state = state.copy(panel = KeyboardPanel.PASSWORDS) }
+            val title = compose.onNodeWithText("مدير كلمات المرور").fetchSemanticsNode().boundsInRoot
+            val add = compose.onNodeWithContentDescription("Add Password").fetchSemanticsNode().boundsInRoot
+            val close = compose.onNodeWithContentDescription("Close Passwords").fetchSemanticsNode().boundsInRoot
+            assertTrue("Add should be right of the title in $locale", add.left >= title.right)
+            assertTrue("Close should be right of add in $locale", close.left >= add.right)
+            compose.onNodeWithContentDescription("Add Password").performClick()
+            compose.onNodeWithContentDescription("Manage Passwords").performClick()
+            compose.onNodeWithContentDescription("Close Passwords").performClick()
+            compose.runOnIdle { assertEquals(KeyboardPanel.KEYS, state.panel) }
+        }
+        compose.runOnIdle { assertEquals(4, openCount) }
+    }
 
     @Test fun copyButtonsFollowLayoutDirectionAndCopyTheirOwnValues() {
         var language by mutableStateOf("ar")
@@ -97,13 +134,25 @@ class PasswordCopyLayoutTest {
         compose.onNodeWithText("Example site").performClick()
 
         fun assertCopySide(rtl: Boolean) {
-            for ((copy, insert) in listOf("Copy username" to "Insert Username", "Copy password" to "Insert Password")) {
+            for ((copy, insert, value) in listOf(
+                Triple("Copy username", "Insert Username", "vault_popup_username"),
+                Triple("Copy password", "Insert Password", "vault_popup_password")
+            )) {
                 val copyX = compose.onNodeWithContentDescription(copy, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
-                val insertX = compose.onNodeWithContentDescription(insert, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+                val icon = compose.onNodeWithContentDescription(insert, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val insertX = icon.center.x
+                val valueBounds = compose.onNodeWithTag(value, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 assertTrue("$copy should be on the opposite side in $language", if (rtl) copyX > insertX else copyX < insertX)
+                assertTrue("$insert should be immediately left of its text in $language", icon.right <= valueBounds.left)
             }
+            val eyeX = compose.onNodeWithContentDescription("Toggle password visibility", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+            val lockX = compose.onNodeWithContentDescription("Insert Password", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+            assertTrue("Password visibility control should stay on its original side", if (rtl) eyeX < lockX else eyeX > lockX)
         }
 
+        assertCopySide(rtl = true)
+        compose.onNodeWithContentDescription("Toggle password visibility").performClick()
+        compose.onNodeWithText(entry.password, useUnmergedTree = true).assertExists()
         assertCopySide(rtl = true)
         compose.onNodeWithContentDescription("Copy username").performClick()
         compose.runOnIdle {

@@ -747,6 +747,10 @@ class BayanViewModel internal constructor(
         viewModelScope.launch { settings.updateKeyboardBackground(mode, gradientEndArgb, imageUri) }
     }
 
+    fun updateKeyboardImageOptions(options: com.example.data.model.KeyboardImageOptions) {
+        viewModelScope.launch { settings.updateKeyboardImageOptions(options) }
+    }
+
     fun saveUserKeyboardTheme(name: String, config: KeyboardThemeConfig) {
         viewModelScope.launch { settings.saveUserKeyboardTheme(name, config) }
     }

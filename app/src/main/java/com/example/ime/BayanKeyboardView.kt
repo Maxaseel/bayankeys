@@ -153,7 +153,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -473,10 +472,9 @@ fun BayanKeyboardView(
             )
     ) {
         palette.backgroundImageUri?.let { imageUri ->
-            AsyncImage(
-                model = imageUri,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
+            KeyboardBackgroundImage(
+                uri = imageUri,
+                options = palette.backgroundImageOptions,
                 modifier = Modifier.matchParentSize()
             )
         }
@@ -3092,80 +3090,86 @@ private fun KeyboardClipboardPanel(
     }
     val unpinned = filteredItems.filter { !it.isPinned }
     val pinned = filteredItems.filter { it.isPinned }
+    val contentDirection = LocalLayoutDirection.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (searchVisible) {
-                BasicTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(color = palette.text, fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current),
-                    decorationBox = { innerTextField ->
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            if (searchQuery.isEmpty()) {
-                                Text("ابحث في الحافظة...", color = palette.text.copy(alpha = 0.5f), fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current)
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CompositionLocalProvider(LocalLayoutDirection provides contentDirection) {
+                    if (searchVisible) {
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(color = palette.text, fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current),
+                            decorationBox = { innerTextField ->
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text("ابحث في الحافظة...", color = palette.text.copy(alpha = 0.5f), fontSize = 13.sp, fontFamily = LocalBayanFontFamily.current)
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                            modifier = Modifier.weight(1f).background(palette.specialKey, RoundedCornerShape(9.dp)).padding(horizontal = 10.dp, vertical = 7.dp).testTag("clipboard_search_input")
+                        )
+                    } else {
+                        Text(
+                            text = "الحافظة والمثبتة • Clipboard",
+                            color = palette.text,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = LocalBayanFontFamily.current,
+                            modifier = Modifier.weight(1f).testTag("clipboard_header_title")
+                        )
+                    }
+                    Text(
+                        text = if (gradualEnabled) "⚡ اضغط الزر للصق تدريجيًا • المطوّل اختصار" else "⚡ فعّل اللصق التدريجي من الإعدادات",
+                        color = if (gradualEnabled) palette.accent else palette.text.copy(alpha = 0.55f),
+                        fontSize = 9.5.sp,
+                        fontFamily = LocalBayanFontFamily.current,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(palette.specialKey)
+                        .clickable {
+                            if (searchVisible) {
+                                onSearchVisibleChange(false)
+                                onSearchQueryChange("")
+                            } else {
+                                onSearchVisibleChange(true)
                             }
-                            innerTextField()
-                        }
-                    },
-                    modifier = Modifier.weight(1f).background(palette.specialKey, RoundedCornerShape(9.dp)).padding(horizontal = 10.dp, vertical = 7.dp)
-                )
-            } else {
-                Text(
-                    text = "الحافظة والمثبتة • Clipboard",
-                    color = palette.text,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = LocalBayanFontFamily.current,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Text(
-                text = if (gradualEnabled) "⚡ اضغط الزر للصق تدريجيًا • المطوّل اختصار" else "⚡ فعّل اللصق التدريجي من الإعدادات",
-                color = if (gradualEnabled) palette.accent else palette.text.copy(alpha = 0.55f),
-                fontSize = 9.5.sp,
-                fontFamily = LocalBayanFontFamily.current
-            )
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(palette.specialKey)
-                    .clickable {
-                        if (searchVisible) {
-                            onSearchVisibleChange(false)
-                            onSearchQueryChange("")
-                        } else {
-                            onSearchVisibleChange(true)
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (searchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = if (searchVisible) "إغلاق البحث" else "البحث في الحافظة",
-                    tint = palette.text,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(palette.specialKey)
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Close, "Close Clipboard", tint = palette.text, modifier = Modifier.size(16.dp))
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (searchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = if (searchVisible) "إغلاق البحث" else "البحث في الحافظة",
+                        tint = palette.text,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(palette.specialKey)
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, "Close Clipboard", tint = palette.text, modifier = Modifier.size(16.dp))
+                }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -3471,65 +3475,67 @@ private fun KeyboardPasswordsPanel(
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header matching screenshot: Blue Vault icon on left, "مدير كلمات المرور" + Back/Close on right
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF3B82F6))
-                        .clickable(onClick = onOpenVaultManager),
-                    contentAlignment = Alignment.Center
+            // Keep the add and close controls on the right in both interface languages.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        painter = painterResource(id = com.example.R.drawable.ic_ks_password_filter),
-                        contentDescription = "Manage Passwords",
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(17.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF3B82F6))
+                            .clickable(onClick = onOpenVaultManager),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = com.example.R.drawable.ic_ks_password_filter),
+                            contentDescription = "Manage Passwords",
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Text(
+                        text = "مدير كلمات المرور",
+                        color = palette.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = LocalBayanFontFamily.current,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f)
                     )
-                }
-                Text(
-                    text = "مدير كلمات المرور",
-                    color = palette.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = LocalBayanFontFamily.current,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(palette.specialKey)
-                        .clickable(onClick = onOpenVaultManager),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Add Password",
-                        tint = palette.text,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(palette.specialKey)
-                        .clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close Passwords",
-                        tint = palette.text,
-                        modifier = Modifier.size(15.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(palette.specialKey)
+                            .clickable(onClick = onOpenVaultManager),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add Password",
+                            tint = palette.text,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(palette.specialKey)
+                            .clickable(onClick = onClose),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close Passwords",
+                            tint = palette.text,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
             }
 
@@ -3748,22 +3754,30 @@ private fun KeyboardPasswordsPanel(
                             IconButton(onClick = { copyCredential("Username", activeEntry.username) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy username", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.Person,
-                                contentDescription = "Insert Username",
-                                tint = Color(0xFF3B82F6),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = activeEntry.username,
-                                color = palette.text,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.weight(1f)
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Person,
+                                        contentDescription = "Insert Username",
+                                        tint = Color(0xFF3B82F6),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = activeEntry.username,
+                                        color = palette.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Start,
+                                        modifier = Modifier.weight(1f).testTag("vault_popup_username")
+                                    )
+                                }
+                            }
                         }
 
                         // Password row (Tap to insert and stay in Password Manager panel, eye icon to reveal/hide)
@@ -3786,35 +3800,47 @@ private fun KeyboardPasswordsPanel(
                             IconButton(onClick = { copyCredential("Password", activeEntry.password) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy password", tint = palette.text.copy(alpha = 0.72f), modifier = Modifier.size(15.dp))
                             }
-                            Icon(
-                                imageVector = Icons.Outlined.Lock,
-                                contentDescription = "Insert Password",
-                                tint = Color(0xFF3B82F6),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = if (revealPassword) activeEntry.password else "•".repeat(activeEntry.password.length.coerceIn(8, 14)),
-                                color = palette.text,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape)
-                                    .clickable { revealPassword = !revealPassword },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (revealPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Toggle password visibility",
-                                    tint = palette.text.copy(alpha = 0.65f),
-                                    modifier = Modifier.size(16.dp)
-                                )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    @Composable fun VisibilityButton() {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .clickable { revealPassword = !revealPassword },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (revealPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = "Toggle password visibility",
+                                                tint = palette.text.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    if (isArabicUi) VisibilityButton()
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = "Insert Password",
+                                        tint = Color(0xFF3B82F6),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = if (revealPassword) activeEntry.password else "•".repeat(activeEntry.password.length.coerceIn(8, 14)),
+                                        color = palette.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Start,
+                                        modifier = Modifier.weight(1f).testTag("vault_popup_password")
+                                    )
+                                    if (!isArabicUi) VisibilityButton()
+                                }
                             }
                         }
                     }

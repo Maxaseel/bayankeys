@@ -5,10 +5,51 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface BayanDao {
+
+    @Query("SELECT * FROM notes ORDER BY isPinned DESC, updatedAt DESC, id DESC")
+    fun observeNotes(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM note_folders ORDER BY name COLLATE NOCASE, id")
+    fun observeNoteFolders(): Flow<List<NoteFolderEntity>>
+
+    @Query("SELECT * FROM notes")
+    suspend fun getNotesOnce(): List<NoteEntity>
+
+    @Query("SELECT * FROM note_folders")
+    suspend fun getNoteFoldersOnce(): List<NoteFolderEntity>
+
+    @Transaction
+    suspend fun getNotesSnapshot(): Pair<List<NoteFolderEntity>, List<NoteEntity>> =
+        getNoteFoldersOnce() to getNotesOnce()
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNoteFolder(folder: NoteFolderEntity): Long
+
+    @Insert
+    suspend fun insertNote(note: NoteEntity): Long
+
+    @Update
+    suspend fun updateNote(note: NoteEntity): Int
+
+    @Query("UPDATE notes SET isPinned = :pinned, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setNotePinned(id: Long, pinned: Boolean, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("UPDATE notes SET folderId = :folderId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun moveNote(id: Long, folderId: Long?, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM notes WHERE id = :id")
+    suspend fun deleteNote(id: Long)
+
+    @Query("DELETE FROM notes")
+    suspend fun clearNotes()
+
+    @Query("DELETE FROM note_folders")
+    suspend fun clearNoteFolders()
 
     // --- Clipboard ---
     @Query("SELECT * FROM clipboard_items ORDER BY isPinned DESC, CASE WHEN isPinned = 1 THEN pinOrder ELSE 0 END ASC, timestamp DESC")
@@ -174,7 +215,9 @@ interface BayanDao {
         bigrams: List<WordBigramEntity>?,
         pinned: List<ClipboardEntity>?,
         passwords: List<PasswordEntryEntity>?,
-        providers: List<CustomProviderEntity>?
+        providers: List<CustomProviderEntity>?,
+        noteFolders: List<NoteFolderEntity>? = null,
+        notes: List<NoteEntity>? = null
     ) {
         if (providers != null) {
             clearCustomProviders()
@@ -193,6 +236,12 @@ interface BayanDao {
         if (passwords != null) {
             clearAllPasswordEntries()
             passwords.forEach { insertPasswordEntry(it) }
+        }
+        if (notes != null && noteFolders != null) {
+            clearNotes()
+            clearNoteFolders()
+            noteFolders.forEach { insertNoteFolder(it) }
+            notes.forEach { insertNote(it) }
         }
     }
 

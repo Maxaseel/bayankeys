@@ -24,6 +24,8 @@ import com.example.data.model.DEFAULT_APP_FONT_SCALE
 import com.example.data.model.normalizeAppFontScale
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.KeyboardBackgroundMode
+import com.example.data.model.KeyboardImageFit
+import com.example.data.model.KeyboardImageOptions
 import com.example.data.model.GradualPasteConfig
 import com.example.data.model.GradualPasteMode
 import com.example.data.model.KeyButtonShape
@@ -192,6 +194,11 @@ class SettingsRepository(private val context: Context) {
         val BACKGROUND_MODE = stringPreferencesKey("keyboard_background_mode")
         val GRADIENT_END_ARGB = longPreferencesKey("keyboard_gradient_end_argb")
         val BACKGROUND_IMAGE_URI = stringPreferencesKey("keyboard_background_image_uri")
+        val IMAGE_FIT = stringPreferencesKey("keyboard_image_fit")
+        val IMAGE_ZOOM = floatPreferencesKey("keyboard_image_zoom")
+        val IMAGE_X = floatPreferencesKey("keyboard_image_x")
+        val IMAGE_Y = floatPreferencesKey("keyboard_image_y")
+        val IMAGE_OPACITY = floatPreferencesKey("keyboard_image_opacity")
         val USER_KEYBOARD_THEMES = stringPreferencesKey("user_keyboard_themes")
 
         // Gradual Paste & Typing
@@ -329,7 +336,14 @@ class SettingsRepository(private val context: Context) {
             customFontPath = fontFile(prefs[Keys.CUSTOM_FONT_ID])?.absolutePath,
             backgroundMode = KeyboardBackgroundMode.fromId(prefs[Keys.BACKGROUND_MODE]),
             gradientEndArgb = prefs[Keys.GRADIENT_END_ARGB] ?: defaultPreset.keyArgb,
-            backgroundImageUri = prefs[Keys.BACKGROUND_IMAGE_URI]
+            backgroundImageUri = prefs[Keys.BACKGROUND_IMAGE_URI],
+            backgroundImageOptions = KeyboardImageOptions(
+                fit = KeyboardImageFit.fromId(prefs[Keys.IMAGE_FIT]),
+                zoom = prefs[Keys.IMAGE_ZOOM] ?: 1f,
+                offsetX = prefs[Keys.IMAGE_X] ?: 0f,
+                offsetY = prefs[Keys.IMAGE_Y] ?: 0f,
+                opacity = prefs[Keys.IMAGE_OPACITY] ?: 1f
+            ).normalized()
         )
     }
 
@@ -785,11 +799,27 @@ class SettingsRepository(private val context: Context) {
                 prefs[Keys.GRADIENT_END_ARGB] = it
             }
             imageUri?.let {
+                if (prefs[Keys.BACKGROUND_IMAGE_URI] != it) {
+                    writeImageOptions(prefs, KeyboardImageOptions())
+                }
                 prefs[Keys.THEME_MODE] = ThemeMode.CUSTOM.id
                 prefs[Keys.BACKGROUND_IMAGE_URI] = it
                 prefs[Keys.BACKGROUND_MODE] = KeyboardBackgroundMode.IMAGE.id
             }
         }
+    }
+
+    private fun writeImageOptions(prefs: androidx.datastore.preferences.core.MutablePreferences, options: KeyboardImageOptions) {
+        val value = options.normalized()
+        prefs[Keys.IMAGE_FIT] = value.fit.id
+        prefs[Keys.IMAGE_ZOOM] = value.zoom
+        prefs[Keys.IMAGE_X] = value.offsetX
+        prefs[Keys.IMAGE_Y] = value.offsetY
+        prefs[Keys.IMAGE_OPACITY] = value.opacity
+    }
+
+    suspend fun updateKeyboardImageOptions(options: KeyboardImageOptions) {
+        context.bayanDataStore.edit { prefs -> writeImageOptions(prefs, options) }
     }
 
     suspend fun saveUserKeyboardTheme(name: String, config: KeyboardThemeConfig) {
@@ -832,6 +862,7 @@ class SettingsRepository(private val context: Context) {
             else prefs[Keys.CUSTOM_FONT_ID] = config.customFontId
             prefs[Keys.BACKGROUND_MODE] = config.backgroundMode.id
             prefs[Keys.GRADIENT_END_ARGB] = config.gradientEndArgb
+            writeImageOptions(prefs, config.backgroundImageOptions)
             if (config.backgroundImageUri == null) {
                 prefs.remove(Keys.BACKGROUND_IMAGE_URI)
             } else {
@@ -861,6 +892,12 @@ class SettingsRepository(private val context: Context) {
                 put("backgroundMode", config.backgroundMode.id)
                 put("gradientEndArgb", config.gradientEndArgb)
                 put("backgroundImageUri", config.backgroundImageUri ?: JSONObject.NULL)
+                val image = config.backgroundImageOptions.normalized()
+                put("imageFit", image.fit.id)
+                put("imageZoom", image.zoom.toDouble())
+                put("imageX", image.offsetX.toDouble())
+                put("imageY", image.offsetY.toDouble())
+                put("imageOpacity", image.opacity.toDouble())
             })
         }
     }.toString()
@@ -889,7 +926,14 @@ class SettingsRepository(private val context: Context) {
                     gradientEndArgb = item.optLong("gradientEndArgb", KeyboardThemePresets.midnightEmerald.keyArgb),
                     backgroundImageUri = if (item.isNull("backgroundImageUri")) null else {
                         item.optString("backgroundImageUri").takeIf(String::isNotBlank)
-                    }
+                    },
+                    backgroundImageOptions = KeyboardImageOptions(
+                        fit = KeyboardImageFit.fromId(item.optString("imageFit")),
+                        zoom = item.optDouble("imageZoom", 1.0).toFloat(),
+                        offsetX = item.optDouble("imageX", 0.0).toFloat(),
+                        offsetY = item.optDouble("imageY", 0.0).toFloat(),
+                        opacity = item.optDouble("imageOpacity", 1.0).toFloat()
+                    ).normalized()
                 )
                 add(
                     UserKeyboardTheme(
@@ -1287,6 +1331,7 @@ class SettingsRepository(private val context: Context) {
         Keys.APP_BACKGROUND_STYLE, Keys.APP_FONT_SCALE, Keys.PRESET_ID, Keys.BG_ARGB, Keys.KEY_ARGB, Keys.SPECIAL_KEY_ARGB,
         Keys.ACCENT_ARGB, Keys.TEXT_ARGB, Keys.KEY_CORNER_RADIUS, Keys.SHOW_KEY_BORDERS, Keys.KEY_SHAPE,
         Keys.FONT_STYLE, Keys.CUSTOM_FONT_ID, Keys.IMPORTED_FONTS, Keys.BACKGROUND_MODE, Keys.GRADIENT_END_ARGB, Keys.BACKGROUND_IMAGE_URI,
+        Keys.IMAGE_FIT, Keys.IMAGE_ZOOM, Keys.IMAGE_X, Keys.IMAGE_Y, Keys.IMAGE_OPACITY,
         Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES)
 
     private val profileKeys get() = (themeKeys - setOf(Keys.APP_THEME_MODE, Keys.APP_ACCENT_COLOR, Keys.APP_BACKGROUND_STYLE, Keys.APP_FONT_SCALE,

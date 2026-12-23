@@ -114,41 +114,46 @@ internal fun ArabicDecorationPanel(
                 .background(palette.background)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(38.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isArabicUi) "زخرفة الكتابة" else "Text decoration",
-                        color = palette.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = LocalBayanFontFamily.current,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = if (selectedIndex == 0) {
-                            if (isArabicUi) "بدون زخرفة" else "No decoration"
-                        } else if (!decorationEnabled) {
-                            if (isArabicUi) "النمط $selectedPosition محفوظ — موقوف" else "Style $selectedPosition saved — paused"
-                        } else {
-                            if (isArabicUi) "النمط $selectedPosition مفعّل للكتابة التالية" else "Style $selectedPosition is active for new typing"
-                        },
-                        color = palette.text.copy(alpha = 0.68f),
-                        fontSize = 9.sp,
-                        fontFamily = LocalBayanFontFamily.current,
-                        maxLines = 1
-                    )
-                }
-                IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = if (isArabicUi) "إغلاق" else "Close",
-                        tint = palette.text,
-                        modifier = Modifier.size(19.dp)
-                    )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = if (isArabicUi) Alignment.End else Alignment.Start
+                    ) {
+                        Text(
+                            text = if (isArabicUi) "زخرفة الكتابة" else "Text decoration",
+                            color = palette.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = LocalBayanFontFamily.current,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (selectedIndex == 0) {
+                                if (isArabicUi) "بدون زخرفة" else "No decoration"
+                            } else if (!decorationEnabled) {
+                                if (isArabicUi) "النمط $selectedPosition محفوظ — موقوف" else "Style $selectedPosition saved — paused"
+                            } else {
+                                if (isArabicUi) "النمط $selectedPosition مفعّل للكتابة التالية" else "Style $selectedPosition is active for new typing"
+                            },
+                            color = palette.text.copy(alpha = 0.68f),
+                            fontSize = 9.sp,
+                            fontFamily = LocalBayanFontFamily.current,
+                            maxLines = 1
+                        )
+                    }
+                    IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = if (isArabicUi) "إغلاق" else "Close",
+                            tint = palette.text,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
 

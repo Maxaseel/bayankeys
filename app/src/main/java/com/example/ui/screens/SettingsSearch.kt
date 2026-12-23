@@ -19,7 +19,7 @@ import com.example.data.model.NumberRowStyle
 import com.example.data.model.ThemeMode
 import java.util.Locale
 
-internal enum class SettingsDestination { THEME, AI, APP_APPEARANCE, AUDIO, CHAT, CLIPBOARD, BACKUP, PASSWORDS, BOTS, ABOUT }
+internal enum class SettingsDestination { THEME, AI, APP_APPEARANCE, AUDIO, CHAT, CLIPBOARD, BACKUP, PASSWORDS, BOTS, ABOUT, NOTES }
 
 internal data class SettingsSearchEntry(
     val id: String,
@@ -40,6 +40,7 @@ internal val settingsSearchEntries: List<SettingsSearchEntry> = buildList {
     add(SettingsSearchEntry("page_clipboard", "الحافظة والقاموس", "Clipboard & Dictionary", SettingsDestination.CLIPBOARD))
     add(SettingsSearchEntry("page_backup", "النسخ الاحتياطي", "Backup & Restore", SettingsDestination.BACKUP))
     add(SettingsSearchEntry("page_passwords", "مدير كلمات المرور", "Password Manager", SettingsDestination.PASSWORDS))
+    add(SettingsSearchEntry("page_notes", "ملاحظاتي", "Notes", SettingsDestination.NOTES, keywords = "ملاحظة الملاحظات مجلدات notes folders"))
     add(SettingsSearchEntry("page_bots", "المساعد والروبوتات", "Bots & Assistant", SettingsDestination.BOTS))
     add(SettingsSearchEntry("page_audio", "التفريغ الصوتي", "Audio Transcription", SettingsDestination.AUDIO))
     add(SettingsSearchEntry("page_about", "حول بيان", "About Bayan", SettingsDestination.ABOUT))

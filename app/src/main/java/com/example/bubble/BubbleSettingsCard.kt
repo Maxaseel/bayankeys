@@ -33,20 +33,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.data.model.BuiltinBotAction
 import com.example.data.model.CustomBotItem
 
-internal object BubbleReader {
-    val service = kotlinx.coroutines.flow.MutableStateFlow<AiBubbleService?>(null)
-}
-
-@Composable
-internal fun WindowReadButton(isAr: Boolean) {
-    val reader by BubbleReader.service.collectAsState()
-    val service = reader ?: return
-    IconButton(onClick = service::prepareWindowRead, modifier = Modifier.testTag("read_window_text")) {
-        Icon(androidx.compose.ui.res.painterResource(com.example.R.drawable.ic_toolbar_text_edit),
-            if (isAr) "قراءة نص نافذة تطبيق" else "Read app window text")
-    }
-}
-
 internal fun overlaySettingsIntent(packageName: String): Intent =
     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", packageName, null))
 
