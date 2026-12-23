@@ -1077,6 +1077,12 @@ class AiBubbleService : AccessibilityService() {
         addView(actions, FrameLayout.LayoutParams(-2, -1))
     }
 
+    private fun lensCardDivider() = View(this).apply {
+        tag = "lens_card_divider"
+        setBackgroundColor(0xFF4285F4.toInt())
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
     private fun showInline(source: BubbleCapture, toolLoading: Boolean = false): Boolean {
         closeInline()
         val frame = screen()
@@ -1085,6 +1091,7 @@ class AiBubbleService : AccessibilityService() {
             .coerceAtMost(frame.width().coerceAtLeast(1))
         val availableHeight = frame.height().coerceAtLeast(1)
         val actionSize = if (toolLoading) 0 else minOf(dp(48), width / 3, availableHeight / 2)
+        val dividerHeight = if (toolLoading) 0 else minOf(dp(1).coerceAtLeast(1), availableHeight - actionSize)
         var previewActions: LinearLayout? = null
         val view = InlineResultView(this, showsSource = !toolLoading).apply preview@ {
             background = shape(cardColor, 14)
@@ -1105,10 +1112,10 @@ class AiBubbleService : AccessibilityService() {
                     setOnClickListener { if (inlineView === this@preview) openPanel(source) }
                 }
                 measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(availableHeight - actionSize, View.MeasureSpec.AT_MOST))
+                    View.MeasureSpec.makeMeasureSpec(availableHeight - actionSize - dividerHeight, View.MeasureSpec.AT_MOST))
             }
             addView(sourceText, FrameLayout.LayoutParams(-1, -1).apply {
-                bottomMargin = actionSize
+                bottomMargin = actionSize + dividerHeight
             })
             if (!toolLoading) {
                 val actions = LinearLayout(this@AiBubbleService).apply {
@@ -1140,6 +1147,9 @@ class AiBubbleService : AccessibilityService() {
                 addView(actionScroll, FrameLayout.LayoutParams(-1, actionSize, Gravity.BOTTOM))
                 val selectionActions = textSelectionActions(sourceText, source.packageName)
                 addView(selectionActions, FrameLayout.LayoutParams(-1, actionSize, Gravity.BOTTOM))
+                addView(lensCardDivider(), FrameLayout.LayoutParams(-1, dividerHeight, Gravity.BOTTOM).apply {
+                    bottomMargin = actionSize
+                })
                 sourceText.onSelectionChanged = { selected ->
                     actionScroll.visibility = if (selected) View.GONE else View.VISIBLE
                     selectionActions.visibility = if (selected) View.VISIBLE else View.GONE
@@ -1155,7 +1165,7 @@ class AiBubbleService : AccessibilityService() {
                 else if (inlineView === this) openPanel(source)
             }
         }
-        val height = (view.sourceText.measuredHeight + actionSize)
+        val height = (view.sourceText.measuredHeight + actionSize + dividerHeight)
             .coerceIn(minOf(availableHeight, dp(36) + actionSize), availableHeight)
         val params = windowParams(width, height).apply {
             flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -2099,6 +2109,8 @@ class AiBubbleService : AccessibilityService() {
             }
         }
         card.addView(textScroll, LinearLayout.LayoutParams(-1, -2))
+        val divider = lensCardDivider()
+        card.addView(divider, LinearLayout.LayoutParams(0, dp(1).coerceAtLeast(1)))
         val actionScroll = centeredLensActions(controls)
         card.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(48)))
         if (!comparison) {
@@ -2133,8 +2145,11 @@ class AiBubbleService : AccessibilityService() {
         // Reserve the footer before sizing the scrollable text at its displayed width.
         val footerHeight = minOf(dp(48), maxHeight - 1).coerceAtLeast(0)
         actionScroll.layoutParams.height = footerHeight
+        val dividerHeight = minOf(dp(1).coerceAtLeast(1), (maxHeight - footerHeight - 1).coerceAtLeast(0))
+        divider.layoutParams.width = width
+        divider.layoutParams.height = dividerHeight
         textScroll.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(maxHeight - footerHeight, View.MeasureSpec.AT_MOST))
+            View.MeasureSpec.makeMeasureSpec(maxHeight - footerHeight - dividerHeight, View.MeasureSpec.AT_MOST))
         textScroll.layoutParams.height = textScroll.measuredHeight
         card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec)
         val height = card.measuredHeight.coerceIn(1, maxHeight)

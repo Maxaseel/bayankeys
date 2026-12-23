@@ -923,7 +923,17 @@ class BubbleSizeOverlayTest {
             assertEquals("RESULT_INLINE", field("state")?.toString())
             // Copy directly from the source preview without opening the tools or sending a request.
             val preview = field("inlineView") as View
+            val previewParams = preview.layoutParams as WindowManager.LayoutParams
+            preview.measure(View.MeasureSpec.makeMeasureSpec(previewParams.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(previewParams.height, View.MeasureSpec.EXACTLY))
+            preview.layout(0, 0, previewParams.width, previewParams.height)
+            val previewDivider = views(preview).single { it.tag == "lens_card_divider" }
             val selectable = labels(preview).single { it.text.toString() == "Target line" }
+            val previewActions = views(preview).filterIsInstance<android.widget.HorizontalScrollView>().single { it.isShown }
+            assertTrue(previewDivider.height > 0)
+            assertEquals(0xFF4285F4.toInt(), (previewDivider.background as android.graphics.drawable.ColorDrawable).color)
+            assertEquals(selectable.bottom, previewDivider.top)
+            assertEquals(previewDivider.bottom, previewActions.top)
             assertTrue(selectable.isTextSelectable)
             fun selectionAction(root: View, en: String, ar: String) =
                 labels(root).single { it.text.toString() in setOf(en, ar) }
@@ -1034,6 +1044,11 @@ class BubbleSizeOverlayTest {
             resultCard.layout(0, 0, resultParams.width, resultParams.height)
             val shortText = views(resultCard).filterIsInstance<android.widget.ScrollView>().single()
             val shortControls = views(resultCard).filterIsInstance<android.widget.HorizontalScrollView>().single()
+            val resultDivider = views(resultCard).single { it.tag == "lens_card_divider" }
+            assertTrue(resultDivider.height > 0)
+            assertEquals(0xFF4285F4.toInt(), (resultDivider.background as android.graphics.drawable.ColorDrawable).color)
+            assertEquals(shortText.bottom, resultDivider.top)
+            assertEquals(resultDivider.bottom, shortControls.top)
             assertTrue(shortText.bottom <= shortControls.top)
             assertTrue(shortControls.bottom <= resultCard.height)
             val label = labels(shortText).single { it.text.toString() == translatedLabel }
@@ -1087,6 +1102,10 @@ class BubbleSizeOverlayTest {
                 assertEquals(text.text.length, text.layout.getLineEnd(text.lineCount - 1))
                 assertTrue(scroll.height > 0)
                 val controls = views(longCard).filterIsInstance<android.widget.HorizontalScrollView>().single()
+                val divider = views(longCard).single { it.tag == "lens_card_divider" }
+                assertEquals(scroll.bottom, divider.top)
+                assertEquals(divider.bottom, controls.top)
+                assertTrue(divider.height > 0)
                 assertTrue(scroll.bottom <= controls.top)
                 assertTrue(controls.bottom <= longCard.height)
                 assertTrue(labels(scroll).all { it.textAlignment == View.TEXT_ALIGNMENT_CENTER })
