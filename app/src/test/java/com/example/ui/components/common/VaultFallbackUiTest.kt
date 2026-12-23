@@ -133,7 +133,8 @@ class VaultFallbackUiTest {
         compose.onNodeWithText("Password cards").assertDoesNotExist()
         compose.onNodeWithText("123").performClick()
         "12345678".forEach { compose.onNodeWithText(it.toString()).performClick() }
-        compose.onNodeWithText("Confirm").performClick()
+        compose.onNodeWithText("Confirm").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Enter").performClick()
         compose.waitUntil(timeoutMillis = 20_000) {
             compose.onAllNodesWithText("Password cards").fetchSemanticsNodes().isNotEmpty()
         }
@@ -163,39 +164,45 @@ class VaultFallbackUiTest {
         org.junit.Assert.assertTrue(right.center.x - left.center.x > left.width)
         compose.onNodeWithText("Forgot your pattern or password?").performClick()
         "1111111111111111".forEach { compose.onNodeWithText(it.toString()).performClick() }
-        compose.onNodeWithText("Confirm").performClick()
+        compose.onNodeWithText("Confirm").assertDoesNotExist()
         compose.waitUntil(timeoutMillis = 20_000) {
             compose.onAllNodesWithText("Could not verify. Check your entry or wait briefly and try again.")
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Ready to reset").assertDoesNotExist()
         code.forEach { compose.onNodeWithText(it.toString()).performClick() }
-        compose.onNodeWithText("Confirm").performClick()
+        compose.onNodeWithText("Confirm").assertDoesNotExist()
         compose.waitUntil(timeoutMillis = 20_000) {
             compose.onAllNodesWithText("Ready to reset").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
-    @Test fun drawingAcrossRowsUnlocksTheVault() {
-        val pattern = runBlocking { LocalVaultCredential.create(VaultMethod.PATTERN, "123654") }
+    @Test
+    @Config(sdk = [25, 33, 35])
+    fun fourDotPatternUnlocksTheVault() {
+        val pattern = runBlocking { LocalVaultCredential.create(VaultMethod.PATTERN, "1236") }
         compose.setContent {
             MaterialTheme {
                 VaultAccess(VaultLock(true, pattern), false, 60, {}) { Text("Unlocked accounts") }
             }
         }
         val origin = compose.onRoot().fetchSemanticsNode().boundsInRoot.topLeft
-        val points = listOf(1, 3, 6, 4).map {
+        val points = listOf(1, 2, 3, 6).map {
             compose.onNodeWithContentDescription("Dot $it").fetchSemanticsNode().boundsInRoot.center - origin
         }
         compose.onRoot().performTouchInput {
             down(points[0])
-            points.drop(1).forEach { moveTo(it) }
+            points.drop(1).forEach { moveTo(it, delayMillis = 50L) }
             up()
         }
-        compose.onNodeWithText("Confirm").performClick()
+        compose.onNodeWithText("Confirm").assertDoesNotExist()
+        val error = "Could not verify. Check your entry or wait briefly and try again."
         compose.waitUntil(timeoutMillis = 20_000) {
-            compose.onAllNodesWithText("Unlocked accounts").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Unlocked accounts").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onNodeWithText(error).assertDoesNotExist()
+        compose.onNodeWithText("Unlocked accounts").assertIsDisplayed()
     }
 
     @Test fun passwordManagerCanShowLockSetupInsideItsScrollingList() {
@@ -213,7 +220,7 @@ class VaultFallbackUiTest {
         compose.onNodeWithTag("vault_settings_button").performClick()
         compose.onNodeWithText("Change lock method").performClick()
         compose.onNodeWithText("Or enter the backup password").assertIsDisplayed()
-        compose.onNodeWithText("Confirm").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Enter").performScrollTo().assertIsDisplayed()
     }
 
     private fun showPasswordManager(lock: VaultLock) {

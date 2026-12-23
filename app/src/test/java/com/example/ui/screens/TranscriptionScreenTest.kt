@@ -9,10 +9,15 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -57,6 +62,56 @@ class TranscriptionScreenTest {
         compose.onNodeWithText("Selected files").assertExists()
         compose.onNodeWithText("Start transcription").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(true, started) }
+    }
+
+    @Test fun transcriptionSettingsChangeLanguageAndFormatting() {
+        var state by mutableStateOf(TranscriptionUiState(hasSavedApiKey = true))
+        compose.setContent {
+            MaterialTheme {
+                Workspace(state,
+                    onLanguage = { state = state.copy(selectedLanguageCode = it) },
+                    onSmart = { state = state.copy(smartFormatEnabled = it) },
+                    onPunctuation = { state = state.copy(punctuateEnabled = it) },
+                    onParagraphs = { state = state.copy(paragraphsEnabled = it) })
+            }
+        }
+        compose.onNodeWithText("Transcription language").assertDoesNotExist()
+        compose.onNodeWithText("Options").performScrollTo().performClick()
+        compose.onNodeWithTag("transcription_language").performScrollTo().assertTextContains("Automatic").performClick()
+        compose.onNodeWithText("Arabic").performClick()
+        compose.runOnIdle { assertEquals("ar", state.selectedLanguageCode) }
+        compose.onNodeWithTag("transcription_language").assertTextContains("Arabic")
+        for (tag in listOf("transcription_smart_format", "transcription_punctuation", "transcription_paragraphs")) {
+            compose.onNodeWithTag(tag).performScrollTo().assertIsOn().performClick()
+            compose.onNodeWithTag(tag).assertIsOff()
+        }
+        compose.runOnIdle {
+            assertEquals(false, state.smartFormatEnabled)
+            assertEquals(false, state.punctuateEnabled)
+            assertEquals(false, state.paragraphsEnabled)
+        }
+        compose.onNodeWithText("Hide").performScrollTo().performClick()
+        compose.onNodeWithText("Options").performScrollTo().performClick()
+        compose.onNodeWithTag("transcription_language").performScrollTo().assertTextContains("Arabic")
+        compose.onNodeWithTag("transcription_smart_format").performScrollTo().assertIsOff()
+    }
+
+    @Test fun arabicSettingsExplainWhenChangesTakeEffect() {
+        var selected: String? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme {
+                    Workspace(TranscriptionUiState(isTranscribing = true), arabic = true,
+                        onLanguage = { selected = it })
+                }
+            }
+        }
+        compose.onNodeWithText("الخيارات").performScrollTo().performClick()
+        compose.onNodeWithText("لغة التفريغ").assertExists()
+        compose.onNodeWithText("تُطبّق تغييرات اللغة والتنسيق على التفريغ التالي.").assertExists()
+        compose.onNodeWithTag("transcription_language").performScrollTo().performClick()
+        compose.onNodeWithText("العربية").performClick()
+        compose.runOnIdle { assertEquals("ar", selected) }
     }
 
     @Test fun historyOptionsKeepChatActionAvailable() {
@@ -188,13 +243,19 @@ class TranscriptionScreenTest {
         onSave: () -> Unit = {},
         onEdited: (String) -> Unit = {},
         onCueText: (Int, String) -> Boolean = { _, _ -> true },
+        onLanguage: (String?) -> Unit = {},
+        onSmart: (Boolean) -> Unit = {},
+        onPunctuation: (Boolean) -> Unit = {},
+        onParagraphs: (Boolean) -> Unit = {},
         onStart: () -> Unit = {},
         onChat: (String) -> Unit = {},
         arabic: Boolean = false
     ) {
         TranscriptionScreen(
             isAr = arabic, state = state, onSelectFiles = {}, onTranscribe = onStart, onRetryFailed = {},
-            onCancelBatch = {}, onIdentifySpeakers = {}, onToggleFavorite = onFavorite, onRenameSpeaker = { _, _ -> },
+            onCancelBatch = {}, onIdentifySpeakers = {}, onSetLanguage = onLanguage, onSetSmartFormat = onSmart,
+            onSetPunctuate = onPunctuation, onSetParagraphs = onParagraphs,
+            onToggleFavorite = onFavorite, onRenameSpeaker = { _, _ -> },
             onSaveCueTiming = { _, _, _ -> true }, onSaveCueText = onCueText, onResetCueTimings = {}, onDeleteHistory = {}, onSelectHistory = {},
             onSetMaxWordsPerLine = {}, onSaveEditedTranscript = { _, text -> onEdited(text) }, onSaveCorrectedAlternative = { _, _ -> onSave() },
             onDiscardCorrectedAlternative = {}, onCorrectedAlternativeSaveAcknowledged = {}, onOpenProviderSettings = {},

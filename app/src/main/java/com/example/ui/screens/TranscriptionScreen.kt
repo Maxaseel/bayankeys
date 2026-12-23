@@ -141,6 +141,10 @@ fun TranscriptionScreen(
     onRetryFailed: () -> Unit,
     onCancelBatch: () -> Unit,
     onIdentifySpeakers: (Boolean) -> Unit,
+    onSetLanguage: (String?) -> Unit,
+    onSetSmartFormat: (Boolean) -> Unit,
+    onSetPunctuate: (Boolean) -> Unit,
+    onSetParagraphs: (Boolean) -> Unit,
     onToggleFavorite: (Long) -> Unit,
     onRenameSpeaker: (Int, String) -> Unit,
     onSaveCueTiming: (Int, Long, Long) -> Boolean,
@@ -495,9 +499,16 @@ fun TranscriptionScreen(
                             Text(if (showInputOptions) pick(isAr, "طي", "Hide") else pick(isAr, "الخيارات", "Options"))
                         }
                     }
-                    if (showInputOptions) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = state.identifySpeakers, onCheckedChange = onIdentifySpeakers, enabled = !state.isTranscribing)
-                        Text(pick(isAr, "فصل المتحدثين (Deepgram)", "Identify speakers (Deepgram)"))
+                    if (showInputOptions) {
+                        AudioLanguageFormattingOptions(isAr, state, onSetLanguage, onSetSmartFormat, onSetPunctuate, onSetParagraphs)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = state.identifySpeakers, onCheckedChange = onIdentifySpeakers, enabled = !state.isTranscribing)
+                            Text(pick(isAr, "فصل المتحدثين (Deepgram)", "Identify speakers (Deepgram)"))
+                        }
+                        if (state.isTranscribing) Text(
+                            pick(isAr, "تُطبّق تغييرات اللغة والتنسيق على التفريغ التالي.", "Language and formatting changes apply to the next transcription."),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     if (!state.hasSavedApiKey && !showBatchActions) {
                         Text(pick(isAr, "أضف مفتاح Deepgram لبدء التفريغ.", "Add a Deepgram key to start transcription."),

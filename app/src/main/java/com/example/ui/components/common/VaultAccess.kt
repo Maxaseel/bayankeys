@@ -36,7 +36,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.AppStrings.pick
 import com.example.util.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlin.math.floor
 
 @Composable
@@ -141,9 +140,10 @@ internal fun VaultChallenge(
             }
         }
         if (failed || externalFailed) Text(pick(isAr, "تعذر التحقق. تحقق من اختيارك أو انتظر قليلاً ثم حاول مجدداً.", "Could not verify. Check your entry or wait briefly and try again."))
+        if (busy && !externalBusy) Text(pick(isAr, "جارٍ التحقق…", "Verifying…"))
         @Composable
         fun ColumnScope.passwordEntry(credential: VaultLock, recovery: Boolean = false) {
-            InlineVaultEntry(credential.method, isAr, busy || externalBusy, digitsOnly = recovery) { value ->
+            InlineVaultEntry(credential.method, isAr, busy || externalBusy, digitsOnly = recovery, directUnlock = true) { value ->
                 busy = true
                 failed = false
                 scope.launch {
@@ -286,7 +286,7 @@ internal fun VaultSetup(
             else -> {
                 Text(if (first != null) pick(isAr, "أعد الإدخال للتأكيد", "Enter again to confirm")
                     else if (selected == VaultMethod.PASSWORD) pick(isAr, "أدخل ٨ أحرف أو أكثر", "Enter at least 8 characters")
-                    else pick(isAr, "صِل ست نقاط مختلفة على الأقل", "Connect at least six distinct dots"))
+                    else pick(isAr, "صِل أربع نقاط مختلفة على الأقل", "Connect at least four distinct dots"))
                 InlineVaultEntry(selected, isAr, busy) { value ->
                     failed = false
                     if (first == null) first = value
@@ -327,10 +327,20 @@ private fun VaultForm(scrollContent: Boolean, content: @Composable ColumnScope.(
 }
 
 @Composable
-private fun ColumnScope.InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, digitsOnly: Boolean = false, submit: (String) -> Unit) {
+private fun ColumnScope.InlineVaultEntry(method: VaultMethod, isAr: Boolean, busy: Boolean, digitsOnly: Boolean = false, directUnlock: Boolean = false, submit: (String) -> Unit) {
     var value by remember(method) { mutableStateOf("") }
+    val onSubmit by rememberUpdatedState(submit)
+    fun submitEntry() {
+        if (busy || !(if (digitsOnly) value.length == 16 else LocalVaultCredential.valid(method, value))) return
+        val entered = value
+        value = ""
+        onSubmit(entered)
+    }
     fun add(key: String) {
-        if (!busy && value.length + key.length <= (if (digitsOnly) 16 else 64)) value += key
+        if (!busy && value.length + key.length <= (if (digitsOnly) 16 else 64)) {
+            value += key
+            if (directUnlock && digitsOnly && value.length == 16) submitEntry()
+        }
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         if (method == VaultMethod.PATTERN) {
@@ -347,7 +357,7 @@ private fun ColumnScope.InlineVaultEntry(method: VaultMethod, isAr: Boolean, bus
                     value.zipWithNext().forEach { (start, end) ->
                         drawLine(lineColor, center(start), center(end), strokeWidth = 2.dp.toPx())
                     }
-                }.pointerInput(busy) {
+                }.pointerInput(busy, directUnlock) {
                     if (busy) return@pointerInput
                     fun track(offset: Offset) {
                         val x = offset.x * 3 / size.width
@@ -373,6 +383,10 @@ private fun ColumnScope.InlineVaultEntry(method: VaultMethod, isAr: Boolean, bus
                             change.consume()
                             if (!change.pressed) {
                                 if (!dragging) track(down.position)
+                                else if (directUnlock) {
+                                    submitEntry()
+                                    value = ""
+                                }
                                 break
                             }
                             if (!dragging && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
@@ -444,11 +458,18 @@ private fun ColumnScope.InlineVaultEntry(method: VaultMethod, isAr: Boolean, bus
             TextButton(enabled = !busy && value.isNotEmpty(), onClick = { value = "" }) {
                 Text(pick(isAr, "مسح", "Clear"))
             }
-            Button(enabled = !busy && if (digitsOnly) value.length == 16 else LocalVaultCredential.valid(method, value), onClick = {
-                val entered = value
-                value = ""
-                submit(entered)
-            }) { Text(pick(isAr, "تأكيد", "Confirm")) }
+            if (!directUnlock) {
+                Button(enabled = !busy && LocalVaultCredential.valid(method, value), onClick = ::submitEntry) {
+                    Text(pick(isAr, "تأكيد", "Confirm"))
+                }
+            } else if (!digitsOnly && (method != VaultMethod.PATTERN || value.isNotEmpty())) {
+                // A variable-length password, or individually selected pattern dots, needs an end signal.
+                TextButton(
+                    enabled = !busy && LocalVaultCredential.valid(method, value),
+                    onClick = ::submitEntry,
+                    modifier = Modifier.semantics { contentDescription = pick(isAr, "إدخال", "Enter") }
+                ) { Text("↵") }
+            }
         }
     }
 }

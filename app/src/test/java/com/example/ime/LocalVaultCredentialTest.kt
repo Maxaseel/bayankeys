@@ -25,7 +25,9 @@ class LocalVaultCredentialTest {
 
     @Test fun patternRequiresDistinctDotsAndPreservesTheirOrder() = runBlocking {
         assertFalse(LocalVaultCredential.valid(VaultMethod.PATTERN, "1123456"))
-        assertFalse(LocalVaultCredential.valid(VaultMethod.PATTERN, "12345"))
+        assertFalse(LocalVaultCredential.valid(VaultMethod.PATTERN, "123"))
+        assertTrue(LocalVaultCredential.valid(VaultMethod.PATTERN, "1234"))
+        assertTrue(LocalVaultCredential.valid(VaultMethod.PATTERN, "12345"))
         val lock = VaultLock(true, LocalVaultCredential.create(VaultMethod.PATTERN, "147852"))
         assertFalse(LocalVaultCredential.verify(lock, "258741"))
         assertTrue(LocalVaultCredential.verify(lock, "147852"))

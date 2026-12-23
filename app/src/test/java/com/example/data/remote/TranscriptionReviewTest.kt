@@ -84,6 +84,11 @@ class TranscriptionReviewTest {
             val provider = DeepgramProvider(context.contentResolver, "http://127.0.0.1:${server.address.port}")
             val result = provider.transcribe(Uri.fromFile(audio), "audio/wav", audio.length(), "local-test", "ar", true, true, true, true) { }
             assertTrue(query.get().contains("diarize_model=latest"))
+            assertTrue(query.get().contains("language=ar"))
+            assertFalse(query.get().contains("detect_language"))
+            assertTrue(query.get().contains("smart_format=true"))
+            assertTrue(query.get().contains("punctuate=true"))
+            assertTrue(query.get().contains("paragraphs=true"))
             val cues = buildTranscriptCues(result.wordsJson, 7, result.transcript, 3800)
             assertEquals(listOf(0, 1), cues.map { it.speaker })
             assertEquals(listOf(250L, 2000L), cues.map { it.startMs })
@@ -93,6 +98,12 @@ class TranscriptionReviewTest {
             assertTrue(exportTranscriptCues(updated).contains("00:00:00,400 --> 00:00:01,400"))
             assertNull(updateCueTiming(cues, 1, 900, 2000, 3800))
             assertNull(updateCueTiming(cues, 1, 2100, 4200, 3800))
+            provider.transcribe(Uri.fromFile(audio), "audio/wav", audio.length(), "local-test", null, false, false, false, false) { }
+            assertTrue(query.get().contains("detect_language=true"))
+            assertTrue(query.get().contains("smart_format=false"))
+            assertTrue(query.get().contains("punctuate=false"))
+            assertTrue(query.get().contains("paragraphs=false"))
+            assertFalse(query.get().contains("&language="))
         } finally {
             server.stop(0)
             audio.delete()

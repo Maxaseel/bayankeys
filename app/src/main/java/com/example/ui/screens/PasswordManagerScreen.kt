@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,12 +25,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -69,6 +77,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,9 +88,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalTextToolbar
@@ -662,14 +673,14 @@ private fun PasswordEntryEditorDialog(
 
     if (!showGallery && !showFolderName) Dialog(
         onDismissRequest = { dialogToolbarRef?.hide(); onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
             shape = RoundedCornerShape(0.dp)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(
                         modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 12.dp),
@@ -707,7 +718,8 @@ private fun PasswordEntryEditorDialog(
                     dialogToolbarRef = dialogToolbar
                     CompositionLocalProvider(LocalLayoutDirection provides if (isAr) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                         Column(
-                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxSize().testTag("pw_editor_viewport")
+                                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
                             Text(pick(isAr, "الاسم *", "Name *"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -729,7 +741,7 @@ private fun PasswordEntryEditorDialog(
                                             singleLine = true,
                                             textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                                             shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f).testTag("pw_site_input")
+                                            modifier = Modifier.weight(1f).revealPasswordEditorField().testTag("pw_site_input")
                                         )
                                     }
                                 }
@@ -772,7 +784,7 @@ private fun PasswordEntryEditorDialog(
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().testTag("pw_user_input")
+                                modifier = Modifier.fillMaxWidth().revealPasswordEditorField().testTag("pw_user_input")
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedTextField(
@@ -788,7 +800,7 @@ private fun PasswordEntryEditorDialog(
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(0.62f).semantics { password() }.testTag("pw_secret_input")
+                                    modifier = Modifier.weight(0.62f).revealPasswordEditorField().semantics { password() }.testTag("pw_secret_input")
                                 )
                                 Surface(
                                     onClick = { dialogToolbar.hide(); password = generatePassword(); showPassword = false },
@@ -809,7 +821,7 @@ private fun PasswordEntryEditorDialog(
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().testTag("pw_url_input")
+                                modifier = Modifier.fillMaxWidth().revealPasswordEditorField().testTag("pw_url_input")
                             )
                             OutlinedTextField(
                                 value = notes,
@@ -819,7 +831,7 @@ private fun PasswordEntryEditorDialog(
                                 maxLines = 6,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, textAlign = if (isAr) TextAlign.End else TextAlign.Start),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 116.dp)
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 116.dp).revealPasswordEditorField().testTag("pw_notes_input")
                             )
                         }
                     }
@@ -827,6 +839,19 @@ private fun PasswordEntryEditorDialog(
             }
         }
     }
+}
+
+/** Keep the focused field visible as the dialog's keyboard insets change. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.revealPasswordEditorField(): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(focused, imeBottom) {
+        if (focused) requester.bringIntoView()
+    }
+    return this.bringIntoViewRequester(requester).onFocusChanged { focused = it.isFocused }
 }
 
 private fun generatePassword(length: Int = 18): String {

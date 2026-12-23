@@ -6,6 +6,11 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -71,7 +76,7 @@ import com.example.R
 import com.example.ui.AppStrings.pick
 import kotlinx.coroutines.delay
 
-internal const val STARTUP_INTRO_MILLIS = 4_500L
+internal const val STARTUP_INTRO_MILLIS = 10_000L
 
 /** Shown for launcher starts. An explicit app destination can bypass it at any time. */
 @Composable
@@ -201,7 +206,7 @@ private fun StartupScreen(isAr: Boolean, progress: Float, onSkip: () -> Unit) {
 
 /** The original mark is placed on a pale disc to keep its fine blue strokes visible in either theme. */
 @Composable
-private fun CreatorCredit(isAr: Boolean, progress: Float) {
+internal fun CreatorCredit(isAr: Boolean, progress: Float? = null, tagPrefix: String = "startup") {
     val context = LocalContext.current
     val animate = remember(context) {
         if (Build.VERSION.SDK_INT >= 26) ValueAnimator.areAnimatorsEnabled()
@@ -215,17 +220,23 @@ private fun CreatorCredit(isAr: Boolean, progress: Float) {
     }
     var textWidth by remember { mutableIntStateOf(1) }
     val width = textWidth.coerceAtLeast(1).toFloat()
-    val shift = if (animate) (progress.coerceIn(0f, 1f) * 2f - 1f) * width else 0f
+    val phase = if (progress == null && animate) {
+        val transition = rememberInfiniteTransition(label = "creator credit")
+        val value by transition.animateFloat(0f, 1f,
+            animationSpec = infiniteRepeatable(animation = tween(5_000, easing = LinearEasing)), label = "credit shimmer")
+        value
+    } else progress ?: 0.5f
+    val shift = if (animate) (phase.coerceIn(0f, 1f) * 2f - 1f) * width else 0f
     val gradient = Brush.linearGradient(gradientColors, start = Offset(shift, 0f),
         end = Offset(shift + width, 0f), tileMode = TileMode.Mirror)
     Row(
-        modifier = Modifier.fillMaxWidth().testTag("startup_creator"),
+        modifier = Modifier.fillMaxWidth().testTag("${tagPrefix}_creator"),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(shape = CircleShape, color = Color(0xFFF8FBFF), border = BorderStroke(1.dp, Color(0xFFC6DDEC))) {
             Image(painter = painterResource(R.drawable.ic_startup_creator), contentDescription = null,
-                modifier = Modifier.size(44.dp).padding(2.dp))
+                modifier = Modifier.size(44.dp).padding(2.dp).testTag("${tagPrefix}_creator_icon"))
         }
         Spacer(Modifier.width(9.dp))
         Text(
@@ -234,7 +245,7 @@ private fun CreatorCredit(isAr: Boolean, progress: Float) {
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Start,
             modifier = Modifier.weight(1f, fill = false).onSizeChanged { textWidth = it.width }
-                .testTag("startup_creator_text")
+                .testTag("${tagPrefix}_creator_text")
         )
     }
 }
@@ -242,7 +253,7 @@ private fun CreatorCredit(isAr: Boolean, progress: Float) {
 private const val BAYAN_TELEGRAM_CHANNEL = "https://t.me/bayankeys"
 
 @Composable
-private fun TelegramChannelLink(isAr: Boolean) {
+internal fun TelegramChannelLink(isAr: Boolean, tag: String = "startup_telegram") {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     TextButton(
@@ -251,10 +262,10 @@ private fun TelegramChannelLink(isAr: Boolean) {
                 Toast.makeText(context, pick(isAr, "تعذّر فتح قناة تيليجرام", "Could not open the Telegram channel"), Toast.LENGTH_SHORT).show()
             }
         },
-        modifier = Modifier.testTag("startup_telegram")
+        modifier = Modifier.testTag(tag)
     ) {
         Icon(painterResource(R.drawable.ic_telegram_channel), contentDescription = null,
-            tint = Color(0xFF229ED9), modifier = Modifier.size(23.dp))
+            tint = Color(0xFF229ED9), modifier = Modifier.size(23.dp).testTag("${tag}_icon"))
         Spacer(Modifier.width(7.dp))
         Text(pick(isAr, "قناتي على تيليجرام · @bayankeys", "Telegram channel · @bayankeys"),
             style = MaterialTheme.typography.labelLarge)

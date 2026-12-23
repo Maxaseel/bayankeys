@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.example.BayanApplication
 import com.example.data.local.TranscriptionHistoryEntity
+import com.example.data.local.TranscriptionSettingsStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -15,6 +16,31 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TranscriptionTimedEditTest {
+    @Test fun languageAndFormattingSettingsSurviveReopening() {
+        val app = ApplicationProvider.getApplicationContext<BayanApplication>()
+        val store = TranscriptionSettingsStore(app)
+        val original = store.read()
+        try {
+            val model = TranscriptionViewModel(app)
+            model.setLanguage("ar")
+            model.setSmartFormatEnabled(false)
+            model.setPunctuateEnabled(false)
+            model.setParagraphsEnabled(false)
+            val restored = TranscriptionViewModel(app).uiState.value
+            assertEquals("ar", restored.selectedLanguageCode)
+            assertFalse(restored.smartFormatEnabled)
+            assertFalse(restored.punctuateEnabled)
+            assertFalse(restored.paragraphsEnabled)
+            model.setLanguage(null)
+            assertNull(TranscriptionViewModel(app).uiState.value.selectedLanguageCode)
+        } finally {
+            store.setLanguage(original.languageCode)
+            store.setSmartFormat(original.smartFormatEnabled)
+            store.setPunctuate(original.punctuateEnabled)
+            store.setParagraphs(original.paragraphsEnabled)
+        }
+    }
+
     @Test fun savingThenReopeningKeepsEditedCaptionAndManualTiming() {
         val app = ApplicationProvider.getApplicationContext<BayanApplication>()
         val dao = app.database.bayanDao()

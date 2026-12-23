@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Insets
+import android.view.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -39,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w320dp-h640dp")
@@ -50,6 +53,83 @@ class PasswordManagerGridTest {
         PasswordEntryItem(id = 2, siteName = "Beta", siteUrl = "beta.example", username = "bob", password = "secret-beta", notes = "work account"),
         PasswordEntryItem(id = 3, siteName = "Gamma", username = "charlie", password = "secret-gamma")
     )
+
+    @Test fun editorKeepsFocusedFieldsVisibleWhenKeyboardInsetsChange() {
+        var savedUsername = ""
+        var savedPassword = ""
+        compose.setContent {
+            MaterialTheme {
+                PasswordManagerScreen(isAr = false, entries = emptyList(),
+                    onSaveEntry = { _, _, _, user, pass, _ -> savedUsername = user; savedPassword = pass },
+                    onDeleteEntry = {})
+            }
+        }
+        compose.onNodeWithTag("add_password_button").performClick()
+        compose.onNodeWithTag("pw_user_input").performScrollTo().performClick()
+        compose.onNodeWithTag("pw_user_input").performTextInput("alice")
+        val before = compose.onNodeWithTag("pw_editor_viewport").fetchSemanticsNode().boundsInRoot
+        val dialog = checkNotNull(ShadowDialog.getLatestDialog())
+        val keyboardHeight = (260 * ApplicationProvider.getApplicationContext<Context>().resources.displayMetrics.density).toInt()
+        compose.runOnUiThread {
+            val insets = WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboardHeight))
+                .setVisible(WindowInsets.Type.ime(), true).build()
+            dialog.window!!.decorView.dispatchApplyWindowInsets(insets)
+        }
+        compose.waitForIdle()
+        val viewport = compose.onNodeWithTag("pw_editor_viewport").fetchSemanticsNode().boundsInRoot
+        val username = compose.onNodeWithTag("pw_user_input").fetchSemanticsNode().boundsInRoot
+        assertTrue("The editor viewport must shrink for the keyboard", viewport.height < before.height)
+        assertTrue("The focused username must stay visible", username.top >= viewport.top && username.bottom <= viewport.bottom)
+        compose.onNodeWithTag("pw_secret_input").performScrollTo().performClick()
+        compose.onNodeWithTag("pw_secret_input").performTextInput("secret")
+        val password = compose.onNodeWithTag("pw_secret_input").fetchSemanticsNode().boundsInRoot
+        assertTrue("The focused password must stay visible", password.top >= viewport.top && password.bottom <= viewport.bottom)
+        compose.runOnUiThread {
+            val larger = WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboardHeight + 60))
+                .setVisible(WindowInsets.Type.ime(), true).build()
+            dialog.window!!.decorView.dispatchApplyWindowInsets(larger)
+        }
+        compose.waitForIdle()
+        val smallerViewport = compose.onNodeWithTag("pw_editor_viewport").fetchSemanticsNode().boundsInRoot
+        val movedPassword = compose.onNodeWithTag("pw_secret_input").fetchSemanticsNode().boundsInRoot
+        assertTrue("The editor must follow keyboard height changes", smallerViewport.height < viewport.height)
+        assertTrue("The password must remain visible after the keyboard grows",
+            movedPassword.top >= smallerViewport.top && movedPassword.bottom <= smallerViewport.bottom)
+        compose.onNodeWithTag("pw_save_button").performClick()
+        compose.runOnIdle { assertEquals("alice", savedUsername); assertEquals("secret", savedPassword) }
+    }
+
+    @Test fun arabicAccountEditorKeepsPasswordVisibleWhenKeyboardAppears() {
+        var savedId = -1L
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MaterialTheme {
+                    PasswordManagerScreen(isAr = true, entries = entries,
+                        onSaveEntry = { id, _, _, _, _, _ -> savedId = id }, onDeleteEntry = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("password_card_2").performClick()
+        compose.onNodeWithText("تعديل").performClick()
+        compose.onNodeWithTag("pw_secret_input").performScrollTo().performClick()
+        val dialog = checkNotNull(ShadowDialog.getLatestDialog())
+        val keyboardHeight = (260 * ApplicationProvider.getApplicationContext<Context>().resources.displayMetrics.density).toInt()
+        compose.runOnUiThread {
+            val insets = WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboardHeight))
+                .setVisible(WindowInsets.Type.ime(), true).build()
+            dialog.window!!.decorView.dispatchApplyWindowInsets(insets)
+        }
+        compose.waitForIdle()
+        val viewport = compose.onNodeWithTag("pw_editor_viewport").fetchSemanticsNode().boundsInRoot
+        val field = compose.onNodeWithTag("pw_secret_input").fetchSemanticsNode().boundsInRoot
+        assertTrue("Password must remain visible in Arabic", field.top >= viewport.top && field.bottom <= viewport.bottom)
+        compose.onNodeWithTag("pw_secret_input").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        compose.onNodeWithTag("pw_save_button").performClick()
+        compose.runOnIdle { assertEquals(2L, savedId) }
+    }
 
     @Test fun cardsAreTwoColumnsInBothDirectionsAndNeverShowSecrets() {
         var isAr by mutableStateOf(false)

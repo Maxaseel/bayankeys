@@ -36,7 +36,7 @@ internal object LocalVaultCredential {
 
     fun valid(method: VaultMethod, value: String): Boolean = when (method) {
         VaultMethod.PASSWORD -> value.length in 8..64 && value.isNotBlank()
-        VaultMethod.PATTERN -> value.length in 6..9 && value.all { it in '1'..'9' } && value.toSet().size == value.length
+        VaultMethod.PATTERN -> value.length in 4..9 && value.all { it in '1'..'9' } && value.toSet().size == value.length
         else -> false
     }
 

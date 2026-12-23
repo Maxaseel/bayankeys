@@ -73,22 +73,6 @@ fun AudioProviderSettingsCard(
     var expanded by rememberSaveable { mutableStateOf(true) }
     var apiKey by rememberSaveable { mutableStateOf("") }
     var revealKey by rememberSaveable { mutableStateOf(false) }
-    var languageMenu by remember { mutableStateOf(false) }
-    val languages = listOf(
-        AudioLanguageOption(null, "تلقائي", "Automatic"),
-        AudioLanguageOption("ar", "العربية", "Arabic"),
-        AudioLanguageOption("en", "الإنجليزية", "English"),
-        AudioLanguageOption("fr", "الفرنسية", "French"),
-        AudioLanguageOption("es", "الإسبانية", "Spanish"),
-        AudioLanguageOption("de", "الألمانية", "German"),
-        AudioLanguageOption("it", "الإيطالية", "Italian"),
-        AudioLanguageOption("pt", "البرتغالية", "Portuguese"),
-        AudioLanguageOption("tr", "التركية", "Turkish"),
-        AudioLanguageOption("hi", "الهندية", "Hindi"),
-        AudioLanguageOption("ja", "اليابانية", "Japanese"),
-        AudioLanguageOption("zh", "الصينية", "Chinese")
-    )
-    val selectedLanguage = languages.firstOrNull { it.code == state.selectedLanguageCode } ?: languages.first()
     val latestMessage = state.apiKeyTestMessage
     val keyVerified = latestMessage?.equals("Deepgram API key is valid.", ignoreCase = true) == true
     val messageSucceeded = keyVerified || latestMessage?.contains("saved securely", ignoreCase = true) == true || latestMessage?.contains("deleted", ignoreCase = true) == true
@@ -194,34 +178,7 @@ fun AudioProviderSettingsCard(
                     )
                 }
 
-                Text(pick(isAr, "اللغة والتنسيق", "Language & formatting"), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(pick(isAr, "لغة التفريغ", "Transcription language"), modifier = Modifier.weight(1f))
-                    androidx.compose.foundation.layout.Box {
-                        TextButton(onClick = { languageMenu = true }) {
-                            Text(pick(isAr, selectedLanguage.ar, selectedLanguage.en))
-                            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
-                        }
-                        DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
-                            languages.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(pick(isAr, option.ar, option.en)) },
-                                    onClick = { onSetLanguage(option.code); languageMenu = false }
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    pick(isAr, "التلقائي يرسل detect_language؛ الاختيار اليدوي يحدد اللغة مباشرةً.", "Automatic detection uses detect_language; a manual choice sets the language directly."),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    FormatOption(isAr, "تنسيق ذكي", "Smart formatting", state.smartFormatEnabled, onSetSmartFormat)
-                    FormatOption(isAr, "علامات الترقيم", "Punctuation", state.punctuateEnabled, onSetPunctuate)
-                    FormatOption(isAr, "تقسيم الفقرات", "Paragraphs", state.paragraphsEnabled, onSetParagraphs)
-                }
+                AudioLanguageFormattingOptions(isAr, state, onSetLanguage, onSetSmartFormat, onSetPunctuate, onSetParagraphs)
                 Button(onClick = onOpenTranscription, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Mic, contentDescription = null)
                     androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
@@ -241,12 +198,53 @@ fun AudioProviderSettingsCard(
 }
 
 @Composable
-private fun FormatOption(isAr: Boolean, ar: String, en: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+internal fun AudioLanguageFormattingOptions(
+    isAr: Boolean, state: TranscriptionUiState, onSetLanguage: (String?) -> Unit,
+    onSetSmartFormat: (Boolean) -> Unit, onSetPunctuate: (Boolean) -> Unit, onSetParagraphs: (Boolean) -> Unit
+) {
+    var languageMenu by remember { mutableStateOf(false) }
+    val languages = remember { listOf(
+        AudioLanguageOption(null, "تلقائي", "Automatic"), AudioLanguageOption("ar", "العربية", "Arabic"),
+        AudioLanguageOption("en", "الإنجليزية", "English"), AudioLanguageOption("fr", "الفرنسية", "French"),
+        AudioLanguageOption("es", "الإسبانية", "Spanish"), AudioLanguageOption("de", "الألمانية", "German"),
+        AudioLanguageOption("it", "الإيطالية", "Italian"), AudioLanguageOption("pt", "البرتغالية", "Portuguese"),
+        AudioLanguageOption("tr", "التركية", "Turkish"), AudioLanguageOption("hi", "الهندية", "Hindi"),
+        AudioLanguageOption("ja", "اليابانية", "Japanese"), AudioLanguageOption("zh", "الصينية", "Chinese")
+    ) }
+    val selected = languages.firstOrNull { it.code == state.selectedLanguageCode } ?: languages.first()
+    Column {
+        Text(pick(isAr, "اللغة والتنسيق", "Language & formatting"), fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(pick(isAr, "لغة التفريغ", "Transcription language"), modifier = Modifier.weight(1f))
+            androidx.compose.foundation.layout.Box {
+                TextButton(onClick = { languageMenu = true }, modifier = Modifier.testTag("transcription_language")) {
+                    Text(pick(isAr, selected.ar, selected.en))
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+                }
+                DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
+                    languages.forEach { option ->
+                        DropdownMenuItem(text = { Text(pick(isAr, option.ar, option.en)) },
+                            onClick = { onSetLanguage(option.code); languageMenu = false })
+                    }
+                }
+            }
+        }
+        Text(pick(isAr, "اختر اللغة أو دع المزوّد يتعرف عليها تلقائيًا.", "Choose a language or let the provider detect it automatically."),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        FormatOption(isAr, "تنسيق ذكي", "Smart formatting", state.smartFormatEnabled, "transcription_smart_format", onSetSmartFormat)
+        FormatOption(isAr, "علامات الترقيم", "Punctuation", state.punctuateEnabled, "transcription_punctuation", onSetPunctuate)
+        FormatOption(isAr, "تقسيم الفقرات", "Paragraphs", state.paragraphsEnabled, "transcription_paragraphs", onSetParagraphs)
+    }
+}
+
+@Composable
+private fun FormatOption(isAr: Boolean, ar: String, en: String, checked: Boolean, tag: String, onChecked: (Boolean) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable { onChecked(!checked) },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked = checked, onCheckedChange = onChecked)
+        Checkbox(checked = checked, onCheckedChange = onChecked, modifier = Modifier.testTag(tag))
         Text(pick(isAr, ar, en), style = MaterialTheme.typography.bodyMedium)
     }
 }

@@ -40,7 +40,7 @@ import org.robolectric.annotation.Config
 class StartupScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun introProgressesAndFinishesAfterFourAndHalfSeconds() {
+    @Test fun introProgressesAndFinishesAfterTenSeconds() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme {
@@ -53,13 +53,30 @@ class StartupScreenTest {
         compose.onNodeWithText("قام بإنشاء هذا التطبيق: الحر عبدالحق").assertExists()
         compose.onNodeWithText("home content").assertDoesNotExist()
         compose.onNodeWithTag("startup_feature_0").assertIsSelected()
-        compose.mainClock.advanceTimeBy(2_000)
+        compose.mainClock.advanceTimeBy(4_900)
         compose.onNodeWithTag("startup_feature_2").assertIsSelected()
         val progress = compose.onNodeWithTag("startup_progress").fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
-        assertTrue("progress=$progress", progress in 0.35f..0.60f)
-        compose.mainClock.advanceTimeBy(2_600)
+        assertTrue("progress=$progress", progress in 0.48f..0.52f)
+        compose.mainClock.advanceTimeBy(4_850)
+        compose.onNodeWithText("home content").assertDoesNotExist()
+        compose.onNodeWithTag("startup_progress").assertExists()
+        compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithText("home content").assertExists()
         compose.onNodeWithTag("startup_progress").assertDoesNotExist()
+    }
+
+    @Test fun restorationKeepsTheOriginalTenSecondDeadline() {
+        compose.mainClock.autoAdvance = false
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MaterialTheme { StartupGate(true, false, false, now = { compose.mainClock.currentTime }) { Text("home content") } }
+        }
+        compose.mainClock.advanceTimeBy(4_000)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.mainClock.advanceTimeBy(5_800)
+        compose.onNodeWithText("home content").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithText("home content").assertExists()
     }
 
     @Test fun skipAndNewDestinationBypassTheIntro() {
