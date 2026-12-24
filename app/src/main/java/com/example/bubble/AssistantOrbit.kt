@@ -2,7 +2,9 @@ package com.example.bubble
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -14,6 +16,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.animation.doOnEnd
+import androidx.core.graphics.ColorUtils
 import com.example.R
 import kotlin.math.roundToInt
 
@@ -21,15 +24,29 @@ import kotlin.math.roundToInt
 internal class AssistantOrbit(
     context: Context, private val right: Boolean, private var anchorY: Int,
     private val diameter: Int, private val animateMotion: Boolean, ar: Boolean,
-    private val dismiss: () -> Unit, automatic: Boolean, translate: () -> Unit, tools: () -> Unit, chat: () -> Unit
+    private val dismiss: () -> Unit, automatic: Boolean, translate: () -> Unit, tools: () -> Unit, chat: () -> Unit,
+    accentColor: Int = BubblePreferences.defaultColor
 ) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(n: Int) = (n * density).roundToInt()
-    private val green = 0xFF35B88C.toInt()
+    private var accent = accentColor
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     private var animator: ValueAnimator? = null
     private var closing = false
     private var progress = 0f
+    fun setAccentColor(color: Int) {
+        if (accent == color) return
+        accent = color
+        nodes.forEach { node ->
+            val icon = node.getChildAt(0) as ImageView
+            icon.imageTintList = ColorStateList.valueOf(accent)
+            (icon.background as GradientDrawable).apply {
+                setStroke(dp(2), accent)
+                setColor(if (node.isSelected) ColorUtils.blendARGB(accent, Color.BLACK, .75f) else 0xF51B201E.toInt())
+            }
+        }
+        invalidate()
+    }
     fun moveAnchor(y: Int) {
         if (anchorY != y) {
             anchorY = y
@@ -55,11 +72,11 @@ internal class AssistantOrbit(
         setOnClickListener { close(action) }
         addView(ImageView(context).apply {
             setImageResource(icon)
-            setColorFilter(green)
+            imageTintList = ColorStateList.valueOf(accent)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (active) 0xFF104C3B.toInt() else 0xF51B201E.toInt())
-                setStroke(dp(2), green)
+                setColor(if (active) ColorUtils.blendARGB(accent, Color.BLACK, .75f) else 0xF51B201E.toInt())
+                setStroke(dp(2), accent)
             }
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -150,7 +167,7 @@ internal class AssistantOrbit(
         val x = face.left + face.width / 2f
         val y = face.top + face.height / 2f
         val ring = phase(.03f, .5f)
-        ink.color = green
+        ink.color = accent
         ink.strokeWidth = density * 1.6f
         for (radius in intArrayOf(face.width / 2 + dp(9), face.width / 2 + dp(74))) {
             ink.style = Paint.Style.FILL
@@ -165,12 +182,12 @@ internal class AssistantOrbit(
             val dx = node.left + node.pivotX - x
             val dy = node.top + node.pivotY - y
             val line = phase(.14f, .48f)
-            ink.color = green
+            ink.color = accent
             ink.alpha = (120 * line).toInt()
             canvas.drawLine(x, y, x + dx * line, y + dy * line, ink)
             ink.alpha = (32 * node.alpha).toInt()
             canvas.drawCircle(x + dx, y + dy, node.pivotY + dp(5), ink)
-            ink.color = 0xFFBFE8D4.toInt()
+            ink.color = ColorUtils.blendARGB(accent, Color.WHITE, .7f)
             ink.alpha = (250 * phase(.76f, .24f)).toInt()
             canvas.drawCircle(x + dx * .52f, y + dy * .52f, dp(2).toFloat(), ink)
         }

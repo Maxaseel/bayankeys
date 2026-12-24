@@ -257,6 +257,9 @@ class AiBubbleService : AccessibilityService() {
     private var lastConfiguration: Configuration? = null
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == BubblePreferences.COLOR) {
+            orbit?.setAccentColor(prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor))
+        }
         if (!savingDock && key != BubblePreferences.CUSTOM_BOTS &&
             key != BubblePreferences.PREVIEW_BOTS && key != BubblePreferences.TRANSLATION_TARGET &&
             key != BubblePreferences.TOOLS && key != BubblePreferences.AUTO_TRANSLATE) refreshBubble()
@@ -2650,7 +2653,8 @@ class AiBubbleService : AccessibilityService() {
             }, tools = {
                 setAutoTranslate(false)
                 openPanel(read { it.captureEditor() })
-            }, chat = { showLensChat() })
+            }, chat = { showLensChat() },
+            accentColor = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor))
         val params = windowParams(frame.width(), frame.height()).apply {
             x = frame.left
             y = frame.top

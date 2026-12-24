@@ -1170,6 +1170,37 @@ class BubbleSizeOverlayTest {
         } finally { controller.destroy() }
     }
 
+    @Test fun orbitUsesTheSelectedBubbleColorAndUpdatesWhileOpen() {
+        val prefs = BubblePreferences.get(context)
+        prefs.edit().putBoolean(BubblePreferences.ENABLED, true)
+            .putInt(BubblePreferences.COLOR, BubblePreferences.colors.first().toInt()).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(service)
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            (field("bubble") as View).performClick()
+            val menu = field("orbit") as android.view.ViewGroup
+            fun assertColor(color: Int) {
+                (1..3).forEach { index ->
+                    val node = menu.getChildAt(index) as android.view.ViewGroup
+                    val icon = node.getChildAt(0) as android.widget.ImageView
+                    assertEquals(color, icon.imageTintList?.defaultColor)
+                    val circle = icon.background as android.graphics.drawable.GradientDrawable
+                    if (node.isSelected) assertEquals(
+                        androidx.core.graphics.ColorUtils.blendARGB(color, android.graphics.Color.BLACK, .75f),
+                        circle.color?.defaultColor)
+                }
+            }
+            assertColor(BubblePreferences.colors.first().toInt())
+            BubblePreferences.colors.forEach {
+                prefs.edit().putInt(BubblePreferences.COLOR, it.toInt()).commit()
+                assertSame(menu, field("orbit"))
+                assertColor(it.toInt())
+            }
+        } finally { controller.destroy() }
+    }
+
     @Test fun openOrbitSurvivesKeyboardGeometryChange() {
         BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
         val controller = Robolectric.buildService(AiBubbleService::class.java).create()
