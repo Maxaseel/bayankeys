@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -167,6 +169,10 @@ class ThemeStudioOrganizationTest {
         compose.onNodeWithTag("theme_group_toolbar").performClick()
         compose.onNode(hasText("Toolbar Icon Size", substring = true)).assertExists()
         compose.onNode(hasText("Keyboard Height", substring = true)).assertDoesNotExist()
+        compose.onNodeWithTag("app_choose_toolbar_icon_customize").performScrollTo().performClick()
+        compose.onNodeWithTag("app_toolbar_icon_picker").performScrollToNode(hasTestTag("app_toolbar_icon_choice_more_horiz"))
+        compose.onNodeWithTag("app_toolbar_icon_choice_more_horiz").performClick()
+        compose.runOnIdle { assertEquals("more_horiz", toolbar.iconOverrides["control:customize"]) }
         compose.onNodeWithTag("app_choose_toolbar_icon_proofread").performScrollTo().performClick()
         compose.onNodeWithTag("app_toolbar_icon_choice_edit").performClick()
         compose.runOnIdle { assertEquals("edit", toolbar.iconOverrides["proofread"]) }

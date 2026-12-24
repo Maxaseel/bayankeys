@@ -24,8 +24,8 @@ class ArabicDecorationSettingsTest {
         }
         val settings = SettingsRepository(context)
         val examples = listOf(
-            "يكتب بدون نقط بهذا الشكل" to "ٮكٺ̇ٮ ٮدوں̇ ں̇فْط ٮهد̇ا الس̇كل",
-            "ذال ياء" to "د̇ال ٮاء"
+            "يكتب بدون نقط بهذا الشكل" to "ٮكٺٮ ٮدوںٰ ںٰفْط ٮهدٰا السٰكل",
+            "ذال ياء" to "دٰال ٮاء"
         )
         suspend fun transform(text: String, current: SettingsRepository) = ArabicTextDecorator.transform(
             text, current.decorationStyleIndexFlow.first(), emptyList(),

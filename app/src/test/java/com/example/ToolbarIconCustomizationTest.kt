@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -149,10 +150,13 @@ class ToolbarIconCustomizationTest {
             assertNull(config.iconOverrides[ToolbarAction.CLIPBOARD.id])
         }
         choose("clipboard", "toolbar_icon_option_mic")
+        choose("customize", "toolbar_icon_option_more_horiz")
         choose("translate", "toolbar_icon_default")
         compose.runOnIdle {
             assertNull(config.iconOverrides[ToolbarAction.TRANSLATE.id])
             assertEquals("mic", config.iconOverrides[ToolbarAction.CLIPBOARD.id])
+            assertEquals("more_horiz", config.iconOverrides[CUSTOMIZE_TOOLBAR_ICON_KEY])
+            assertEquals(Icons.Rounded.MoreHoriz, toolbarIconFor(config.iconOverrides[CUSTOMIZE_TOOLBAR_ICON_KEY]))
             state = state.copy(panel = KeyboardPanel.KEYS)
         }
         compose.onNodeWithContentDescription("Clipboard").performClick()
@@ -160,7 +164,7 @@ class ToolbarIconCustomizationTest {
     }
 
     @Test fun iconSelectionsPersistInBackupAndPreserveOtherSettings() = runBlocking {
-        assertTrue(toolbarIconChoices.size >= 40)
+        assertTrue(toolbarIconChoices.size >= 100)
         assertEquals(toolbarIconChoices.size, toolbarIconChoices.map { it.id }.distinct().size)
         assertNull(toolbarIconFor("unknown"))
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -169,10 +173,12 @@ class ToolbarIconCustomizationTest {
         val original = settings.toolbarVisibilityFlow.first()
         settings.updateToolbarVisibility {
             ToolbarAction.entries.filterNot { action -> action.isQuickInputTool }.fold(it) { config, action ->
-                config.withIcon(action.id, "grid")
+                config.withIcon(action.id, if (action == ToolbarAction.CLIPBOARD) "more_horiz" else "grid")
             }.withIcon(CUSTOMIZE_TOOLBAR_ICON_KEY, "bot:bot_chat")
         }
         val saved = SettingsRepository(context).toolbarVisibilityFlow.first()
+        assertEquals("more_horiz", saved.iconOverrides[ToolbarAction.CLIPBOARD.id])
+        assertEquals("bot:bot_chat", saved.iconOverrides[CUSTOMIZE_TOOLBAR_ICON_KEY])
         assertEquals(original.order, saved.order)
         assertEquals(original.hiddenActions, saved.hiddenActions)
         assertEquals(ToolbarAction.entries.count { !it.isQuickInputTool } + 1, saved.iconOverrides.size)

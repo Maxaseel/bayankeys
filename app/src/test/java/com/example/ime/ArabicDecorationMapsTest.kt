@@ -11,6 +11,7 @@ import com.example.data.model.KeyboardSizeConfig
 import com.example.data.model.KeyboardThemeConfig
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Rule
@@ -58,11 +59,30 @@ class ArabicDecorationMapsTest {
         assertEquals("y e\u0301", transform("يَ e\u0301", 11))
         assertEquals("𐭦۬ߺ", transform("غ", 27))
         assertEquals("ضـ⁂\tـ", transform("ض", 39))
-        assertEquals("ڤ̇ٮد̇", transform("فيذ", 41))
+        assertEquals("ڡ\u0670ٮد\u0670", transform("فيذ", 41))
+        assertEquals("ح\u0670", transform("خ", 41))
+        assertEquals("ں\u0670", transform("ن", 41))
+        assertEquals("ٺ", transform("ت", 41))
+        assertEquals("س\u0670", transform("ش", 41))
+        assertEquals("ط\u0670", transform("ظ", 41))
+        assertEquals("ر\u0670", transform("ز", 41))
         assertEquals("لَآ", transform("ﻻ", 1))
         assertEquals("e\u0301 🙂 ٮ", transform("e\u0301 🙂 ي", 41))
         assertEquals("يَ e\u0301 🙂", ArabicTextDecorator.transform("يَ e\u0301 🙂", 41, emptyList(), enabled = false, styleMaps = maps))
         assertTrue(maps.getValue(41).containsKey("ؤ"))
+    }
+
+    @Test fun style41OmitsCombiningDotFromEveryMappedLetter() {
+        val text = json()
+        val source = JSONArray(text).getJSONObject(0).getString("decoration_characters").replace("-", "")
+        val maps = ArabicTextDecorator.loadStyleMaps(text)
+        fun transform(input: String) = ArabicTextDecorator.transform(input, 41, emptyList(), styleMaps = maps)
+
+        assertFalse(transform(source).contains('\u0307'))
+        assertEquals("ر\u0670".repeat(3), transform("ززز"))
+        assertEquals("ر\u0670".repeat(3), transform("ڒ\u0307".repeat(3)))
+        assertEquals("ٺ", transform("ت"))
+        assertEquals("e\u0307", transform("e\u0307"))
     }
 
     @Test fun previewMatchesTheActualStyleOutput() {
