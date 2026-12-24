@@ -12,7 +12,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.LinearGradient
@@ -26,10 +28,12 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.view.KeyEvent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.os.PersistableBundle
 import android.text.Selection
@@ -50,6 +54,7 @@ import android.view.ViewTreeObserver
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -70,7 +75,9 @@ import android.widget.Toast
 import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.widget.doAfterTextChanged
 import com.example.BayanApplication
+import com.example.R
 import com.example.data.model.AiProviderConfig
 import com.example.data.model.AppBackgroundStyle
 import com.example.data.model.ThemeMode
@@ -88,6 +95,8 @@ import com.example.ocr.supportsOcrLines
 import com.example.ocr.captureOcrArea
 import com.example.ocr.recognizeOcrArea
 import com.example.ocr.requestLegacyCapture
+import com.example.ui.ChatMessage
+import com.example.ui.parsedAssistant
 import com.example.util.DiffKind
 import com.example.util.DiffSegment
 import com.example.util.WordDiffUtil
@@ -103,6 +112,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -110,8 +120,9 @@ import kotlinx.coroutines.withContext
 
 private const val DOCKED_HANDLE_WIDTH_DP = 10
 private const val DOCKED_TOUCH_WIDTH_DP = 36
-private const val DRAG_LENS_SIZE_DP = 40
 private const val DOCKED_HANDLE_CORNER_DP = 8
+private const val DRAG_LENS_SIZE_DP = 40
+
 
 private const val CAPTURE_FLASH_MS = 260L
 
@@ -131,11 +142,15 @@ class AiBubbleService : AccessibilityService() {
     private var dragLens: DragLensView? = null
     private var dragFrame: Rect? = null
     private var panel: ScrollView? = null
+    private var orbit: AssistantOrbit? = null
     private var botEditorPanel: ScrollView? = null
     private var botSaveJob: Job? = null
     private var body: LinearLayout? = null
     private var activeDragPointer = MotionEvent.INVALID_POINTER_ID
     private val touchingBubble get() = activeDragPointer != MotionEvent.INVALID_POINTER_ID
+    private val openLensModesOnHold = Runnable {
+        if (touchingBubble && !draggingBubble) bubble?.performLongClick()
+    }
     private enum class OverlayState { DOCKED, DRAG_LENS, LOADING_INLINE, RESULT_INLINE }
     private var state = OverlayState.DOCKED
     private val draggingBubble get() = state == OverlayState.DRAG_LENS
@@ -165,6 +180,7 @@ class AiBubbleService : AccessibilityService() {
         } else if (!focused) stopEditorFocusPulse()
     }
     private var dragPreviewQueued = false
+    private var lastDragRead = 0L
     private var lastLensDiagnostic: String? = null
     private val ocrPreferences by lazy { OcrPreferences(this) }
     private val ocrMutex = Mutex()
@@ -173,6 +189,7 @@ class AiBubbleService : AccessibilityService() {
     private val updateDragPreview = Runnable {
         dragPreviewQueued = false
         if (draggingBubble) {
+            lastDragRead = SystemClock.uptimeMillis()
             val target = runCatching { targetAt(dragX, dragY) }.getOrNull()
             val hit = runCatching { target?.root?.bubbleHitAt(dragX, dragY) }.getOrNull()
             dragMode = if (hit == BubbleHit.Blocked) BubbleDragMode.BLOCKED else BubbleDragMode.LENS
@@ -194,7 +211,9 @@ class AiBubbleService : AccessibilityService() {
         if (dragPreviewQueued) return
         val view = dragLens ?: return
         dragPreviewQueued = true
-        view.postOnAnimation(updateDragPreview)
+        if (chatBadge.first) {
+            view.postOnAnimationDelayed(updateDragPreview, (lastDragRead + 60L - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+        } else view.postOnAnimation(updateDragPreview)
     }
 
     private var lastFrame: Rect? = null
@@ -209,8 +228,10 @@ class AiBubbleService : AccessibilityService() {
             }
             styleBubble(screenFrame = frame)
         }
+        updateOrbitGeometry(frame)
         // The panel can need reflow even when the bubble's bounds are unchanged.
         updatePanelGeometry(frame)
+        updateChatGeometry(frame)
     }
     private var capture: BubbleCapture? = null
     private var undoLastApply: ((AccessibilityNodeInfo) -> Boolean)? = null
@@ -238,7 +259,11 @@ class AiBubbleService : AccessibilityService() {
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (!savingDock && key != BubblePreferences.CUSTOM_BOTS &&
             key != BubblePreferences.PREVIEW_BOTS && key != BubblePreferences.TRANSLATION_TARGET &&
-            key != BubblePreferences.TOOLS) refreshBubble()
+            key != BubblePreferences.TOOLS && key != BubblePreferences.AUTO_TRANSLATE) refreshBubble()
+    }
+
+    private val chatMotionObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) { updateChatIndicator() }
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -279,6 +304,8 @@ class AiBubbleService : AccessibilityService() {
                 }
             }
             prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+            contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                false, chatMotionObserver)
             ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
@@ -296,6 +323,8 @@ class AiBubbleService : AccessibilityService() {
         // A theme-only switch should not discard an active result or editor.
         if (changes != 0 && changes and ActivityInfo.CONFIG_UI_MODE != 0 &&
             changes and ActivityInfo.CONFIG_UI_MODE.inv() == 0) return
+        val reopenChat = chatCard != null
+        hideLensChat()
         cancelOcr()
         dockAnimation?.end()
         endDrag()
@@ -304,10 +333,16 @@ class AiBubbleService : AccessibilityService() {
         if (connected) {
             refreshBubble()
             bubble?.requestApplyInsets()
+            if (reopenChat && bubble != null) showLensChat()
         }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Text/focus updates from our card cannot change an external capture target.
+        if (chatCard != null && event != null && event.packageName?.toString() == packageName &&
+            event.eventType in setOf(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED,
+                AccessibilityEvent.TYPE_VIEW_FOCUSED)) return
         if (com.example.BuildConfig.DEBUG) {
             val root = runCatching { rootInActiveWindow }.getOrNull()
             try {
@@ -342,6 +377,7 @@ class AiBubbleService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        hideLensChat()
         cancelOcr()
         gradualWork?.cancel()
         val wasDragging = draggingBubble
@@ -366,6 +402,7 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun disconnect() {
+        lensInputReceiver = null
         if (connected) {
             connected = false
             languageObserver?.cancel()
@@ -373,6 +410,7 @@ class AiBubbleService : AccessibilityService() {
             appearanceObserver?.cancel()
             appearanceObserver = null
             prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+            contentResolver.unregisterContentObserver(chatMotionObserver)
             unregisterReceiver(screenReceiver)
         }
         removeBubble()
@@ -391,7 +429,7 @@ class AiBubbleService : AccessibilityService() {
         val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
         params.x = if (right) (frame.right - tabWidth).coerceAtLeast(frame.left) else frame.left
         params.y = dockY(frame, size)
-        val view = TextView(this).apply {
+        val view = ChatHandle().apply {
             gravity = Gravity.CENTER
             setTypeface(typeface, Typeface.BOLD)
             elevation = dp(7).toFloat()
@@ -405,10 +443,19 @@ class AiBubbleService : AccessibilityService() {
             setOnClickListener {
                 val preview = inlineView as? InlineResultView
                 when {
+                    chatCard != null -> hideLensChat()
                     preview?.showsSource == true -> openPanel(inlineSource)
                     inlineView != null -> closeInline()
-                    panel == null -> openPanel(read { it.captureEditor() })
+                    panel == null -> toggleOrbit()
                     else -> closePanel()
+                }
+            }
+            setOnLongClickListener {
+                if (locked || bubble == null) false
+                else {
+                    hideLensChat()
+                    toggleOrbit()
+                    true
                 }
             }
             setOnTouchListener(makeDragListener())
@@ -419,6 +466,15 @@ class AiBubbleService : AccessibilityService() {
         lastFrame = frame
         view.requestApplyInsets()
         styleBubble()
+        chatIndicatorObserver?.cancel()
+        chatIndicatorObserver = scope.launch {
+            app.chatWorkspace.state.map { state ->
+                state.windows[app.chatWorkspace.lensWindowId]?.let { it.busy to it.lensUnread }
+            }.distinctUntilChanged().collect {
+                chatBadge = it ?: (false to false)
+                updateChatIndicator()
+            }
+        }
     }
 
     private fun styleBubble(
@@ -427,14 +483,10 @@ class AiBubbleService : AccessibilityService() {
         val view = bubble ?: return
         val params = bubbleParams ?: return
         if (dockAnimation != null) return
-        val color = prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor)
         val opacity = prefs.getInt(BubblePreferences.OPACITY, BubblePreferences.defaultOpacity).coerceIn(40, 100)
         val right = prefs.getBoolean(BubblePreferences.RIGHT, true)
         view.text = ""
         updateLensLabel()
-        val rounded = dp(DOCKED_HANDLE_CORNER_DP).toFloat()
-        val left = if (right) rounded else 0f
-        val outerRight = if (!right) rounded else 0f
         if (draggingBubble) {
             dragLens?.alpha = opacity / 100f
             return
@@ -442,13 +494,14 @@ class AiBubbleService : AccessibilityService() {
         val frame = screenFrame ?: screen()
         val width = dock?.width() ?: dockedHandleWidth(frame)
         val size = dock?.height() ?: fitBubbleSize(dp(BubblePreferences.size(prefs)), frame)
+        val rounded = dp(DOCKED_HANDLE_CORNER_DP).toFloat()
+        val left = if (right) rounded else 0f
+        val outerRight = if (!right) rounded else 0f
         val inset = (width - dp(DOCKED_HANDLE_WIDTH_DP)).coerceAtLeast(0)
-        view.background = InsetDrawable(
-            GradientDrawable().apply {
-                setColor(color)
-                cornerRadii = floatArrayOf(left, left, outerRight, outerRight, outerRight, outerRight, left, left)
-            }, if (right) inset else 0, 0, if (right) 0 else inset, 0
-        )
+        view.background = InsetDrawable(GradientDrawable().apply {
+            setColor(prefs.getInt(BubblePreferences.COLOR, BubblePreferences.defaultColor))
+            cornerRadii = floatArrayOf(left, left, outerRight, outerRight, outerRight, outerRight, left, left)
+        }, if (right) inset else 0, 0, if (right) 0 else inset, 0)
         view.alpha = opacity / 100f
         val x = dock?.left ?: if (right) frame.right - width else frame.left
         val y = dock?.top ?: dockY(frame, size)
@@ -463,6 +516,7 @@ class AiBubbleService : AccessibilityService() {
             move(params, x, y, frame)
         }
         removeDragLens()
+        updateChatIndicator()
     }
 
     private fun showDragLens(startY: Int): Boolean {
@@ -519,9 +573,12 @@ class AiBubbleService : AccessibilityService() {
     private fun makeDragListener(): View.OnTouchListener {
         var downX = 0f
         var downY = 0f
+        // Small finger movements while holding should not turn a long press into a drag.
+        val touchSlop = maxOf(ViewConfiguration.get(this).scaledTouchSlop.toFloat(), dp(12).toFloat())
         return View.OnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    releaseChatFocus()
                     cancelOcr()
                     dockAnimation?.end()
                     stopEditorFocusPulse()
@@ -530,11 +587,17 @@ class AiBubbleService : AccessibilityService() {
                     dragMode = BubbleDragMode.LENS
                     activeDragPointer = event.getPointerId(0)
                     v.isPressed = true
+                    handler.removeCallbacks(openLensModesOnHold)
+                    handler.postDelayed(openLensModesOnHold, ViewConfiguration.getLongPressTimeout().toLong())
                     // Only this small floating pointer requests unbatched touch delivery.
                     v.requestUnbufferedDispatch(event)
                 }
                 MotionEvent.ACTION_MOVE -> if (event.getPointerId(0) == activeDragPointer) {
-                    if (!draggingBubble && (event.rawX != downX || event.rawY != downY)) {
+                    val distance = kotlin.math.hypot(event.rawX - downX, event.rawY - downY)
+                    if (!draggingBubble && distance > touchSlop) {
+                        handler.removeCallbacks(openLensModesOnHold)
+                        hideLensChat()
+                        updateChatIndicator(allowPulse = false)
                         closeInline()
                         closePanel()
                         handler.removeCallbacks(updateGeometry)
@@ -549,8 +612,8 @@ class AiBubbleService : AccessibilityService() {
                         if (!showDragLens(event.rawY.toInt())) endDrag()
                     }
                     if (draggingBubble) {
-                        val distance = kotlin.math.hypot(event.rawX - downX, event.rawY - downY)
-                        dragProgress = maxOf(dragProgress, (distance / dp(24).coerceAtLeast(1)).coerceAtMost(1f))
+                        val progress = ((distance - touchSlop) / dp(24).coerceAtLeast(1)).coerceIn(0f, 1f)
+                        dragProgress = maxOf(dragProgress, progress)
                         placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
                         // Coalesce touch samples, but read before the next draw even while moving.
                         queueDragPreview()
@@ -617,7 +680,13 @@ class AiBubbleService : AccessibilityService() {
         val label = if (draggingBubble) {
             if (blocked) wording("عدسة النص: حقل محمي", "Text lens: protected field")
             else wording("عدسة النص", "Text lens")
-        } else wording("أدوات الكتابة بالذكاء الاصطناعي", "AI writing tools")
+        } else when {
+            chatBadge.first -> wording("أدوات الكتابة، رد الدردشة جارٍ", "Writing tools, chat reply in progress")
+            chatBadge.second -> wording("أدوات الكتابة، رد دردشة جديد", "Writing tools, new chat reply")
+            prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false) ->
+                wording("العدسة، الترجمة التلقائية مفعّلة", "Lens, automatic translation is on")
+            else -> wording("أدوات الكتابة بالذكاء الاصطناعي", "AI writing tools")
+        }
         if (view.contentDescription != label) view.contentDescription = label
     }
 
@@ -769,6 +838,7 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun endDrag() {
+        handler.removeCallbacks(openLensModesOnHold)
         activeDragPointer = MotionEvent.INVALID_POINTER_ID
         bubble?.isPressed = false
         stopDragAnalysis()
@@ -864,6 +934,7 @@ class AiBubbleService : AccessibilityService() {
     private fun stopDragAnalysis() {
         dragLens?.removeCallbacks(updateDragPreview)
         dragPreviewQueued = false
+        lastDragRead = 0L
         dragLens?.previewText = null
         lastLensDiagnostic = null
         restoreBubbleOpacity()
@@ -906,7 +977,12 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun showLensCapture(capture: BubbleCapture, x: Int, y: Int): Boolean {
-        if (!showInline(capture)) {
+        // An input field uses the normal preview and tools for this capture only.
+        if (!capture.fromEditor && prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false)) {
+            this.capture = capture
+            runTool(action = BuiltinBotAction.TRANSLATE, automaticTranslation = true)
+            if (inlineSource !== capture) return false
+        } else if (!showInline(capture)) {
             notifyUser(wording("تعذّر عرض النص الملتقط.", "Could not display the captured text."))
             return false
         }
@@ -1064,6 +1140,11 @@ class AiBubbleService : AccessibilityService() {
         runCatching { root()?.let(block) }.getOrNull()
 
     private fun removeBubble() {
+        hideLensChat()
+        chatIndicatorObserver?.cancel()
+        chatIndicatorObserver = null
+        chatPulse?.cancel()
+        chatPulse = null
         cancelOcr()
         gradualWork?.cancel()
         undoLastApply = null
@@ -1169,6 +1250,9 @@ class AiBubbleService : AccessibilityService() {
                     addAction(com.example.R.drawable.ic_archive_grammar, wording("تصحيح القواعد", "Correct grammar")) {
                         capture = source
                         runTool(action = BuiltinBotAction.GRAMMAR)
+                    }
+                    addAction(android.R.drawable.ic_dialog_email, wording("دردشة عن النص", "Chat about this text")) {
+                        showLensChat(source.text)
                     }
                 }
                 previewActions = actions
@@ -1468,10 +1552,10 @@ class AiBubbleService : AccessibilityService() {
                 (textView.text as? Spannable)?.let(Selection::removeSelection)
                 leaveTextSelection(textView, selectionWindow())
             }
-        }, LinearLayout.LayoutParams(-2, -1))
+        }.apply { addButtonIcon(R.drawable.ic_archive_copy, size = 18) }, LinearLayout.LayoutParams(-2, -1))
         addView(button(wording("تحديد الكل", "Select all")) {
             (textView.text as? Spannable)?.let { Selection.setSelection(it, 0, it.length) }
-        }, LinearLayout.LayoutParams(-2, -1))
+        }.apply { addButtonIcon(R.drawable.ic_toolbar_edit_text_mode, size = 18) }, LinearLayout.LayoutParams(-2, -1))
     }).apply { visibility = View.GONE }
 
     private fun addSelectionActions(
@@ -1504,7 +1588,7 @@ class AiBubbleService : AccessibilityService() {
         runCatching { wm.updateViewLayout(card, params) }
     }
 
-    private fun openPanel(source: BubbleCapture?, lensMiss: Boolean = false) {
+    private fun openPanel(source: BubbleCapture?, lensMiss: Boolean = false, languagePicker: Boolean = false) {
         stopEditorFocusPulse()
         endDrag()
         closeInline()
@@ -1523,12 +1607,11 @@ class AiBubbleService : AccessibilityService() {
             elevation = dp(10).toFloat()
             addView(content)
         }
-        val frame = screen()
-        val height = minOf(dp(480), frame.height() * 2 / 3)
-        val width = minOf(dp(420), frame.width())
-        val params = windowParams(width, height)
-        params.x = frame.left + (frame.width() - width) / 2
-        params.y = frame.bottom - height
+        val bounds = panelBounds(screen())
+        val params = windowParams(bounds.width(), bounds.height()).apply {
+            x = bounds.left
+            y = bounds.top
+        }
         if (runCatching { wm.addView(scroll, params) }.isFailure) {
             capture = null
             return
@@ -1537,27 +1620,33 @@ class AiBubbleService : AccessibilityService() {
         body = content
         styleBubble()
         handler.postDelayed(expire, 120_000)
-        showTools(lensMiss)
+        if (languagePicker) showLanguages(pin = true, forAutomaticMode = true) else showTools(lensMiss)
+    }
+
+    private fun panelBounds(frame: Rect): Rect {
+        val width = minOf(dp(420), frame.width().coerceAtLeast(1))
+        val height = minOf(dp(480), (frame.height() * 2 / 3).coerceAtLeast(1))
+        val x = frame.left + (frame.width() - width) / 2
+        return Rect(x, frame.bottom - height, x + width, frame.bottom)
     }
 
     private fun updatePanelGeometry(frame: Rect) {
         val view = panel ?: return
         val params = view.layoutParams as? WindowManager.LayoutParams ?: return
-        val width = minOf(dp(420), frame.width().coerceAtLeast(1))
-        val height = minOf(dp(480), (frame.height() * 2 / 3).coerceAtLeast(1))
-        val x = frame.left + (frame.width() - width) / 2
-        val y = frame.bottom - height
-        if (params.width != width || params.height != height || params.x != x || params.y != y) {
-            params.width = width
-            params.height = height
-            params.x = x
-            params.y = y
+        val bounds = panelBounds(frame)
+        if (params.width != bounds.width() || params.height != bounds.height() ||
+            params.x != bounds.left || params.y != bounds.top) {
+            params.width = bounds.width()
+            params.height = bounds.height()
+            params.x = bounds.left
+            params.y = bounds.top
             runCatching { wm.updateViewLayout(view, params) }
         }
     }
 
     private fun closePanel() {
         handler.removeCallbacks(expire)
+        removeOrbit()
         leaveBotEditor()
         work?.cancel()
         work = null
@@ -1626,6 +1715,7 @@ class AiBubbleService : AccessibilityService() {
         appliedAppearance = next
         refreshAppearance(inlineView)
         refreshAppearance(panel)
+        refreshAppearance(chatCard)
     }
 
     private fun <T : View> T.bindAppearance(update: T.() -> Unit): T {
@@ -1675,8 +1765,8 @@ class AiBubbleService : AccessibilityService() {
         content.addView(header)
     }
 
-    private fun windowReadAction(): Pair<String, () -> Unit> =
-        wording("قراءة النص الظاهر", "Read visible text") to {
+    private fun windowReadAction() =
+        PanelAction(wording("قراءة النص الظاهر", "Read visible text"), R.drawable.ic_toolbar_text_edit) {
             work?.cancel()
             resetBody(wording("قراءة نص النافذة", "Read window text"))
             message(wording("جارٍ القراءة…", "Reading…"))
@@ -1724,13 +1814,497 @@ class AiBubbleService : AccessibilityService() {
 
     private fun showWindowReadFailure() {
         message(wording("لا يوجد نص متاح أو تغيّرت النافذة.", "No accessible text or the window changed."))
-        actions(listOf(windowReadAction()))
+        panelActions(listOf(windowReadAction()))
+    }
+
+    private var lensInputReceiver: android.os.ResultReceiver? = null
+    private var chatCard: LinearLayout? = null
+    private var chatCardObserver: Job? = null
+    private var chatIndicatorObserver: Job? = null
+    private var chatPulse: ValueAnimator? = null
+    private var chatBadge = false to false
+
+    private inner class ChatHandle : TextView(this@AiBubbleService) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val outline = RectF()
+        var indicator = LensChatIndicator.NONE
+        var glow = 1f
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val barWidth = minOf(width, dp(DOCKED_HANDLE_WIDTH_DP)).toFloat()
+            val barLeft = if (prefs.getBoolean(BubblePreferences.RIGHT, true)) width - barWidth else 0f
+            val center = barLeft + barWidth / 2f
+            paint.color = 0xFFBFE8D4.toInt()
+            when (indicator) {
+                LensChatIndicator.NONE -> Unit
+                LensChatIndicator.DOT -> {
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(center, height * .22f, minOf(dp(3).toFloat(), barWidth / 2f), paint)
+                }
+                LensChatIndicator.PULSE -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = dp(2).toFloat()
+                    paint.alpha = (glow * 255).toInt()
+                    val inset = paint.strokeWidth / 2f
+                    outline.set(barLeft + inset, inset, barLeft + barWidth - inset, height - inset)
+                    canvas.drawRoundRect(outline, dp(4).toFloat(), dp(4).toFloat(), paint)
+                }
+            }
+        }
+    }
+
+    private fun updateChatIndicator(allowPulse: Boolean = true) {
+        val handle = bubble as? ChatHandle ?: return
+        val indicator = lensChatIndicator(chatBadge.first, chatBadge.second, chatCard != null,
+            chatBadge.first && allowPulse && !draggingBubble && !touchingBubble &&
+                dockAnimation == null && animationsAllowed())
+        handle.indicator = indicator
+        if (indicator == LensChatIndicator.PULSE) {
+            if (chatPulse == null) {
+                chatPulse = ValueAnimator.ofFloat(.32f, 1f).apply {
+                    duration = 900L
+                    repeatCount = ValueAnimator.INFINITE
+                    repeatMode = ValueAnimator.REVERSE
+                    addUpdateListener {
+                        handle.glow = it.animatedValue as Float
+                        handle.invalidate()
+                    }
+                    start()
+                }
+            }
+        } else {
+            chatPulse?.cancel()
+            chatPulse = null
+        }
+        updateLensLabel()
+        handle.invalidate()
+    }
+
+    private fun updateChatGeometry(frame: Rect) {
+        val card = chatCard ?: return
+        val params = card.layoutParams as? WindowManager.LayoutParams ?: return
+        val width = minOf(dp(420), (frame.width() - dp(20)).coerceAtLeast(1))
+        val height = minOf(dp(560), (frame.height() - dp(20)).coerceAtLeast(1))
+        val x = frame.left + (frame.width() - width) / 2
+        val y = frame.top + (frame.height() - height) / 2
+        if (params.width == width && params.height == height && params.x == x && params.y == y) return
+        params.width = width
+        params.height = height
+        params.x = x
+        params.y = y
+        runCatching { wm.updateViewLayout(card, params) }
+    }
+
+    private fun releaseChatFocus() {
+        val card = chatCard ?: return
+        val params = card.layoutParams as? WindowManager.LayoutParams ?: return
+        if (params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0) return
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(card.windowToken, 0)
+        card.findFocus()?.clearFocus()
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        runCatching { wm.updateViewLayout(card, params) }
+    }
+
+    private fun hideLensChat() {
+        val card = chatCard ?: return
+        releaseChatFocus()
+        chatCard = null
+        chatCardObserver?.cancel()
+        chatCardObserver = null
+        app.chatWorkspace.showLensWindow(false)
+        runCatching { wm.removeViewImmediate(card) }
+        updateChatIndicator()
+    }
+
+    private fun showLensChat(quotedText: String? = null) {
+        if (!connected || locked || bubble == null) return
+        cancelOcr()
+        closeInline()
+        closePanel()
+        hideLensChat()
+        val chat = app.chatWorkspace
+        val id = chat.lensWindow()
+        if (!quotedText.isNullOrBlank()) {
+            val draft = chat.state.value.windows.getValue(id).draft
+            chat.setLensDraft(id, listOf(draft, quotedText).filter { it.isNotBlank() }.joinToString("\n\n"))
+        }
+        val card = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+                if (event.action == KeyEvent.ACTION_UP) hideLensChat()
+                return true
+            }
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = if (isAr) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            background = shape(0xF5131716.toInt(), 24, 0xFF383E3A.toInt())
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            clipToOutline = true
+            isFocusableInTouchMode = true
+        }
+        fun requestInput(voice: Boolean) {
+            if (chatCard !== card || lensInputReceiver != null) return
+            val receiver = object : android.os.ResultReceiver(handler) {
+                @Suppress("DEPRECATION")
+                override fun onReceiveResult(code: Int, data: android.os.Bundle?) {
+                    if (lensInputReceiver !== this) return
+                    lensInputReceiver = null
+                    if (chat.lensWindowId != id) return
+                    // Interrupts and configuration changes can remove the old card while the picker owns focus.
+                    if (chatCard == null) showLensChat()
+                    if (code == 1) notifyUser(wording("الخدمة غير متاحة", "Service unavailable"))
+                    val text = data?.getString("text")
+                    if (!text.isNullOrBlank()) {
+                        val draft = chat.state.value.windows.getValue(id).draft
+                        chat.setLensDraft(id, listOf(draft, text).filter { it.isNotBlank() }.joinToString(" "))
+                    }
+                    val uri = data?.getParcelable<android.net.Uri>("uri") ?: return
+                    scope.launch {
+                        val file = withContext(Dispatchers.IO) {
+                            runCatching { com.example.ui.readChatAttachment(this@AiBubbleService, uri) }.getOrNull()
+                        }
+                        val window = chat.state.value.windows[id] ?: return@launch
+                        if (file != null) chat.setLensAttachments(id, window.draftAttachments + file)
+                        else notifyUser(wording("تعذّر إرفاق الملف", "Attachment unavailable"))
+                    }
+                }
+            }
+            lensInputReceiver = receiver
+            hideLensChat()
+            try {
+                startActivity(Intent(this, LensInputActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("receiver", receiver).putExtra("voice", voice)
+                    .putExtra("language", if (isAr) "ar" else "en"))
+            } catch (_: Exception) {
+                receiver.send(1, null)
+            }
+        }
+        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(ImageView(this).apply { setImageResource(R.drawable.bubble_emblem) },
+            LinearLayout.LayoutParams(dp(36), dp(36)))
+        val title = textView(wording("دردشة العدسة", "Lens chat"), 17, bold = true).apply {
+            bindAppearance { setTextColor(Color.WHITE) }
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        header.addView(title,
+            LinearLayout.LayoutParams(0, -2, 1f))
+        val newChat = button("+") {
+            if (chatCard === card && chat.transferLens(id, activate = false)) showLensChat()
+        }.apply {
+            textSize = 24f
+            contentDescription = wording("محادثة جديدة", "New chat")
+        }
+        header.addView(newChat, LinearLayout.LayoutParams(dp(48), dp(48)))
+        fun mic() = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_archive_voice)
+            setColorFilter(0xFF53D8AA.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(11), dp(11), dp(11), dp(11))
+            contentDescription = wording("تحدث", "Speak")
+            setOnClickListener { requestInput(true) }
+        }
+        header.addView(mic(), LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_lens_minimize)
+            imageTintList = ColorStateList.valueOf(0xFF53D8AA.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = wording("تصغير", "Minimize")
+            setOnClickListener { hideLensChat() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        // Keep actions reachable in landscape or when the keyboard leaves a short viewport.
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(body)
+        }, LinearLayout.LayoutParams(-1, -1))
+        body.addView(header)
+        val navigation = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        navigation.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_lens_back)
+            imageTintList = ColorStateList.valueOf(0xFF53D8AA.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = wording("العودة إلى الأدوات", "Back to tools")
+            setOnClickListener {
+                hideLensChat()
+                openPanel(read { it.captureEditor() })
+            }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        navigation.addView(textView(wording("محادثة مؤقتة", "Temporary chat"), 12)
+            .bindAppearance { setTextColor(0xFFBFE8D4.toInt()) }.apply { setPaddingRelative(dp(8), 0, 0, 0) },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        body.addView(navigation)
+        val divider = View(this).apply {
+            bindAppearance { setBackgroundColor(ColorUtils.setAlphaComponent(textColor, 40)) }
+        }
+        body.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
+        val conversation = LinearLayout(this).apply {
+            tag = "lens_chat_messages"
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(conversation)
+        }
+        body.addView(scroll, LinearLayout.LayoutParams(-1, dp(112), 1f))
+        val status = textView("", 13).apply {
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        body.addView(status)
+        val composer = LinearLayout(this).apply {
+            tag = "lens_chat_composer"
+            orientation = LinearLayout.VERTICAL
+            bindAppearance { background = shape(0xFF242927.toInt(), 20, 0xFF414844.toInt()) }
+            setPadding(dp(8), dp(4), dp(8), dp(6))
+        }
+        val entry = EditText(this).apply {
+            hint = wording("رسالتك", "Your message")
+            contentDescription = hint
+            maxLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            textSize = 16f
+            minHeight = dp(48)
+            gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(6), dp(10), dp(6), dp(4))
+            bindAppearance {
+                setTextColor(Color.WHITE)
+                setHintTextColor(ColorUtils.setAlphaComponent(Color.WHITE, 150))
+                setBackgroundColor(Color.TRANSPARENT)
+            }
+            setText(chat.state.value.windows.getValue(id).draft)
+            setSelection(length())
+            doAfterTextChanged { chat.setLensDraft(id, it.toString()) }
+        }
+        entry.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val params = card.layoutParams as? WindowManager.LayoutParams
+                if (params != null && params.flags and (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM) != 0) {
+                    val previous = params.flags
+                    params.flags = previous and (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM).inv()
+                    if (runCatching { wm.updateViewLayout(card, params) }.isFailure) params.flags = previous
+                }
+            }
+            false
+        }
+        val files = LinearLayout(this)
+        composer.addView(HorizontalScrollView(this).apply { addView(files) })
+        composer.addView(entry, LinearLayout.LayoutParams(-1, -2))
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val composerActions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        var sending = false
+        fun withChatConfig(action: (AiProviderConfig) -> Unit) {
+            if (sending) return
+            sending = true
+            scope.launch {
+                try {
+                    val config = app.settingsRepository.chatAiConfigFlow.first()
+                    if (chatCard === card) action(config)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    notifyUser(wording("تعذّر قراءة إعدادات الدردشة.", "Could not read chat settings."))
+                } finally {
+                    sending = false
+                }
+            }
+        }
+        val send = ImageButton(this).apply {
+            contentDescription = wording("إرسال", "Send")
+            setImageResource(R.drawable.ic_send)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            bindAppearance {
+                setColorFilter(Color.WHITE)
+                setBackgroundColor(Color.TRANSPARENT)
+            }
+            isEnabled = false
+            setOnClickListener {
+                withChatConfig { config ->
+                    val draft = entry.text.toString().trim()
+                    if (chat.send(draft, chat.state.value.windows.getValue(id).draftAttachments, config, web = false, deep = false, windowId = id) != null) {
+                        chat.setLensAttachments(id, emptyList())
+                        entry.setText("")
+                    }
+                }
+            }
+        }
+        val stop = ImageButton(this).apply {
+            contentDescription = wording("إيقاف الرد", "Stop reply")
+            setImageResource(R.drawable.ic_lens_stop)
+            imageTintList = ColorStateList.valueOf(0xFFE5484D.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            visibility = View.GONE
+            setOnClickListener { chat.stop(id) }
+        }
+        val resume = button(wording("متابعة الرد", "Continue reply")) {
+            withChatConfig { config -> chat.continueResponse(config, deep = false, windowId = id) }
+        }
+        val retry = button(wording("إعادة الرد", "Retry")) {
+            withChatConfig { config -> chat.regenerate(config, web = false, deep = false, windowId = id) }
+        }
+        var saving = false
+        val save = button(wording("نقل إلى سجل الدردشة", "Move to chat history")) {
+            if (!saving) {
+                saving = true
+                scope.launch {
+                    try {
+                        if (chat.moveLensToHistory(id)) {
+                            if (chatCard === card) hideLensChat()
+                            notifyUser(wording("نُقلت المحادثة إلى السجل.", "Moved chat to history."))
+                        } else {
+                            notifyUser(wording("تعذّر نقل المحادثة إلى السجل.", "Could not move chat to history."))
+                        }
+                    } finally {
+                        saving = false
+                    }
+                }
+            }
+        }
+        listOf(resume, retry, save).forEach { controls.addView(it) }
+        composerActions.addView(mic(), LinearLayout.LayoutParams(dp(48), dp(48)))
+        composerActions.addView(ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_add)
+            contentDescription = wording("إرفاق ملف", "Attach file")
+            setBackgroundColor(Color.TRANSPARENT)
+            setColorFilter(Color.WHITE)
+            setOnClickListener { requestInput(false) }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        composerActions.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(controls)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val primaryAction = FrameLayout(this).apply {
+            addView(send, FrameLayout.LayoutParams(dp(48), dp(48)))
+            addView(stop, FrameLayout.LayoutParams(dp(48), dp(48)))
+        }
+        composerActions.addView(primaryAction, LinearLayout.LayoutParams(dp(48), dp(48)))
+        composer.addView(composerActions, LinearLayout.LayoutParams(-1, -2))
+        body.addView(composer, LinearLayout.LayoutParams(-1, -2))
+        val footer = LinearLayout(this)
+        footer.addView(button(wording("فتح في التطبيق", "Open in app")) {
+            if (chatCard !== card || saving) return@button
+            try {
+                startActivity(Intent(this, com.example.MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(com.example.ChatGenerationService.EXTRA_OPEN_CHAT, true))
+                if (chat.transferLens(id, activate = true)) hideLensChat()
+            } catch (_: Exception) {
+                notifyUser(wording("تعذّر فتح التطبيق", "Could not open app"))
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        footer.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(0xFFE5484D.toInt())
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = wording("إغلاق", "Close")
+            setOnClickListener { hideLensChat() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        body.addView(footer)
+        val params = windowParams(1, 1).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            flags = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        }
+        val frame = screen()
+        params.width = minOf(dp(420), (frame.width() - dp(20)).coerceAtLeast(1))
+        params.height = minOf(dp(560), (frame.height() - dp(20)).coerceAtLeast(1))
+        params.x = frame.left + (frame.width() - params.width) / 2
+        params.y = frame.top + (frame.height() - params.height) / 2
+        if (runCatching { wm.addView(card, params) }.isFailure) {
+            notifyUser(wording("تعذّر فتح الدردشة العائمة.", "Could not open floating chat."))
+            return
+        }
+        chatCard = card
+        card.requestFocus()
+        chat.showLensWindow(true)
+        updateChatIndicator()
+        chatCardObserver = scope.launch {
+            var previous = emptyList<ChatMessage>()
+            var previousBusy = false
+            var previousFiles = emptyList<com.example.ui.ChatAttachment>()
+            chat.state.map { it.windows[id] }.distinctUntilChanged().collect { window ->
+                if (window == null) return@collect
+                if (entry.text.toString() != window.draft) {
+                    entry.setText(window.draft)
+                    entry.setSelection(entry.length())
+                }
+                if (previousFiles != window.draftAttachments) {
+                    previousFiles = window.draftAttachments
+                    files.removeAllViews()
+                    previousFiles.forEach { file ->
+                        files.addView(button(file.name + " ×") { chat.setLensAttachments(id, previousFiles - file) })
+                    }
+                }
+                newChat.isEnabled = window.messages.isNotEmpty() || window.draft.isNotBlank() || previousFiles.isNotEmpty()
+                val currentTitle = window.title.ifBlank { wording("دردشة العدسة", "Lens chat") }
+                if (title.text.toString() != currentTitle) title.text = currentTitle
+                if (previous != window.messages || previousBusy != window.busy) {
+                    var common = 0
+                    while (common < minOf(previous.size, window.messages.size) &&
+                        previous[common] == window.messages[common]) common++
+                    if (previousBusy != window.busy && common == window.messages.size && common > 0) common--
+                    val atBottom = !scroll.canScrollVertically(1)
+                    window.messages.drop(common).forEachIndexed { index, message ->
+                        val slot = common + index
+                        val label = (conversation.getChildAt(slot) as? TextView) ?: textView("", 15).also {
+                            it.setPadding(dp(12), dp(10), dp(12), dp(10))
+                            it.textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                            it.gravity = Gravity.START
+                            conversation.addView(it, LinearLayout.LayoutParams(-1, -2).apply {
+                                bottomMargin = dp(8)
+                            })
+                        }
+                        val labelStyle = message.isUser to message.isError
+                        if (label.tag != labelStyle) {
+                            label.tag = labelStyle
+                            label.bindAppearance {
+                                setTextColor(if (labelStyle.second) {
+                                    if (dark) 0xFFFFA99B.toInt() else 0xFF9D2C20.toInt()
+                                } else Color.WHITE)
+                                background = if (labelStyle.first) shape(0xFF204238.toInt(), 16) else null
+                            }
+                        }
+                        val content = if (message.isUser) (listOf(message.text) + message.attachments.map { it.name }).joinToString("\n") else
+                            message.parsedAssistant(window.busy).answer
+                        label.text = content
+                        label.contentDescription = if (message.isUser) wording("أنت: ", "You: ") + content
+                            else wording("المساعد: ", "Assistant: ") + content
+                    }
+                    while (conversation.childCount > window.messages.size) conversation.removeViewAt(conversation.childCount - 1)
+                    previous = window.messages
+                    if (atBottom) scroll.post { scroll.scrollTo(0, conversation.height) }
+                }
+                previousBusy = window.busy
+                val notice = when {
+                    window.busy && window.backgroundUnavailable -> wording(
+                        "الرد جارٍ؛ قد يتوقف إذا أغلق النظام التطبيق.", "Reply in progress; it may stop if Android closes the app.")
+                    window.busy -> wording("جارٍ الرد…", "Replying…")
+                    else -> window.error.orEmpty()
+                }
+                if (status.text.toString() != notice) status.text = notice
+                status.setTextColor(if (window.busy) 0xFFBFE8D4.toInt() else 0xFFFFA99B.toInt())
+                status.visibility = if (notice.isEmpty()) View.GONE else View.VISIBLE
+                send.isEnabled = !window.busy && (window.draft.isNotBlank() || window.draftAttachments.isNotEmpty())
+                send.alpha = if (send.isEnabled) 1f else .4f
+                send.visibility = if (window.busy) View.GONE else View.VISIBLE
+                stop.visibility = if (window.busy) View.VISIBLE else View.GONE
+                resume.visibility = if (!window.busy && window.messages.lastOrNull()?.responseIncomplete == true) View.VISIBLE else View.GONE
+                retry.visibility = if (!window.busy && window.messages.isNotEmpty()) View.VISIBLE else View.GONE
+                save.visibility = retry.visibility
+            }
+        }
     }
 
     private fun showTools(lensMiss: Boolean = false) {
         resetBody(wording("أدوات الكتابة", "Writing tools"))
         undoLastApply?.let { undo ->
-            actions(listOf(wording("تراجع عن التطبيق", "Undo last apply") to {
+            panelActions(listOf(PanelAction(wording("تراجع عن التطبيق", "Undo last apply"), R.drawable.ic_archive_undo) {
                 val restored = runCatching { root()?.let(undo) == true }.getOrDefault(false)
                 undoLastApply = null
                 if (restored) closePanel()
@@ -1740,13 +2314,16 @@ class AiBubbleService : AccessibilityService() {
                 }
             }))
         }
-        val settings = mutableListOf<Pair<String, () -> Unit>>(
-            wording("إضافة بوت للأدوات", "Add bots to tools") to { showBotSelection() },
-            wording("بوتات بطاقة المعاينة", "Preview card bots") to { showBotSelection(preview = true) }
+        val settings = mutableListOf(
+            PanelAction(wording("إنشاء بوت", "Create bot"), android.R.drawable.ic_input_add, ::showBotEditor),
+            PanelAction(wording("إضافة بوت للأدوات", "Add bots to tools"), R.drawable.ic_bot_group) { showBotSelection() },
+            PanelAction(wording("بوتات بطاقة المعاينة", "Preview card bots"), R.drawable.ic_lens_tools) { showBotSelection(preview = true) }
         )
         val selected = prefs.getStringSet(BubblePreferences.TOOLS, BubblePreferences.defaultTools).orEmpty()
         if (BuiltinBotAction.TRANSLATE.id in selected) {
-            settings += wording("لغة الترجمة الثابتة", "Fixed translation language") to { showLanguages(pin = true) }
+            settings += PanelAction(wording("لغة الترجمة الثابتة", "Fixed translation language"), R.drawable.ic_archive_language) {
+                showLanguages(pin = true)
+            }
         }
         val item = capture
         if (item == null) {
@@ -1756,7 +2333,7 @@ class AiBubbleService : AccessibilityService() {
                 else if (focusedField) wording("الحقل نشط، ولا يوجد نص متاح فيه بعد.", "The field is focused, but no text is available yet.")
                 else wording("ضع المؤشر في حقل نص أو استخدم العدسة لقراءة نص ظاهر.", "Focus a text field or use the lens on visible text.")
             )
-            actions(listOf(wording("قراءة الحقل النشط", "Read focused field") to {
+            panelActions(listOf(PanelAction(wording("قراءة الحقل النشط", "Read focused field"), R.drawable.ic_toolbar_edit_text_mode) {
                 capture = read { it.captureEditor() }
                 if (capture == null) showError(wording("لا يوجد نص متاح في الحقل النشط.", "No text available in the focused field."))
                 else showTools()
@@ -1764,46 +2341,65 @@ class AiBubbleService : AccessibilityService() {
         } else {
             preview(item, if (item.canApply) wording("النص القابل للتحرير", "Editable text") else wording("النص الأصلي", "Original text"))
         }
-        val quick = mutableListOf<Pair<String, () -> Unit>>()
-        if (item != null) quick += wording("نسخ الأصل", "Copy original") to {
+        val quick = mutableListOf(
+            PanelAction(wording("دردشة العدسة", "Lens chat"), R.drawable.ic_archive_chat) { showLensChat() }
+        )
+        if (item != null) quick += PanelAction(wording("نسخ الأصل", "Copy original"), R.drawable.ic_archive_copy) {
             if (copy(item.text, item.packageName, original = true)) closePanel()
         }
-        quick += wording("⌖  عدسة النص", "⌖  Text lens") to {
+        quick += PanelAction(wording("عدسة النص", "Text lens"), R.drawable.ic_search) {
             closePanel()
             notifyUser(wording("اسحب الفقاعة ثم أفلتها فوق النص", "Drag the bubble and release over text"))
         }
         quick += windowReadAction()
-        actions(quick)
+        panelActions(quick)
         if (item == null) {
             sectionTitle(wording("التخصيص", "Customize"))
-            actions(listOf(wording("إنشاء بوت", "Create bot") to ::showBotEditor) + settings)
+            panelActions(settings)
             return
         }
 
         sectionTitle(wording("الأدوات", "Tools"))
         val buttons = BuiltinBotAction.entries.filter { it.id in selected }.map { action ->
-            val name = wording(action.labelAr, action.labelEn)
-            name to {
+            PanelAction(wording(action.labelAr, action.labelEn), action.lensIcon()) {
                 if (action == BuiltinBotAction.TRANSLATE) translateFromTools() else runTool(action = action)
             }
         }.toMutableList()
         BubbleExtraTool.entries.filter { it.id in selected }.forEach { tool ->
             val name = wording(tool.ar, tool.en)
-            buttons += name to { runTool(bot = CustomBotItem(name = name, prompt = tool.prompt)) }
+            val icon = when (tool) {
+                BubbleExtraTool.SUMMARIZE -> R.drawable.ic_archive_clipboard
+                BubbleExtraTool.EXPAND -> R.drawable.ic_archive_continue
+                BubbleExtraTool.REVIEW_CLAIM -> R.drawable.ic_setting_privacy
+            }
+            buttons += PanelAction(name, icon) { runTool(bot = CustomBotItem(name = name, prompt = tool.prompt)) }
         }
-        actions(buttons, columns = if (screen().width() >= dp(320)) 3 else 2)
+        panelActions(buttons, columns = if (screen().width() >= dp(320)) 3 else 2)
         sectionTitle(wording("بوتاتي والتخصيص", "My bots and settings"))
-        actions(listOf(wording("إنشاء بوت", "Create bot") to ::showBotEditor) + settings)
+        panelActions(settings)
         val selectedBots = prefs.getStringSet(BubblePreferences.CUSTOM_BOTS, emptySet()).orEmpty().toSet()
         if (selectedBots.isNotEmpty()) {
             loadPanel {
                 val bots = loadVisibleBots()
                 if (capture !== item || panel == null) return@loadPanel
-                actions(bots.filter { it.id.toString() in selectedBots }.map { bot ->
-                    bot.name to { runTool(bot = bot) }
+                panelActions(bots.filter { it.id.toString() in selectedBots }.map { bot ->
+                    PanelAction(bot.name, R.drawable.ic_bot_group) { runTool(bot = bot) }
                 })
             }
         }
+    }
+
+    private fun BuiltinBotAction.lensIcon(): Int = when (this) {
+        BuiltinBotAction.GRAMMAR -> R.drawable.ic_archive_grammar
+        BuiltinBotAction.TRANSLATE -> R.drawable.ic_archive_translate
+        BuiltinBotAction.REPHRASE -> R.drawable.ic_output_refresh
+        BuiltinBotAction.CHANGE_TONE -> R.drawable.ic_archive_voice
+        BuiltinBotAction.ENHANCE_WORDS -> R.drawable.ic_toolbar_decoration
+        BuiltinBotAction.ASK_AI -> R.drawable.ic_bot_group
+        BuiltinBotAction.TO_EMOJI -> R.drawable.ic_archive_emoji
+        BuiltinBotAction.REPLY -> R.drawable.ic_archive_chat
+        BuiltinBotAction.PROOFREAD -> R.drawable.ic_ks_auto_check_grammar_filter
+        BuiltinBotAction.CONTINUE_WRITING -> R.drawable.ic_archive_continue
     }
 
     private suspend fun loadVisibleBots(): List<CustomBotItem> = withContext(Dispatchers.IO) {
@@ -2005,17 +2601,87 @@ class AiBubbleService : AccessibilityService() {
         }
     }
 
-    private fun showLanguages(pin: Boolean = false) {
+    private fun setAutoTranslate(enabled: Boolean) {
+        prefs.edit().putBoolean(BubblePreferences.AUTO_TRANSLATE, enabled).apply()
+        updateLensLabel()
+    }
+
+    private fun removeOrbit() {
+        val menu = orbit ?: return
+        orbit = null
+        menu.cancel()
+        runCatching { wm.removeViewImmediate(menu) }
+        bubble?.visibility = View.VISIBLE
+    }
+
+    private fun updateOrbitGeometry(frame: Rect) {
+        val menu = orbit ?: return
+        val handle = bubbleParams ?: return
+        val params = menu.layoutParams as? WindowManager.LayoutParams ?: return
+        menu.moveAnchor(handle.y - frame.top + handle.height / 2)
+        if (params.width == frame.width() && params.height == frame.height() &&
+            params.x == frame.left && params.y == frame.top) return
+        params.width = frame.width()
+        params.height = frame.height()
+        params.x = frame.left
+        params.y = frame.top
+        runCatching { wm.updateViewLayout(menu, params) }
+    }
+
+    private fun toggleOrbit() {
+        endDrag()
+        orbit?.let { it.close(); return }
+        val handle = bubbleParams ?: return
+        if (locked) return
+        closeInline()
+        closePanel()
+        stopEditorFocusPulse()
+        val frame = screen()
+        val automatic = prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false)
+        val menu = AssistantOrbit(this, prefs.getBoolean(BubblePreferences.RIGHT, true),
+            handle.y - frame.top + handle.height / 2, handle.height, animationsAllowed(), isAr,
+            ::removeOrbit, automatic, translate = {
+                if (automatic || !prefs.contains(BubblePreferences.TRANSLATION_TARGET)) {
+                    openPanel(null, languagePicker = true)
+                } else {
+                    setAutoTranslate(true)
+                    notifyUser(wording("تم تفعيل الترجمة التلقائية عند الإفلات", "Automatic translation on release is on"))
+                }
+            }, tools = {
+                setAutoTranslate(false)
+                openPanel(read { it.captureEditor() })
+            }, chat = { showLensChat() })
+        val params = windowParams(frame.width(), frame.height()).apply {
+            x = frame.left
+            y = frame.top
+            flags = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        }
+        if (runCatching { wm.addView(menu, params) }.isFailure) return
+        orbit = menu
+        bubble?.visibility = View.INVISIBLE
+        menu.requestFocus()
+        menu.open()
+    }
+
+    private fun showLanguages(pin: Boolean = false, forAutomaticMode: Boolean = false) {
         val activePanel = panel ?: return
         if (!pin && capture == null) return
         work?.cancel()
         fun showChoices(languages: List<TargetTranslateLanguage>) {
-            resetBody(if (pin) wording("لغة الترجمة الثابتة", "Fixed translation language")
+            resetBody(if (forAutomaticMode) wording("لغة الترجمة التلقائية", "Automatic translation language")
+                else if (pin) wording("لغة الترجمة الثابتة", "Fixed translation language")
                 else wording("لغة الترجمة", "Translation language"))
-            actions(listOf(wording("رجوع", "Back") to { work?.cancel(); showTools() }))
+            actions(listOf(wording("رجوع", "Back") to {
+                work?.cancel()
+                if (forAutomaticMode) {
+                    toggleOrbit()
+                } else showTools()
+            }))
             val fixed = prefs.getString(BubblePreferences.TRANSLATION_TARGET, null)
-            if (pin) actions(listOf(wording("اسأل في كل مرة", "Ask every time") to {
+            if (pin && !forAutomaticMode) actions(listOf(wording("اسأل في كل مرة", "Ask every time") to {
                 prefs.edit().remove(BubblePreferences.TRANSLATION_TARGET).apply()
+                setAutoTranslate(false)
                 work?.cancel()
                 showTools()
             }))
@@ -2025,7 +2691,11 @@ class AiBubbleService : AccessibilityService() {
                     if (pin) {
                         prefs.edit().putString(BubblePreferences.TRANSLATION_TARGET, language.code).apply()
                         work?.cancel()
-                        showTools()
+                        if (forAutomaticMode) {
+                            setAutoTranslate(true)
+                            closePanel()
+                            notifyUser(wording("تم تفعيل الترجمة التلقائية عند إفلات العدسة.", "Automatic translation on release is on."))
+                        } else showTools()
                     } else runTool(action = BuiltinBotAction.TRANSLATE, target = language)
                 }
             })
@@ -2044,7 +2714,8 @@ class AiBubbleService : AccessibilityService() {
     private fun runTool(
         action: BuiltinBotAction? = null,
         target: TargetTranslateLanguage? = null,
-        bot: CustomBotItem? = null
+        bot: CustomBotItem? = null,
+        automaticTranslation: Boolean = false
     ) {
         val item = capture ?: return
         if (locked || !connected || !prefs.getBoolean(BubblePreferences.ENABLED, false) || item.text.isBlank()) return
@@ -2059,12 +2730,24 @@ class AiBubbleService : AccessibilityService() {
         toolWork = scope.launch {
             try {
                 val config = app.settingsRepository.aiConfigFlow.first()
+                val code = if (automaticTranslation) prefs.getString(BubblePreferences.TRANSLATION_TARGET, null) else null
+                val language = if (automaticTranslation) {
+                    TargetTranslateLanguage.entries.firstOrNull { it.code == code }
+                        ?: code?.let { app.settingsRepository.customTranslationLanguagesFlow.first().firstOrNull { it.code == code } }
+                } else target ?: config.defaultTargetLanguage
                 if (request !== currentRequest || inlineSource !== item) return@launch
                 if (locked || !prefs.getBoolean(BubblePreferences.ENABLED, false)) {
                     closeInline()
                     return@launch
                 }
-                val language = target ?: config.defaultTargetLanguage
+                if (language == null) {
+                    if (prefs.getString(BubblePreferences.TRANSLATION_TARGET, null) == code) {
+                        prefs.edit().remove(BubblePreferences.TRANSLATION_TARGET).apply()
+                    }
+                    setAutoTranslate(false)
+                    finishToolError(wording("اختر لغة الترجمة التلقائية من قائمة العدسة.", "Choose an automatic translation language in the Lens menu."), item)
+                    return@launch
+                }
                 val result = executeTool(currentRequest, item.text, action, language, bot, config)
                 if (request !== currentRequest || inlineSource !== item) return@launch
                 request = null
@@ -2334,20 +3017,43 @@ class AiBubbleService : AccessibilityService() {
         addSelectionActions(container, selectable, item.packageName) { panel }
     }
 
-    private fun actions(items: List<Pair<String, () -> Unit>>, columns: Int = 2) {
+    private data class PanelAction(val title: String, val icon: Int?, val click: () -> Unit)
+
+    private fun actions(items: List<Pair<String, () -> Unit>>, columns: Int = 2) =
+        panelActions(items.map { (title, click) -> PanelAction(title, null, click) }, columns)
+
+    private fun panelActions(items: List<PanelAction>, columns: Int = 2) {
         val content = body ?: return
         items.chunked(columns).forEach { group ->
             val row = LinearLayout(this)
-            group.forEach { (title, click) ->
+            group.forEach { (title, icon, click) ->
                 row.addView(button(title, click).apply {
                     textSize = if (columns > 2) 12f else 13f
                     maxLines = 2
-                }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                    if (icon != null) {
+                        addButtonIcon(icon, size = 20, above = true)
+                        minHeight = dp(64)
+                    }
+                }, LinearLayout.LayoutParams(0, if (icon == null) dp(48) else -1, 1f).apply {
                     setMargins(dp(3), dp(3), dp(3), dp(2))
                 })
             }
             repeat(columns - group.size) { row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f)) }
             content.addView(row, LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun Button.addButtonIcon(icon: Int, size: Int, above: Boolean = false, selected: Boolean = false) {
+        val glyph = ContextCompat.getDrawable(this@AiBubbleService, icon)?.mutate() ?: return
+        glyph.setBounds(0, 0, dp(size), dp(size))
+        compoundDrawablePadding = dp(if (above) 3 else 8)
+        if (above) setCompoundDrawablesRelative(null, glyph, null, null)
+        else setCompoundDrawablesRelative(glyph, null, null, null)
+        bindAppearance {
+            val color = this@AiBubbleService.textColor
+            setTextColor(color)
+            glyph.setTint(color)
+            background = shape(cardColor, 14, if (selected) 0xFF4285F4.toInt() else null)
         }
     }
 

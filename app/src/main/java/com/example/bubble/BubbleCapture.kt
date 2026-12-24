@@ -24,6 +24,7 @@ internal class BubbleCapture(
         source?.getBoundsInScreen(area) ?: blocks.forEach { area.union(it.bounds) }
     }
     val canApply: Boolean get() = fromFocusedEditor && source?.writable() == true
+    val fromEditor: Boolean = source?.bubbleEditor() == true
 
     fun isCurrentSource(root: Node): Boolean = currentSource(root) != null
 

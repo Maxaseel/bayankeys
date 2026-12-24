@@ -13,6 +13,7 @@ internal object BubblePreferences {
     const val COLORED_CARD_ICONS = "colored_card_icons"
     const val PREVIEW_BOTS = "preview_bots"
     const val TRANSLATION_TARGET = "translation_target"
+    const val AUTO_TRANSLATE = "auto_translate"
     const val RIGHT = "right_edge"
     const val POSITION = "position"
     val colors = listOf(0xFF5069EF, 0xFF25B8E4, 0xFF4BBD91, 0xFFFF956B, 0xFFC18AFA, 0xFFFF8DB9)

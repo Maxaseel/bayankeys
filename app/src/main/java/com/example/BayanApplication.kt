@@ -38,7 +38,7 @@ class BayanApplication : Application() {
             settingsRepository::saveChatSession,
             settingsRepository::setChatSessionPinned,
             settingsRepository::deleteChatSession,
-            { ChatGenerationService.start(this) },
+            { id, token -> ChatGenerationService.start(this, id, token) },
             aiTranslationService::newChatRequest
         )
     }

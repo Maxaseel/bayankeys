@@ -106,6 +106,14 @@ class BubbleSizeSettingsTest {
             service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
             (field("bubble") as View).performClick()
             assertEquals(null, field("capture"))
+            val orbit = field("orbit") as ViewGroup
+            val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            main.idleFor(java.time.Duration.ofMillis(500))
+            (0 until orbit.childCount).map { orbit.getChildAt(it) }.single {
+                it.contentDescription?.toString() in listOf("Default mode", "الوضع الافتراضي")
+            }.performClick()
+            main.idleFor(java.time.Duration.ofMillis(350))
+            assertEquals(null, field("capture"))
             val node = AccessibilityNodeInfo.obtain(TextView(context), 1).apply {
                 packageName = context.packageName
                 text = "window sample"

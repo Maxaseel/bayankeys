@@ -22,7 +22,11 @@ data class ChatWindow(
     val temporary: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
-    val open: Boolean = true
+    val open: Boolean = true,
+    val draft: String = "",
+    val backgroundUnavailable: Boolean = false,
+    val draftAttachments: List<ChatAttachment> = emptyList(),
+    val lensUnread: Boolean = false
 ) {
     val title: String get() = messages.firstOrNull { it.isUser }?.text?.trim()?.take(48).orEmpty()
 }
@@ -49,10 +53,82 @@ internal class ChatWorkspace(
     private val save: suspend (ChatSession) -> Unit,
     private val setPinned: suspend (Long, Boolean) -> Unit,
     private val remove: suspend (Long) -> Unit,
-    private val launchForeground: () -> Unit,
+    private val launchForeground: (Long, Long) -> Boolean,
     private val newRequest: () -> ChatRequest
 ) {
-    private val requests = mutableMapOf<Long, Pair<ChatRequest, Job>>()
+    private data class Running(val token: Long, val request: ChatRequest, val job: Job, val flush: () -> Unit)
+    private val requests = mutableMapOf<Long, Running>()
+    private var lensVisible = false
+    private var savingLens: Long? = null
+    var lensWindowId: Long? = null
+        private set
+
+    fun lensWindow(): Long = lensWindowId ?: id().also { id ->
+        val old = state.value
+        lensWindowId = id
+        mutableState.value = old.copy(windows = old.windows + (id to ChatWindow(id, temporary = true, open = false)))
+    }
+
+    fun showLensWindow(visible: Boolean) {
+        lensVisible = visible
+        if (visible) lensWindowId?.let { id ->
+            requests[id]?.flush?.invoke()
+            change(id) { it.copy(lensUnread = false) }
+        }
+    }
+
+    fun setLensDraft(id: Long, draft: String) {
+        if (id == lensWindowId) change(id) { it.copy(draft = draft) }
+    }
+
+    fun setLensAttachments(id: Long, files: List<ChatAttachment>) {
+        if (lensWindowId == id) change(id) { it.copy(draftAttachments = files.distinctBy { file -> file.uri }) }
+    }
+
+    // Keep the same window and request token, including any response already streaming.
+    fun transferLens(id: Long, activate: Boolean): Boolean {
+        if (lensWindowId != id || savingLens == id) return false
+        requests[id]?.flush?.invoke()
+        lensWindowId = null
+        lensVisible = false
+        change(id) { it.copy(open = true, lensUnread = false) }
+        if (activate) select(id)
+        return true
+    }
+
+    fun endLensWindow(id: Long) {
+        if (lensWindowId != id) return
+        lensWindowId = null
+        lensVisible = false
+        close(id)
+    }
+
+    suspend fun moveLensToHistory(id: Long): Boolean {
+        val window = state.value.windows[id] ?: return false
+        if (id != lensWindowId || savingLens != null || window.busy || window.messages.isEmpty()) return false
+        savingLens = id
+        try {
+            save(ChatSession(id(), window.title.ifBlank { "محادثة جديدة" }, window.messages))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return false
+        } finally {
+            savingLens = null
+        }
+        endLensWindow(id)
+        return true
+    }
+
+    fun isRunning(id: Long, token: Long): Boolean = requests[id]?.token == token
+
+    fun backgroundStartFailed(id: Long, token: Long) {
+        if (isRunning(id, token)) change(id) { it.copy(backgroundUnavailable = true) }
+    }
+
+    fun backgroundTimedOut(id: Long, token: Long) {
+        if (isRunning(id, token)) stop(id, reason = "انتهت مهلة العمل في الخلفية.")
+    }
     private var nextId = System.currentTimeMillis()
     private fun id() = maxOf(System.currentTimeMillis(), nextId + 1).also { nextId = it }
     private val initialId = id()
@@ -74,6 +150,7 @@ internal class ChatWorkspace(
     }
 
     fun select(id: Long) {
+        if (id == lensWindowId) return
         val old = state.value
         val window = old.windows[id] ?: return
         mutableState.value = old.copy(windows = old.windows + (id to window.copy(open = true)), activeId = id)
@@ -149,26 +226,29 @@ internal class ChatWorkspace(
         }
     }
 
-    fun send(text: String, attachments: List<ChatAttachment>, config: AiProviderConfig, web: Boolean, deep: Boolean): Long? {
-        val window = state.value.active
-        if (window.busy || (text.isBlank() && attachments.isEmpty())) return null
+    fun send(text: String, attachments: List<ChatAttachment>, config: AiProviderConfig, web: Boolean, deep: Boolean, windowId: Long = state.value.activeId): Long? {
+        val window = state.value.windows[windowId] ?: return null
+        if (savingLens == windowId || window.busy || (text.isBlank() && attachments.isEmpty())) return null
+        if (windowId != lensWindowId && (window.draft.isNotEmpty() || window.draftAttachments.isNotEmpty())) {
+            change(windowId) { it.copy(draft = "", draftAttachments = emptyList()) }
+        }
         val user = ChatMessage(id(), text, isUser = true, attachments = attachments)
         runRequest(window.id, window.messages + user, attachments, config, web, deep)
         return user.id
     }
 
-    fun regenerate(config: AiProviderConfig, web: Boolean, deep: Boolean) {
-        val window = state.value.active
-        if (window.busy) return
+    fun regenerate(config: AiProviderConfig, web: Boolean, deep: Boolean, windowId: Long = state.value.activeId) {
+        val window = state.value.windows[windowId] ?: return
+        if (savingLens == windowId || window.busy) return
         val lastUserIndex = window.messages.indexOfLast { it.isUser }
         if (lastUserIndex < 0) return
         val conversation = window.messages.take(lastUserIndex + 1)
         runRequest(window.id, conversation, conversation.last().attachments, config, web, deep)
     }
 
-    fun continueResponse(config: AiProviderConfig, deep: Boolean) {
-        val window = state.value.active
-        if (window.busy) return
+    fun continueResponse(config: AiProviderConfig, deep: Boolean, windowId: Long = state.value.activeId) {
+        val window = state.value.windows[windowId] ?: return
+        if (savingLens == windowId || window.busy) return
         val partial = window.messages.lastOrNull()?.takeIf { !it.isUser && it.responseIncomplete } ?: return
         val answer = partial.chatInputText().takeIf { it.isNotBlank() } ?: return
         val user = window.messages.lastOrNull { it.isUser } ?: return
@@ -190,16 +270,14 @@ internal class ChatWorkspace(
 
     fun stopActive() = stop(state.value.activeId)
 
-    fun interruptAll() {
-        requests.keys.toList().forEach { stop(it) }
-    }
-
-    private fun stop(id: Long, persist: Boolean = true) {
-        val (request, job) = requests.remove(id) ?: return
-        job.cancel()
-        request.cancel()
+    fun stop(id: Long, persist: Boolean = true, reason: String? = null) {
+        val running = requests.remove(id) ?: return
+        running.job.cancel()
+        running.request.cancel()
+        running.flush()
         state.value.windows[id]?.messages?.lastOrNull()?.takeIf { !it.isUser }?.let { markIncomplete(id, it.id) }
-        change(id) { it.copy(busy = false) }
+        change(id) { it.copy(busy = false, error = reason ?: it.error,
+            lensUnread = reason != null && id == lensWindowId && !lensVisible) }
         if (persist) persistAsync(id)
     }
 
@@ -208,9 +286,8 @@ internal class ChatWorkspace(
         activeChatConfig: AiProviderConfig, useWebSearch: Boolean, deepThinking: Boolean,
         continuationFrom: String? = null, continuationSourceId: Long? = null
     ) {
-        change(id) { it.copy(messages = conversation, error = null, busy = true) }
+        change(id) { it.copy(messages = conversation, error = null, busy = true, backgroundUnavailable = false, lensUnread = false) }
         persistAsync(id)
-        launchForeground()
         val responseId = continuationSourceId ?: id()
         val originalResponse = continuationSourceId?.let {
             conversation.lastOrNull()?.let { message ->
@@ -222,7 +299,25 @@ internal class ChatWorkspace(
             change(id) { it.copy(messages = conversation + ChatMessage(responseId, "", isUser = false)) }
         }
         val request = newRequest()
+        val answerStream = StringBuilder()
+        val reasoningStream = StringBuilder()
+
+        fun responseSnapshot(streaming: Boolean): Pair<String, String> {
+            val answer = answerStream.toString()
+            val thought = reasoningStream.toString()
+            if (originalResponse == null) return answer to thought
+            val next = ThinkingParser.parse(answer, thought, streaming, preserveAnswerEdges = true)
+            return mergeChatContinuation(originalResponse.answer, next.answer) to
+                listOf(originalResponse.thinking, next.thinking).filter(String::isNotBlank)
+                    .distinct().joinToString("\n\n")
+        }
+        fun flush(streaming: Boolean) {
+            if (answerStream.isEmpty() && reasoningStream.isEmpty()) return
+            val (text, reasoning) = responseSnapshot(streaming)
+            updateResponse(id, responseId) { it.copy(text = text, reasoning = reasoning) }
+        }
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            var lastUiUpdateNanos = 0L
             var reachedGenerationLimit = false
             var streamEndedUnexpectedly = false
             try {
@@ -252,19 +347,6 @@ internal class ChatWorkspace(
                     if (continuationFrom.isNullOrBlank()) basePrompt
                     else buildChatContinuationPrompt(basePrompt, continuationFrom)
                 }
-                val answerStream = StringBuilder()
-                val reasoningStream = StringBuilder()
-                var lastUiUpdateNanos = 0L
-
-                fun responseSnapshot(streaming: Boolean): Pair<String, String> {
-                    val answer = answerStream.toString()
-                    val thought = reasoningStream.toString()
-                    if (originalResponse == null) return answer to thought
-                    val next = ThinkingParser.parse(answer, thought, streaming, preserveAnswerEdges = true)
-                    return mergeChatContinuation(originalResponse.answer, next.answer) to
-                        listOf(originalResponse.thinking, next.thinking).filter(String::isNotBlank)
-                            .distinct().joinToString("\n\n")
-                }
                 val webSearchEnabled = useWebSearch &&
                     (activeChatConfig.youSearchApiKey.isNotBlank() || activeChatConfig.aiProvider == AiProviderType.GROKCLOUD) &&
                     continuationSourceId == null
@@ -283,9 +365,8 @@ internal class ChatWorkspace(
                         is ChatStreamEvent.Reasoning -> reasoningStream.append(event.text)
                     }
                     val now = System.nanoTime()
-                    if (now - lastUiUpdateNanos >= uiUpdateIntervalNanos) {
-                        val (text, reasoning) = responseSnapshot(streaming = true)
-                        updateResponse(id, responseId) { it.copy(text = text, reasoning = reasoning) }
+                    if ((id != lensWindowId || lensVisible) && now - lastUiUpdateNanos >= uiUpdateIntervalNanos) {
+                        flush(streaming = true)
                         lastUiUpdateNanos = now
                     }
                 }
@@ -310,25 +391,28 @@ internal class ChatWorkspace(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                flush(streaming = false)
                 val response = state.value.windows[id]?.messages?.firstOrNull { it.id == responseId }
                 markIncomplete(id, responseId)
                 change(id) { it.copy(error = if (response?.chatInputText()?.isNotBlank() == true) {
                     "انقطع الاتصال قبل اكتمال الرد؛ يمكنك الضغط على «متابعة الرد». ${error.message.orEmpty()}"
                 } else error.message ?: "تعذر تنفيذ طلب الدردشة") }
             } finally {
-                if (requests[id]?.first === request) {
+                if (requests[id]?.request === request) {
                     try {
                         snapshot(id)?.let { persist(it) }
                     } finally {
-                        if (requests[id]?.first === request) {
+                        if (requests[id]?.request === request) {
                             requests.remove(id)
-                            change(id) { it.copy(busy = false) }
+                            change(id) { it.copy(busy = false, lensUnread = id == lensWindowId && !lensVisible) }
                         }
                     }
                 }
             }
         }
-        requests[id] = request to job
+        val token = id()
+        requests[id] = Running(token, request, job) { flush(streaming = false) }
+        if (!launchForeground(id, token)) backgroundStartFailed(id, token)
         job.start()
     }
 }

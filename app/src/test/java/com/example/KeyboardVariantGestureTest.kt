@@ -103,6 +103,24 @@ class KeyboardVariantGestureTest {
         compose.runOnIdle { assertEquals("ž", text) }
     }
 
+    @Test fun verticalSlideOnArabicYehSelectsItsHintWithoutHorizontalTravel() {
+        var text = ""
+        keyboard(KeyboardLanguage.ARABIC) { text += it }
+        val key = compose.onNodeWithTag("keyboard_variant_key_ي")
+        val density = compose.density.density
+        for (direction in listOf(1, -1)) {
+            key.performTouchInput { down(center); advanceEventTime(800); moveBy(Offset(0f, -1f)) }
+            key.performTouchInput { moveBy(Offset(3f * density, direction * 18f * density)) }
+            compose.onNodeWithTag("keyboard_variant_option_0").assertIsSelected()
+            compose.runOnIdle { assertEquals("", text) }
+            key.performTouchInput { up() }
+            compose.onNodeWithTag("keyboard_variant_popup").assertDoesNotExist()
+            compose.runOnIdle { assertEquals("ئ", text); text = "" }
+        }
+        key.performTouchInput { down(center); up() }
+        compose.runOnIdle { assertEquals("ي", text) }
+    }
+
     @Test fun periodKeyKeepsItsExistingGridAndVerticalSelection() {
         var text = ""
         keyboard(KeyboardLanguage.ARABIC) { text += it }

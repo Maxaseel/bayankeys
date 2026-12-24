@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -25,25 +26,34 @@ class ChatGenerationService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val workspace get() = (application as BayanApplication).chatWorkspace
 
+    private val owned = mutableMapOf<Long, Long>()
+    private var idleObserver: Job? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val id = intent?.getLongExtra(EXTRA_WINDOW, 0L) ?: 0L
+        val token = intent?.getLongExtra(EXTRA_REQUEST, 0L) ?: 0L
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (_: RuntimeException) {
             // Android can reject a background start, for example after the data-sync quota expires.
+            workspace.backgroundStartFailed(id, token)
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        scope.launch {
-            workspace.state.first { state -> state.windows.values.none { it.busy } }
+        owned.entries.removeAll { (id, token) -> !workspace.isRunning(id, token) }
+        if (workspace.isRunning(id, token)) owned[id] = token
+        idleObserver?.cancel()
+        idleObserver = scope.launch {
+            workspace.state.first { owned.none { (id, token) -> workspace.isRunning(id, token) } }
             stopSelfResult(startId)
         }
         return START_NOT_STICKY
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        workspace.interruptAll()
+        owned.toMap().forEach { (id, token) -> workspace.backgroundTimedOut(id, token) }
         stopSelf()
     }
 
@@ -78,11 +88,18 @@ class ChatGenerationService : Service() {
         private const val CHANNEL = "chat_generation"
         private const val NOTIFICATION_ID = 113
 
-        internal fun start(context: Context) {
+        private const val EXTRA_WINDOW = "window"
+        private const val EXTRA_REQUEST = "request"
+
+        internal fun start(context: Context, id: Long, token: Long): Boolean {
             try {
-                ContextCompat.startForegroundService(context, Intent(context, ChatGenerationService::class.java))
+                ContextCompat.startForegroundService(context, Intent(context, ChatGenerationService::class.java).apply {
+                    putExtra(EXTRA_WINDOW, id)
+                    putExtra(EXTRA_REQUEST, token)
+                })
+                return true
             } catch (_: RuntimeException) {
-                // In this case the in-process request can still finish while the app is running.
+                return false
             }
         }
     }

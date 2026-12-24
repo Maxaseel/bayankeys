@@ -2670,6 +2670,7 @@ private fun KeyboardKeyButton(
     val optionCellHeightPx = with(density) { 36.dp.toPx() }
     val popupHeightPx = with(density) { popupHeight.toPx() }
     val alternativeStepPx = with(density) { 36.dp.toPx() }
+    val verticalVariantOverhangPx = with(density) { 24.dp.toPx() }
     val layoutDirection = LocalLayoutDirection.current
     val rootView = LocalView.current.rootView
     val alternativesListState = rememberLazyListState()
@@ -2844,13 +2845,23 @@ private fun KeyboardKeyButton(
                                             ?: break
                                         if (pointer.isConsumed || !showLongPressOptions) break
                                         val dx = pointer.position.x - origin.x
+                                        val dy = pointer.position.y - origin.y
                                         if (kotlin.math.abs(dx) >= viewConfiguration.touchSlop) dragged = true
                                         val withinVerticalRange = pointer.position.y in
                                             -popupHeightPx..(size.height + viewConfiguration.touchSlop)
-                                        selectedLongPressIndex = if (dragged && withinVerticalRange) {
-                                            val slot = (startingSlot + dx / step).roundToInt().coerceIn(0, count - 1)
-                                            if (layoutDirection == LayoutDirection.Rtl) count - 1 - slot else slot
-                                        } else -1
+                                        // The hint on the key always shows the first variant. A vertical
+                                        // slide picks it without requiring travel across the options row.
+                                        val vertical = kotlin.math.abs(dy) >= viewConfiguration.touchSlop &&
+                                            kotlin.math.abs(dy) > kotlin.math.abs(dx)
+                                        selectedLongPressIndex = when {
+                                            vertical && pointer.position.y in
+                                                -popupHeightPx..(size.height + verticalVariantOverhangPx) -> 0
+                                            dragged && withinVerticalRange -> {
+                                                val slot = (startingSlot + dx / step).roundToInt().coerceIn(0, count - 1)
+                                                if (layoutDirection == LayoutDirection.Rtl) count - 1 - slot else slot
+                                            }
+                                            else -> -1
+                                        }
                                         pointer.consume()
                                         if (!pointer.pressed) {
                                             selected = selectedLongPressIndex

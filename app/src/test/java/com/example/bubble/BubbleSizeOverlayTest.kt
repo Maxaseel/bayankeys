@@ -9,7 +9,9 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -33,6 +35,25 @@ import kotlin.math.roundToInt
 @Config(sdk = [35])
 class BubbleSizeOverlayTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    private fun buttonsIn(view: View): List<Button> = when (view) {
+        is Button -> listOf(view)
+        is android.view.ViewGroup -> (0 until view.childCount).flatMap { buttonsIn(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun viewsIn(view: View): List<View> = listOf(view) + when (view) {
+        is android.view.ViewGroup -> (0 until view.childCount).flatMap { viewsIn(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun chooseMode(service: AiBubbleService, ar: String, en: String) {
+        val orbit = service.javaClass.getDeclaredField("orbit").apply { isAccessible = true }.get(service) as View
+        val main = Shadows.shadowOf(Looper.getMainLooper())
+        main.idleFor(Duration.ofMillis(500))
+        viewsIn(orbit).single { it.contentDescription?.toString() in setOf(ar, en) }.performClick()
+        main.idleFor(Duration.ofMillis(350))
+    }
 
     @Before fun reset() { BubblePreferences.get(context).edit().clear().commit() }
     @After fun cleanup() { BubblePreferences.get(context).edit().clear().commit() }
@@ -88,6 +109,230 @@ class BubbleSizeOverlayTest {
         }
     }
 
+    @Test fun lensChatOverlayReleasesFocusOnDownAndRestoresDraftAfterReturningToTools() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        val workspace = (service.application as com.example.BayanApplication).chatWorkspace
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(service)
+        fun openChat(text: String?) = service.javaClass.getDeclaredMethod("showLensChat", String::class.java)
+            .apply { isAccessible = true }.invoke(service, text)
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val active = workspace.state.value.activeId
+            openChat("Captured draft")
+            val lensId = checkNotNull(workspace.lensWindowId)
+            val card = field("chatCard") as android.widget.LinearLayout
+            val params = card.layoutParams as WindowManager.LayoutParams
+            assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, params.type)
+            assertTrue(params.flags and WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM != 0)
+            val edit = viewsIn(card).filterIsInstance<android.widget.EditText>().single()
+            assertEquals("Captured draft", edit.text.toString())
+            val now = android.os.SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
+            try {
+                edit.dispatchTouchEvent(down)
+                assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                (field("bubble") as View).dispatchTouchEvent(down)
+                assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+            } finally {
+                down.recycle()
+            }
+            edit.setText("Updated draft")
+            val back = viewsIn(card).filterIsInstance<android.widget.ImageButton>()
+                .single { it.contentDescription?.toString() in setOf("العودة إلى الأدوات", "Back to tools") }
+            assertNotNull(back.drawable)
+            back.performClick()
+            assertNull(field("chatCard"))
+            val tools = buttonsIn(field("panel") as View).filterNot { it.text.toString() == "×" }
+            assertTrue(tools.isNotEmpty())
+            tools.forEach { assertTrue(it.text.toString(), it.compoundDrawablesRelative.any { icon -> icon != null }) }
+            tools.single { it.text.toString() in setOf("دردشة العدسة", "Lens chat") }.performClick()
+            assertEquals(lensId, workspace.lensWindowId)
+            assertEquals(active, workspace.state.value.activeId)
+            val reopened = field("chatCard") as android.widget.LinearLayout
+            val restored = viewsIn(reopened)
+                .filterIsInstance<android.widget.EditText>().single()
+            assertEquals("Updated draft", restored.text.toString())
+            buttonsIn(reopened).single { it.text.toString() in setOf("فتح في التطبيق", "Open in app") }.performClick()
+            assertNull(field("chatCard"))
+            assertNull(workspace.lensWindowId)
+            assertEquals(lensId, workspace.state.value.activeId)
+            assertEquals("Updated draft", workspace.state.value.active.draft)
+            assertTrue(workspace.state.value.active.open)
+            assertEquals(com.example.MainActivity::class.java.name,
+                Shadows.shadowOf(service.application).nextStartedActivity.component?.className)
+            workspace.close(lensId)
+        } finally {
+            controller.destroy()
+            workspace.lensWindowId?.let(workspace::endLensWindow)
+        }
+    }
+
+    @Test fun attachmentPickerReturnsToTheSameChatAfterAnInterrupt() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        val workspace = (service.application as com.example.BayanApplication).chatWorkspace
+        val main = Shadows.shadowOf(Looper.getMainLooper())
+        fun card() = service.javaClass.getDeclaredField("chatCard").apply { isAccessible = true }.get(service) as View?
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            service.javaClass.getDeclaredMethod("showLensChat", String::class.java)
+                .apply { isAccessible = true }.invoke(service, "Existing draft")
+            val id = checkNotNull(workspace.lensWindowId)
+            fun launchPicker(): android.content.Intent {
+                viewsIn(checkNotNull(card())).filterIsInstance<android.widget.ImageButton>()
+                    .single { it.contentDescription?.toString() in setOf("إرفاق ملف", "Attach file") }.performClick()
+                return checkNotNull(Shadows.shadowOf(service.application).nextStartedActivity)
+            }
+            for (result in listOf(android.app.Activity.RESULT_CANCELED, android.app.Activity.RESULT_OK)) {
+                val launch = launchPicker()
+                assertNull(card())
+                service.onInterrupt()
+                val uri = android.net.Uri.parse("content://fixture/sample.bin")
+                val host = Robolectric.buildActivity(LensInputActivity::class.java, launch).create()
+                try {
+                    val activity = host.get()
+                    val picker = Shadows.shadowOf(activity).nextStartedActivityForResult
+                    assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, picker.intent.action)
+                    Shadows.shadowOf(activity).receiveResult(picker.intent, result,
+                        if (result == android.app.Activity.RESULT_OK) android.content.Intent().setData(uri) else null)
+                    main.idle()
+                    assertEquals(id, workspace.lensWindowId)
+                    val restored = viewsIn(checkNotNull(card())).filterIsInstance<android.widget.EditText>().single()
+                    assertEquals("Existing draft", restored.text.toString())
+                    if (result == android.app.Activity.RESULT_OK) {
+                        val deadline = System.nanoTime() + 5_000_000_000
+                        while (workspace.state.value.windows.getValue(id).draftAttachments.isEmpty() &&
+                            System.nanoTime() < deadline) {
+                            main.idle()
+                            Thread.sleep(5)
+                        }
+                        assertEquals(uri, workspace.state.value.windows.getValue(id).draftAttachments.single().uri)
+                    }
+                } finally { host.destroy() }
+            }
+        } finally {
+            controller.destroy()
+            workspace.lensWindowId?.let(workspace::endLensWindow)
+        }
+    }
+
+    @Test fun minimizeAndCloseIconsKeepTheLensDraft() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        val workspace = (service.application as com.example.BayanApplication).chatWorkspace
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(service)
+        fun open() = service.javaClass.getDeclaredMethod("showLensChat", String::class.java)
+            .apply { isAccessible = true }.invoke(service, null)
+        fun icon(card: View, ar: String, en: String) = viewsIn(card).filterIsInstance<android.widget.ImageButton>()
+            .single { it.contentDescription?.toString() in setOf(ar, en) }
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            open()
+            val id = checkNotNull(workspace.lensWindowId)
+            val card = field("chatCard") as View
+            viewsIn(card).filterIsInstance<android.widget.EditText>().single().setText("Draft")
+            val minimize = icon(card, "تصغير", "Minimize")
+            assertNotNull(minimize.drawable)
+            assertEquals(0xFF53D8AA.toInt(), minimize.imageTintList?.defaultColor)
+            minimize.performClick()
+            assertNull(field("chatCard"))
+            assertEquals("Draft", workspace.state.value.windows.getValue(id).draft)
+            open()
+            val reopened = field("chatCard") as View
+            val close = icon(reopened, "إغلاق", "Close")
+            assertNotNull(close.drawable)
+            assertEquals(0xFFE5484D.toInt(), close.imageTintList?.defaultColor)
+            close.performClick()
+            assertNull(field("chatCard"))
+            assertEquals(id, workspace.lensWindowId)
+            assertEquals("Draft", workspace.state.value.windows.getValue(id).draft)
+        } finally {
+            controller.destroy()
+            workspace.lensWindowId?.let(workspace::endLensWindow)
+        }
+    }
+
+    @Test fun floatingChatKeepsMessageViewsAndDraftWhileSwitchingTools() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        val workspace = (service.application as com.example.BayanApplication).chatWorkspace
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(service)
+        fun open() = service.javaClass.getDeclaredMethod("showLensChat", String::class.java)
+            .apply { isAccessible = true }.invoke(service, null)
+        @Suppress("UNCHECKED_CAST")
+        val states = workspace.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+            .get(workspace) as kotlinx.coroutines.flow.MutableStateFlow<com.example.ui.ChatWorkspaceState>
+        val main = Shadows.shadowOf(Looper.getMainLooper())
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            open()
+            val id = checkNotNull(workspace.lensWindowId)
+            val card = field("chatCard") as View
+            val composer = viewsIn(card).single { it.tag == "lens_chat_composer" }
+            val entry = viewsIn(composer).filterIsInstance<android.widget.EditText>().single()
+            val send = viewsIn(composer).filterIsInstance<android.widget.ImageButton>()
+                .single { it.contentDescription.toString() in setOf("إرسال", "Send") }
+            val stop = viewsIn(composer).filterIsInstance<android.widget.ImageButton>()
+                .single { it.contentDescription.toString() in setOf("إيقاف الرد", "Stop reply") }
+            assertFalse(send.isEnabled)
+            assertEquals(View.GONE, stop.visibility)
+            entry.setText("Draft")
+            main.idle()
+            assertTrue(send.isEnabled)
+            val messages = listOf(
+                com.example.ui.ChatMessage(1, "Question", isUser = true),
+                com.example.ui.ChatMessage(2, "Partial", isUser = false)
+            )
+            fun update(reply: String) {
+                val current = states.value
+                val window = current.windows.getValue(id)
+                states.value = current.copy(windows = current.windows + (id to window.copy(
+                    messages = messages.dropLast(1) + messages.last().copy(text = reply), busy = true)))
+                main.idle()
+            }
+            update("Partial")
+            val conversation = viewsIn(card).single { it.tag == "lens_chat_messages" } as android.view.ViewGroup
+            assertEquals(2, conversation.childCount)
+            val user = conversation.getChildAt(0) as TextView
+            val answer = conversation.getChildAt(1) as TextView
+            assertEquals("Question", user.text.toString())
+            assertNotNull(user.background)
+            assertEquals("Partial", answer.text.toString())
+            assertNull(answer.background)
+            assertEquals(View.GONE, send.visibility)
+            assertEquals(View.VISIBLE, stop.visibility)
+            assertEquals(0xFFE5484D.toInt(), stop.imageTintList?.defaultColor)
+            update("Partial answer")
+            assertSame(answer, conversation.getChildAt(1))
+            assertEquals("Partial answer", answer.text.toString())
+            viewsIn(card).filterIsInstance<android.widget.ImageButton>()
+                .single { it.contentDescription?.toString() in setOf("العودة إلى الأدوات", "Back to tools") }.performClick()
+            assertNull(field("chatCard"))
+            assertTrue(workspace.state.value.windows.getValue(id).busy)
+            open()
+            val reopened = field("chatCard") as View
+            assertEquals("Draft", viewsIn(reopened).filterIsInstance<android.widget.EditText>().single().text.toString())
+            assertTrue(viewsIn(reopened).filterIsInstance<TextView>().any { it.text.toString() == "Partial answer" })
+            val current = states.value
+            val window = current.windows.getValue(id)
+            states.value = current.copy(windows = current.windows + (id to window.copy(
+                busy = false, messages = window.messages.dropLast(1) + window.messages.last().copy(responseIncomplete = true))))
+            main.idle()
+            val reopenedIcons = viewsIn(reopened).filterIsInstance<android.widget.ImageButton>()
+            assertEquals(View.VISIBLE, reopenedIcons.single { it.contentDescription.toString() in setOf("إرسال", "Send") }.visibility)
+            assertEquals(View.GONE, reopenedIcons.single { it.contentDescription.toString() in setOf("إيقاف الرد", "Stop reply") }.visibility)
+            assertTrue(buttonsIn(reopened).any { it.text.toString() in setOf("متابعة الرد", "Continue reply") && it.visibility == View.VISIBLE })
+        } finally {
+            controller.destroy()
+            workspace.lensWindowId?.let(workspace::endLensWindow)
+        }
+    }
+
     @Test fun activeBubbleUpdatesSizeAndStaysOnTheChosenEdge() {
         val prefs = BubblePreferences.get(context)
         prefs.edit().putBoolean(BubblePreferences.ENABLED, true)
@@ -104,10 +349,9 @@ class BubbleSizeOverlayTest {
             val params = paramField.get(service) as WindowManager.LayoutParams
             val frame = screenMethod.invoke(service) as android.graphics.Rect
             val initialHeight = params.height
-            val tabWidth = params.width
             val expectedWidth = (36 * service.resources.displayMetrics.density).roundToInt()
-            assertEquals(expectedWidth, tabWidth)
-            assertTrue(tabWidth < initialHeight)
+            assertEquals(expectedWidth, params.width)
+            assertTrue(params.width < initialHeight)
             assertEquals("", view.text.toString())
 
             prefs.edit().putInt(BubblePreferences.SIZE, 95).commit()
@@ -115,11 +359,12 @@ class BubbleSizeOverlayTest {
             service.onConfigurationChanged(Configuration(service.resources.configuration))
 
             assertTrue(params.height > initialHeight)
-            assertEquals(tabWidth, params.width)
+            assertEquals(expectedWidth, params.width)
             prefs.edit().putBoolean(BubblePreferences.RIGHT, false).putInt(BubblePreferences.SIZE, 120).commit()
             assertEquals(frame.left, params.x)
-            assertEquals(tabWidth, params.width)
+            assertEquals(expectedWidth, params.width)
             prefs.edit().putBoolean(BubblePreferences.RIGHT, true).putInt(BubblePreferences.SIZE, 95).commit()
+            val tabWidth = params.width
             assertEquals(frame.right - params.width, params.x)
             assertSame(view, viewField.get(service))
             assertEquals(95, BubblePreferences.size(prefs))
@@ -134,9 +379,10 @@ class BubbleSizeOverlayTest {
             assertSame(background, view.background)
 
             assertTrue(view.performClick())
-            val panelField = service.javaClass.getDeclaredField("panel").apply { isAccessible = true }
+            val panelField = service.javaClass.getDeclaredField("orbit").apply { isAccessible = true }
             assertNotNull(panelField.get(service))
             view.performClick()
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             assertNull(panelField.get(service))
 
             fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }
@@ -159,7 +405,10 @@ class BubbleSizeOverlayTest {
             touch(MotionEvent.ACTION_DOWN, start - tabWidth / 2f + 1f)
             touch(MotionEvent.ACTION_MOVE, start - tabWidth / 2f + 1.5f)
             assertNull(panelField.get(service))
-            assertEquals("DRAG_LENS", field("state").get(service).toString()) // Same event time, no hold.
+            assertEquals("DOCKED", field("state").get(service).toString())
+            val slop = maxOf(ViewConfiguration.get(service).scaledTouchSlop, (12 * service.resources.displayMetrics.density).roundToInt())
+            touch(MotionEvent.ACTION_MOVE, start - tabWidth / 2f - slop - 1f)
+            assertEquals("DRAG_LENS", field("state").get(service).toString())
             assertTrue(kotlin.math.abs(field("dragY").getInt(service) - y) <= 2f)
             val lens = field("dragLens").get(service) as View
             val lensParams = lens.layoutParams as WindowManager.LayoutParams
@@ -578,7 +827,7 @@ class BubbleSizeOverlayTest {
             assertAllowsScreenshots(bubble)
 
             assertTrue(bubble.performClick())
-            val panel = window("panel")
+            val panel = window("orbit")
             assertAllowsScreenshots(panel)
             bubble.performClick()
             for ((action, x) in listOf(MotionEvent.ACTION_DOWN to 270f, MotionEvent.ACTION_MOVE to 120f)) {
@@ -593,7 +842,7 @@ class BubbleSizeOverlayTest {
             val reconnectedBubble = window("bubble")
             assertAllowsScreenshots(reconnectedBubble)
             assertTrue(reconnectedBubble.performClick())
-            assertAllowsScreenshots(window("panel"))
+            assertAllowsScreenshots(window("orbit"))
         } finally {
             controller.destroy()
         }
@@ -732,6 +981,7 @@ class BubbleSizeOverlayTest {
                 .getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString())
             editor.text = "hello there"
             (field("bubble") as View).performClick()
+            chooseMode(service, "الوضع الافتراضي", "Default mode")
             labels(field("panel") as View).single {
                 it.text.toString() in setOf("Undo last apply", "تراجع عن التطبيق")
             }.performClick()
@@ -773,6 +1023,7 @@ class BubbleSizeOverlayTest {
         try {
             service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
             (field("bubble") as View).performClick()
+            chooseMode(service, "الوضع الافتراضي", "Default mode")
             val panel = field("panel") as View
             fun button(label: String): android.widget.Button {
                 val arabic = mapOf("Create bot" to "إنشاء بوت", "Save and add" to "حفظ وإضافة")
@@ -848,6 +1099,7 @@ class BubbleSizeOverlayTest {
         try {
             service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
             (field("bubble") as View).performClick()
+            chooseMode(service, "الوضع الافتراضي", "Default mode")
             buttons(field("panel") as View).single {
                 it.text.toString() in setOf("Add bots to tools", "إضافة بوت للأدوات")
             }.performClick()
@@ -867,6 +1119,307 @@ class BubbleSizeOverlayTest {
         } finally {
             controller.destroy()
             kotlinx.coroutines.runBlocking { repo.deleteCustomBot(id) }
+        }
+    }
+
+    @Test fun foldedHandleKeepsItsColorAndLongPressWorksOnEitherEdge() {
+        val prefs = BubblePreferences.get(context)
+        val color = 0xFF25B8E4.toInt()
+        prefs.edit().putBoolean(BubblePreferences.ENABLED, true)
+            .putInt(BubblePreferences.COLOR, color).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(service)
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val handle = field("bubble") as View
+            val frame = service.javaClass.getDeclaredMethod("screen").apply { isAccessible = true }.invoke(service) as Rect
+            val density = service.resources.displayMetrics.density
+            val bar = (10 * density).roundToInt()
+            val touchWidth = (36 * density).roundToInt()
+            val main = Shadows.shadowOf(Looper.getMainLooper())
+            for (right in listOf(false, true)) {
+                prefs.edit().putBoolean(BubblePreferences.RIGHT, right).commit()
+                val params = handle.layoutParams as WindowManager.LayoutParams
+                assertEquals(touchWidth, params.width)
+                assertEquals(if (right) frame.right - touchWidth else frame.left, params.x)
+                val background = handle.background as android.graphics.drawable.InsetDrawable
+                val padding = Rect()
+                background.getPadding(padding)
+                assertEquals(if (right) touchWidth - bar else 0, padding.left)
+                assertEquals(if (right) 0 else touchWidth - bar, padding.right)
+                assertEquals(color, (background.drawable as android.graphics.drawable.GradientDrawable).color?.defaultColor)
+                val x = if (right) params.x + params.width - bar / 2f else params.x + bar / 2f
+                val y = params.y + params.height / 2f
+                fun touch(action: Int, offset: Float = 0f) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    val event = MotionEvent.obtain(now, now, action, x + offset, y, 0)
+                    try { handle.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                touch(MotionEvent.ACTION_DOWN)
+                touch(MotionEvent.ACTION_MOVE, if (right) -2f else 2f)
+                main.idleFor(Duration.ofMillis(ViewConfiguration.getLongPressTimeout().toLong()))
+                val orbit = field("orbit") as View
+                touch(MotionEvent.ACTION_UP)
+                assertSame(orbit, field("orbit"))
+                handle.performClick()
+                main.idleFor(Duration.ofMillis(500))
+                assertNull(field("orbit"))
+                assertEquals(View.VISIBLE, handle.visibility)
+            }
+        } finally { controller.destroy() }
+    }
+
+    @Test fun openOrbitSurvivesKeyboardGeometryChange() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(service)
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val frame = service.javaClass.getDeclaredMethod("screen").apply { isAccessible = true }.invoke(service) as Rect
+            (field("bubble") as View).performClick()
+            val menu = field("orbit") as View
+            val top = frame.top + frame.height() * 2 / 3
+            val keyboard = AccessibilityWindowInfo.obtain()
+            Shadow.extract<ShadowAccessibilityWindowInfo>(keyboard).apply {
+                setType(AccessibilityWindowInfo.TYPE_INPUT_METHOD)
+                setBoundsInScreen(Rect(frame.left, top, frame.right, frame.bottom))
+            }
+            Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(keyboard))
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            assertSame(menu, field("orbit"))
+            assertEquals(View.INVISIBLE, (field("bubble") as View).visibility)
+            val params = menu.layoutParams as WindowManager.LayoutParams
+            assertEquals(top, params.y + params.height)
+            menu.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY))
+            menu.layout(0, 0, params.width, params.height)
+            val choices = viewsIn(menu).filter { it.isClickable && it.contentDescription?.toString() in
+                setOf("Translate only", "Default mode", "Floating chat", "ترجمة فقط", "الوضع الافتراضي", "الدردشة العائمة") }
+            assertEquals(3, choices.size)
+            assertTrue(choices.all { it.top >= 0 && it.bottom <= params.height })
+        } finally { controller.destroy() }
+    }
+
+    @Test fun orbitKeepsAllTargetsInsideSmallAndLargeFramesAndDispatchesOnlyOnce() {
+        fun px(dp: Int) = (dp * context.resources.displayMetrics.density).roundToInt()
+        for ((w, h) in listOf(320 to 480, 640 to 240, 800 to 1100, 320 to 192)) {
+            for (right in listOf(true, false)) for (y in listOf(0, h / 2, h)) {
+                var clicks = 0
+                val menu = AssistantOrbit(context, right, px(y), px(56), false, right,
+                    {}, false, { clicks++ }, { clicks++ }, { clicks++ })
+                menu.measure(View.MeasureSpec.makeMeasureSpec(px(w), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(px(h), View.MeasureSpec.EXACTLY))
+                menu.layout(0, 0, px(w), px(h))
+                val rects = mutableListOf<Rect>()
+                repeat(4) { index ->
+                    val rect = Rect().also { menu.getChildAt(index).getHitRect(it) }
+                    assertTrue(Rect(0, 0, px(w), px(h)).contains(rect))
+                    assertTrue(rect.width() >= px(48) && rect.height() >= px(48))
+                    assertTrue(rects.none { Rect.intersects(it, rect) })
+                    rects += rect
+                }
+                menu.getChildAt(1).performClick()
+                menu.getChildAt(2).performClick()
+                assertEquals(1, clicks)
+            }
+        }
+    }
+
+    @Config(qualifiers = "ar-ldrtl")
+    @Test fun radialLensModesMirrorAroundEitherScreenEdge() {
+        val prefs = BubblePreferences.get(context)
+        prefs.edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(service)
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val handle = field("bubble") as View
+            for (right in listOf(true, false)) {
+                prefs.edit().putBoolean(BubblePreferences.RIGHT, right).commit()
+                assertTrue(handle.performLongClick())
+                val panel = field("orbit") as View
+                val params = panel.layoutParams as WindowManager.LayoutParams
+                repeat(2) {
+                    panel.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY))
+                    panel.layout(0, 0, params.width, params.height)
+                }
+                val menu = viewsIn(panel).single { it.tag == "lens_modes_menu" } as android.view.ViewGroup
+                assertEquals(4, menu.childCount)
+                val top = menu.getChildAt(1)
+                val middle = menu.getChildAt(2)
+                val bottom = menu.getChildAt(3)
+                assertTrue(top.top < middle.top && middle.top < bottom.top)
+                assertEquals(top.left, bottom.left)
+                assertTrue(if (right) middle.left < top.left else middle.left > top.left)
+                assertTrue(listOf(top, middle, bottom).all {
+                    it.width >= (48 * service.resources.displayMetrics.density).roundToInt() &&
+                        it.height >= (48 * service.resources.displayMetrics.density).roundToInt() &&
+                        !it.contentDescription.isNullOrBlank()
+                })
+                handle.performClick()
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+                assertNull(field("orbit"))
+            }
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Config(qualifiers = "ar-ldrtl")
+    @Test fun longPressOpensLensModesAndOnlyAutomaticCaptureSendsText() {
+        val prefs = BubblePreferences.get(context)
+        prefs.edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name)
+            .apply { isAccessible = true }.get(service)
+        fun option(ar: String, en: String) = viewsIn(field("orbit") as View)
+            .single { it.isClickable && it.contentDescription?.toString()?.let { text ->
+                text.startsWith(ar) || text.startsWith(en)
+            } == true }
+        val main = Shadows.shadowOf(Looper.getMainLooper())
+        fun idleUntil(condition: () -> Boolean) {
+            val deadline = System.nanoTime() + 5_000_000_000
+            while (!condition() && System.nanoTime() < deadline) {
+                main.idle()
+                Thread.sleep(5)
+            }
+        }
+        val holdTime = Duration.ofMillis(ViewConfiguration.getLongPressTimeout().toLong())
+        val source = AccessibilityNodeInfo.obtain(TextView(context), 4).apply {
+            packageName = context.packageName
+            isVisibleToUser = true
+            setBoundsInScreen(Rect(86, 90, 116, 120))
+            text = "Target line"
+        }
+        val window = AccessibilityWindowInfo.obtain()
+        Shadow.extract<ShadowAccessibilityWindowInfo>(window).apply {
+            setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+            setBoundsInScreen(Rect(0, 0, 300, 500))
+            setRoot(source)
+        }
+        Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
+        val sent = mutableListOf<Triple<String, com.example.data.model.BuiltinBotAction?, String>>()
+        val reply = kotlinx.coroutines.CompletableDeferred<String>()
+        service.executeTool = { _, text, action, language, _, _ ->
+            sent += Triple(text, action, language.code)
+            reply.await()
+        }
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val handle = field("bubble") as View
+            val params = handle.layoutParams as WindowManager.LayoutParams
+            fun touch(action: Int, dx: Float = 0f) {
+                val time = android.os.SystemClock.uptimeMillis()
+                val event = MotionEvent.obtain(time, time, action, params.x + params.width / 2f + dx,
+                    params.y + params.height / 2f, 0)
+                try { handle.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            val drop = service.javaClass.getDeclaredMethod("inspectDrop", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_CANCEL)
+            main.idleFor(holdTime)
+            assertNull(field("panel"))
+            touch(MotionEvent.ACTION_DOWN)
+            val tolerance = maxOf(ViewConfiguration.get(service).scaledTouchSlop,
+                (12 * service.resources.displayMetrics.density).roundToInt())
+            touch(MotionEvent.ACTION_MOVE, dx = -(tolerance - 1f))
+            main.idleFor(holdTime)
+            val menu = field("orbit") as View
+            val menuParams = menu.layoutParams as WindowManager.LayoutParams
+            assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, menuParams.type)
+            assertTrue(menuParams.x <= params.x && menuParams.x + menuParams.width >= params.x + params.width)
+            touch(MotionEvent.ACTION_UP)
+            assertSame(menu, field("orbit"))
+            main.idleFor(Duration.ofMillis(500))
+            menu.measure(View.MeasureSpec.makeMeasureSpec(menuParams.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(menuParams.height, View.MeasureSpec.EXACTLY))
+            val automatic = option("ترجمة فقط", "Translate only")
+            val default = option("الوضع الافتراضي", "Default mode")
+            val floatingChat = option("الدردشة العائمة", "Floating chat")
+            assertTrue(default.isSelected)
+            val iconSize = (48 * service.resources.displayMetrics.density).roundToInt()
+            for (option in listOf(automatic, default, floatingChat)) {
+                val image = viewsIn(option).filterIsInstance<android.widget.ImageView>().single()
+                assertNotNull(image.drawable)
+                assertTrue(image.layoutParams.width >= iconSize)
+                assertEquals(image.layoutParams.width, image.layoutParams.height)
+            }
+            chooseMode(service, "ترجمة فقط", "Translate only")
+            main.idle()
+            assertFalse(prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false))
+            val french = com.example.data.model.TargetTranslateLanguage.entries.single { it.code == "fr" }
+            buttonsIn(field("panel") as View).single {
+                val label = it.text.toString()
+                label.contains(french.labelAr) || label.contains(french.labelEn)
+            }.performClick()
+            assertTrue(prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false))
+            assertTrue(sent.isEmpty())
+            // Editable text uses the default preview even when the field cannot be written to.
+            source.isEditable = true
+            source.isFocused = true
+            assertTrue(checkNotNull(source.captureAt(100, 100)).fromEditor)
+            drop.invoke(service, 100, 100)
+            main.idle()
+            assertEquals("RESULT_INLINE", field("state").toString())
+            val editorPreview = field("inlineView") as View
+            assertTrue(viewsIn(editorPreview).filterIsInstance<TextView>().any { it.text.toString() == "Target line" })
+            assertTrue(sent.isEmpty())
+            assertTrue(prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false))
+            // Close the preview and capture ordinary text. The saved mode takes effect again.
+            val outside = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+            try { editorPreview.dispatchTouchEvent(outside) } finally { outside.recycle() }
+            source.isEditable = false
+            source.isFocused = false
+            drop.invoke(service, 100, 100)
+            idleUntil { sent.isNotEmpty() }
+            assertEquals(listOf(Triple("Target line", com.example.data.model.BuiltinBotAction.TRANSLATE, "fr")), sent)
+            assertEquals("LOADING_INLINE", field("state").toString())
+            reply.complete("Ligne cible")
+            main.idle()
+            val scroll = (field("inlineView") as android.view.ViewGroup).getChildAt(0) as android.widget.ScrollView
+            val translated = (scroll.getChildAt(0) as android.view.ViewGroup).getChildAt(0) as TextView
+            assertEquals("Ligne cible", translated.text.toString())
+
+            handle.performLongClick()
+            chooseMode(service, "الدردشة العائمة", "Floating chat")
+            assertNotNull(field("chatCard"))
+            assertTrue(prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false))
+            handle.performLongClick()
+            assertTrue(option("ترجمة فقط", "Translate only").isSelected)
+            chooseMode(service, "الوضع الافتراضي", "Default mode")
+            handle.performClick()
+            drop.invoke(service, 100, 100)
+            main.idle()
+            assertEquals(1, sent.size)
+            assertFalse(prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false))
+            val preview = (field("inlineView") as android.view.ViewGroup).getChildAt(0) as TextView
+            assertEquals("Target line", preview.text.toString())
+
+            prefs.edit().putString(BubblePreferences.TRANSLATION_TARGET, "removed-language").commit()
+            handle.performLongClick()
+            chooseMode(service, "ترجمة فقط", "Translate only")
+            drop.invoke(service, 100, 100)
+            idleUntil { !prefs.getBoolean(BubblePreferences.AUTO_TRANSLATE, false) }
+            assertNull(prefs.getString(BubblePreferences.TRANSLATION_TARGET, null))
+            assertEquals(1, sent.size)
+            assertEquals("RESULT_INLINE", field("state").toString())
+            prefs.edit().putStringSet(BubblePreferences.TOOLS,
+                (com.example.data.model.BuiltinBotAction.entries.map { it.id } + BubbleExtraTool.entries.map { it.id }).toSet()
+            ).commit()
+            handle.performClick()
+            val tools = buttonsIn(field("panel") as View).filterNot { it.text.toString() == "×" }
+            assertTrue(tools.any { it.text.toString() in setOf("تلخيص", "Summarize") })
+            tools.forEach { assertTrue(it.text.toString(), it.compoundDrawablesRelative.any { icon -> icon != null }) }
+        } finally {
+            controller.destroy()
         }
     }
 

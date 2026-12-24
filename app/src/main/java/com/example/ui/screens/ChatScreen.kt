@@ -174,7 +174,6 @@ import com.example.ui.ChatAttachment
 import com.example.ui.ChatResponsePart
 import com.example.ui.normalizeChatMediaSource
 import com.example.ui.splitChatResponseMedia
-import com.example.ui.isTextFileLink
 import com.example.ui.chatInputText
 import com.example.ui.parsedAssistant
 import com.example.ui.ParsedAssistantText
@@ -194,7 +193,7 @@ import com.example.data.model.AiProviderType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
-import com.example.ui.ChatAttachmentTextExtractor
+import com.example.ui.readChatAttachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -251,6 +250,11 @@ fun ChatScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drafts = remember { mutableStateMapOf<Long?, Pair<TextFieldValue, List<ChatAttachment>>>() }
     val draftState = remember(activeChatSessionId) {
+        val transferred = windows.firstOrNull { it.id == activeChatSessionId }
+        if (transferred != null && activeChatSessionId !in drafts) {
+            drafts[activeChatSessionId] = TextFieldValue(transferred.draft, TextRange(transferred.draft.length)) to
+                transferred.draftAttachments
+        }
         object {
             var editorValue: TextFieldValue
                 get() = drafts[activeChatSessionId]?.first ?: TextFieldValue()
@@ -380,29 +384,7 @@ fun ChatScreen(
         scope.launch {
             val added = withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
-                    runCatching {
-                        val resolver = context.contentResolver
-                        val mime = resolver.getType(uri) ?: "application/octet-stream"
-                        val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
-                            val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                            if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
-                        } ?: uri.lastPathSegment ?: "attachment"
-                        val size = resolver.query(uri, null, null, null, null)?.use { cursor ->
-                            val index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
-                            if (cursor.moveToFirst() && index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else 0L
-                        } ?: 0L
-                        val extension = name.substringAfterLast('.', "").lowercase(Locale.US)
-                        val isPdf = mime.equals("application/pdf", ignoreCase = true) || extension == "pdf"
-                        val isText = mime.startsWith("text/", ignoreCase = true) ||
-                            isTextFileLink(name) || isTextFileLink(uri.toString())
-                        val extracted = when {
-                            isPdf -> ChatAttachmentTextExtractor.extractPdf(context, uri, size)
-                            isText -> resolver.openInputStream(uri)?.use(ChatAttachmentTextExtractor::readUtf8)
-                                ?: "[تنبيه: تعذرت قراءة محتوى الملف النصي.]"
-                            else -> null
-                        }
-                        ChatAttachment(uri, name, mime, size, extracted)
-                    }.getOrNull()
+                    runCatching { readChatAttachment(context, uri) }.getOrNull()
                 }
             }
             draftState.attachments = (draftState.attachments + added).distinctBy { it.uri }
