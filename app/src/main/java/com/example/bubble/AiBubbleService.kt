@@ -128,7 +128,7 @@ private const val DRAG_LENS_SIZE_DP = 40
 
 
 private const val CAPTURE_FLASH_MS = 260L
-private const val CAPTURE_HOLD_MS = 500L
+private const val CAPTURE_HOLD_MS = 200L
 
 class AiBubbleService : AccessibilityService() {
     private val app get() = application as BayanApplication
@@ -1254,6 +1254,9 @@ class AiBubbleService : AccessibilityService() {
                     addAction(com.example.R.drawable.ic_archive_copy, wording("نسخ النص الأصلي", "Copy original text")) {
                         if (copy(source.text, source.packageName, original = true)) closeInline()
                     }
+                    addAction(R.drawable.ic_toolbar_edit_text_mode, wording("تحديد النص", "Select text")) {
+                        beginTextSelection(sourceText)
+                    }
                     addAction(com.example.R.drawable.ic_archive_translate, wording("ترجمة النص", "Translate text")) {
                         translateInline(source)
                     }
@@ -1281,7 +1284,10 @@ class AiBubbleService : AccessibilityService() {
             contentDescription = if (toolLoading) wording("جارٍ تجهيز النتيجة، اضغط للإلغاء", "Preparing the result, tap to cancel")
                 else wording("فتح أدوات الكتابة", "Open writing tools")
             setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) { closeInline(); true } else false
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    if ((layoutParams as? WindowManager.LayoutParams)?.flags?.and(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0) closeInline()
+                    true
+                } else false
             }
             setOnClickListener {
                 if (toolLoading) closeInline()
@@ -1644,7 +1650,22 @@ class AiBubbleService : AccessibilityService() {
         addView(button(wording("تحديد الكل", "Select all")) {
             (textView.text as? Spannable)?.let { Selection.setSelection(it, 0, it.length) }
         }.apply { addButtonIcon(R.drawable.ic_toolbar_edit_text_mode, size = 18) }, LinearLayout.LayoutParams(-2, -1))
+        addView(button(wording("إنهاء التحديد", "Done selecting")) {
+            textView.selectionMode?.finish()
+            (textView.text as? Spannable)?.let(Selection::removeSelection)
+            leaveTextSelection(textView, selectionWindow())
+        }.apply { addButtonIcon(R.drawable.ic_close, size = 18) }, LinearLayout.LayoutParams(-2, -1))
     }).apply { visibility = View.GONE }
+
+    private fun beginTextSelection(textView: SelectableTextView) {
+        val selectAll = {
+            textView.requestFocus()
+            val started = textView.onTextContextMenuItem(android.R.id.selectAll)
+            (textView.text as? Spannable)?.let { Selection.setSelection(it, 0, it.length) }
+            started
+        }
+        if (textView.hasWindowFocus()) selectAll() else textView.prepareSelection?.invoke(selectAll)
+    }
 
     private fun addSelectionActions(
         container: LinearLayout,
@@ -2905,7 +2926,7 @@ class AiBubbleService : AccessibilityService() {
         val card = object : LinearLayout(this) {
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    closeInline()
+                    if ((layoutParams as? WindowManager.LayoutParams)?.flags?.and(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0) closeInline()
                     return true
                 }
                 return super.dispatchTouchEvent(event)
@@ -2929,7 +2950,7 @@ class AiBubbleService : AccessibilityService() {
                 closePanel()
             } else notifyUser(wording("تغيّر الحقل. يمكنك نسخ النتيجة.", "The field changed. You can copy the result."))
         }
-        fun addText(value: CharSequence) {
+        fun addText(value: CharSequence): SelectableTextView {
             val selectable = SelectableTextView(this).apply {
                 textSize = 16f
                 bindAppearance {
@@ -2946,6 +2967,7 @@ class AiBubbleService : AccessibilityService() {
             }
             content.addView(selectable, LinearLayout.LayoutParams(-1, -2))
             addSelectionActions(content, selectable, item.packageName)
+            return selectable
         }
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2976,14 +2998,38 @@ class AiBubbleService : AccessibilityService() {
         card.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(48)))
         if (translation) {
             fun section(title: String, copyLabel: String, value: String, original: Boolean) {
-                content.addView(LinearLayout(this).apply {
+                val header = LinearLayout(this).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     addView(textView(title, 14, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(button(copyLabel) { copy(value, item.packageName, original) })
-                }, LinearLayout.LayoutParams(-1, -2))
-                addText(value)
+                }
+                content.addView(header, LinearLayout.LayoutParams(-1, -2))
+                val text = addText(value)
+                fun icon(description: String, icon: Int, tint: () -> Int, action: () -> Unit) {
+                    header.addView(ImageButton(this).apply {
+                        setImageResource(icon)
+                        bindAppearance { imageTintList = android.content.res.ColorStateList.valueOf(tint()) }
+                        setBackgroundColor(Color.TRANSPARENT)
+                        setPadding(dp(12), dp(12), dp(12), dp(12))
+                        contentDescription = description
+                        setOnClickListener { action() }
+                    }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                }
+                icon(wording("تحديد $title", "Select $title"), R.drawable.ic_toolbar_edit_text_mode,
+                    { this@AiBubbleService.textColor }) { beginTextSelection(text) }
+                icon(copyLabel, R.drawable.ic_archive_copy,
+                    { if (original) (if (dark) 0xFF90CAFF else 0xFF125496).toInt()
+                      else (if (dark) 0xFF6DE5ED else 0xFF006572).toInt() }) {
+                    copy(value, item.packageName, original)
+                }
             }
             section(wording("الترجمة", "Translation"), wording("نسخ الترجمة", "Copy translation"), result, false)
+            content.addView(View(this).apply {
+                tag = "translation_section_divider"
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                bindAppearance { setBackgroundColor(ColorUtils.setAlphaComponent(this@AiBubbleService.textColor, 80)) }
+            }, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply {
+                setMargins(dp(8), dp(8), dp(8), dp(8))
+            })
             section(wording("النص الأصلي", "Original text"), wording("نسخ الأصل", "Copy original"), item.text, true)
         } else if (!comparison) {
             addText(result)

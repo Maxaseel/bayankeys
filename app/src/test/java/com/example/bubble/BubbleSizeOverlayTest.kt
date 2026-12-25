@@ -461,7 +461,7 @@ class BubbleSizeOverlayTest {
             val preview = lens.javaClass.getDeclaredMethod("getPreviewText").apply { isAccessible = true }
             val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
-            mainLooper.idleFor(Duration.ofMillis(499))
+            mainLooper.idleFor(Duration.ofMillis(199))
             assertNull(preview.invoke(lens))
             mainLooper.idleFor(Duration.ofMillis(1))
             assertEquals("Target line", preview.invoke(lens))
@@ -470,11 +470,11 @@ class BubbleSizeOverlayTest {
 
             node.isPassword = true
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
-            mainLooper.idleFor(Duration.ofMillis(500))
+            mainLooper.idleFor(Duration.ofMillis(200))
             assertNull(preview.invoke(lens))
             node.isPassword = false
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
-            mainLooper.idleFor(Duration.ofMillis(500))
+            mainLooper.idleFor(Duration.ofMillis(200))
             assertEquals("Target line", preview.invoke(lens))
 
             // A release sample at the top of the screen must not move the visible lens.
@@ -1519,10 +1519,40 @@ class BubbleSizeOverlayTest {
             text("Ligne cible")
             text("Target line")
             val clipboard = service.getSystemService(android.content.ClipboardManager::class.java)
-            buttonsIn(scroll).single { it.text.toString() in setOf("نسخ الأصل", "Copy original") }.performClick()
+            fun icon(ar: String, en: String) = viewsIn(scroll).filterIsInstance<android.widget.ImageButton>()
+                .single { it.contentDescription.toString() in setOf(ar, en) }
+            val originalCopy = icon("نسخ الأصل", "Copy original")
+            val translationCopy = icon("نسخ الترجمة", "Copy translation")
+            assertNotEquals(checkNotNull(originalCopy.imageTintList).defaultColor, checkNotNull(translationCopy.imageTintList).defaultColor)
+            val contents = scroll.getChildAt(0) as android.widget.LinearLayout
+            val separator = viewsIn(scroll).single { it.tag == "translation_section_divider" }
+            val translationText = text("Ligne cible")
+            val originalText = text("Target line")
+            assertTrue(contents.indexOfChild(translationText) < contents.indexOfChild(separator))
+            assertTrue(contents.indexOfChild(separator) < contents.indexOfChild(originalText))
+            originalCopy.performClick()
             assertEquals("Target line", clipboard.primaryClip?.getItemAt(0)?.text.toString())
-            buttonsIn(scroll).single { it.text.toString() in setOf("نسخ الترجمة", "Copy translation") }.performClick()
+            translationCopy.performClick()
             assertEquals("Ligne cible", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+            val resultCard = field("inlineView") as View
+            icon("تحديد الترجمة", "Select Translation").performClick()
+            resultCard.viewTreeObserver.javaClass.getDeclaredMethod("dispatchOnWindowFocusChange", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(resultCard.viewTreeObserver, true)
+            main.idle()
+            assertEquals(0, translationText.selectionStart)
+            assertEquals(translationText.length(), translationText.selectionEnd)
+            val outsideWhileSelecting = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+            try { resultCard.dispatchTouchEvent(outsideWhileSelecting) } finally { outsideWhileSelecting.recycle() }
+            assertSame(resultCard, field("inlineView"))
+            val copySelection = buttonsIn(scroll).single { it.text.toString() in setOf("نسخ المحدد", "Copy selection") && it.isShown }
+            android.text.Selection.setSelection(translationText.text as android.text.Spannable, 0, 5)
+            copySelection.performClick()
+            assertEquals("Ligne", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+            icon("تحديد النص الأصلي", "Select Original text").performClick()
+            resultCard.viewTreeObserver.javaClass.getDeclaredMethod("dispatchOnWindowFocusChange", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(resultCard.viewTreeObserver, true)
+            main.idle()
+            assertEquals(0, originalText.selectionStart)
+            assertEquals(originalText.length(), originalText.selectionEnd)
+            buttonsIn(scroll).single { it.text.toString() in setOf("إنهاء التحديد", "Done selecting") && it.isShown }.performClick()
 
             handle.performLongClick()
             chooseMode(service, "الدردشة العائمة", "Floating chat")
@@ -1630,6 +1660,17 @@ class BubbleSizeOverlayTest {
             val previewCopySelection = selectionAction(preview, "Copy selection", "نسخ المحدد")
             assertFalse(previewCopySelection.isShown)
             val selection = selectable.text as android.text.Spannable
+            quickAction("Select text", "تحديد النص").performClick()
+            preview.viewTreeObserver.javaClass.getDeclaredMethod("dispatchOnWindowFocusChange", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(preview.viewTreeObserver, true)
+            looper.idle()
+            assertEquals(0, selectable.selectionStart)
+            assertEquals(selectable.length(), selectable.selectionEnd)
+            assertTrue(previewCopySelection.isShown)
+            val outsideWhileSelecting = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
+            try { preview.dispatchTouchEvent(outsideWhileSelecting) } finally { outsideWhileSelecting.recycle() }
+            assertSame(preview, field("inlineView"))
+            selectionAction(preview, "Done selecting", "إنهاء التحديد").performClick()
+            assertFalse(previewCopySelection.isShown)
             assertTrue(selectable.performLongClick())
             assertTrue(selectable.isFocusableInTouchMode)
             android.text.Selection.setSelection(selection, 0, 6)
