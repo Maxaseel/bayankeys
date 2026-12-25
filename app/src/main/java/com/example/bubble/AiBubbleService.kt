@@ -10,6 +10,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.content.pm.ActivityInfo
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
@@ -40,6 +41,8 @@ import android.text.Selection
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.URLSpan
+import android.text.util.Linkify
 import android.text.style.ForegroundColorSpan
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -125,6 +128,7 @@ private const val DRAG_LENS_SIZE_DP = 40
 
 
 private const val CAPTURE_FLASH_MS = 260L
+private const val CAPTURE_HOLD_MS = 500L
 
 class AiBubbleService : AccessibilityService() {
     private val app get() = application as BayanApplication
@@ -179,17 +183,14 @@ class AiBubbleService : AccessibilityService() {
             startEditorFocusPulse()
         } else if (!focused) stopEditorFocusPulse()
     }
-    private var dragPreviewQueued = false
-    private var lastDragRead = 0L
+    private var captureReady = false
     private var lastLensDiagnostic: String? = null
     private val ocrPreferences by lazy { OcrPreferences(this) }
     private val ocrMutex = Mutex()
     private var ocrWork: Job? = null
     private val windowEpoch = MutableStateFlow(0L)
     private val updateDragPreview = Runnable {
-        dragPreviewQueued = false
         if (draggingBubble) {
-            lastDragRead = SystemClock.uptimeMillis()
             val target = runCatching { targetAt(dragX, dragY) }.getOrNull()
             val hit = runCatching { target?.root?.bubbleHitAt(dragX, dragY) }.getOrNull()
             dragMode = if (hit == BubbleHit.Blocked) BubbleDragMode.BLOCKED else BubbleDragMode.LENS
@@ -202,18 +203,22 @@ class AiBubbleService : AccessibilityService() {
                     lastLensDiagnostic = state
                 }
             }
-            dragLens?.searching = dragMode != BubbleDragMode.BLOCKED && dragLens?.previewText == null
+            captureReady = target != null && hit != null && hit != BubbleHit.Blocked
+            dragLens?.captureReady = captureReady
             updateLensLabel()
         }
     }
 
-    private fun queueDragPreview() {
-        if (dragPreviewQueued) return
-        val view = dragLens ?: return
-        dragPreviewQueued = true
-        if (chatBadge.first) {
-            view.postOnAnimationDelayed(updateDragPreview, (lastDragRead + 60L - SystemClock.uptimeMillis()).coerceAtLeast(0L))
-        } else view.postOnAnimation(updateDragPreview)
+    private fun waitForCaptureHold() {
+        captureReady = false
+        dragLens?.apply {
+            this.captureReady = false
+            previewText = null
+        }
+        dragMode = BubbleDragMode.LENS
+        updateLensLabel()
+        handler.removeCallbacks(updateDragPreview)
+        handler.postDelayed(updateDragPreview, CAPTURE_HOLD_MS)
     }
 
     private var lastFrame: Rect? = null
@@ -367,8 +372,7 @@ class AiBubbleService : AccessibilityService() {
         else if (windowChanged) {
             scheduleGeometryUpdate()
             if (draggingBubble) {
-                dragLens?.previewText = null
-                queueDragPreview()
+                waitForCaptureHold()
             }
         }
         val focusChanged = event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
@@ -533,8 +537,6 @@ class AiBubbleService : AccessibilityService() {
         }
         val lens = DragLensView(this).apply {
             alpha = handle.alpha
-            animateSearch = animationsAllowed()
-            searching = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         if (runCatching { wm.addView(lens, params) }.isFailure) return false
@@ -558,8 +560,7 @@ class AiBubbleService : AccessibilityService() {
         val lens = dragLens ?: return
         dragLens = null
         dragFrame = null
-        lens.removeCallbacks(updateDragPreview)
-        dragPreviewQueued = false
+        handler.removeCallbacks(updateDragPreview)
         runCatching { wm.removeViewImmediate(lens) }
     }
 
@@ -576,6 +577,9 @@ class AiBubbleService : AccessibilityService() {
     private fun makeDragListener(): View.OnTouchListener {
         var downX = 0f
         var downY = 0f
+        var holdX = 0f
+        var holdY = 0f
+        var needsHold = true
         // Small finger movements while holding should not turn a long press into a drag.
         val touchSlop = maxOf(ViewConfiguration.get(this).scaledTouchSlop.toFloat(), dp(12).toFloat())
         return View.OnTouchListener { v, event ->
@@ -587,6 +591,7 @@ class AiBubbleService : AccessibilityService() {
                     stopEditorFocusPulse()
                     downX = event.rawX
                     downY = event.rawY
+                    needsHold = true
                     dragMode = BubbleDragMode.LENS
                     activeDragPointer = event.getPointerId(0)
                     v.isPressed = true
@@ -618,8 +623,12 @@ class AiBubbleService : AccessibilityService() {
                         val progress = ((distance - touchSlop) / dp(24).coerceAtLeast(1)).coerceIn(0f, 1f)
                         dragProgress = maxOf(dragProgress, progress)
                         placeDraggedHandle(event.rawX.toInt(), event.rawY.toInt())
-                        // Coalesce touch samples, but read before the next draw even while moving.
-                        queueDragPreview()
+                        if (needsHold || kotlin.math.hypot(event.rawX - holdX, event.rawY - holdY) > dp(6)) {
+                            holdX = event.rawX
+                            holdY = event.rawY
+                            needsHold = false
+                            waitForCaptureHold()
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -630,9 +639,10 @@ class AiBubbleService : AccessibilityService() {
                     // Capture and dock from the lens position the user saw before lifting.
                     val dropX = dragX
                     val dropY = dragY
+                    val shouldCapture = captureReady
                     endDrag()
                     if (validDrop) {
-                        val captured = inspectDrop(dropX, dropY)
+                        val captured = shouldCapture && inspectDrop(dropX, dropY)
                         snapToEdge(dropX, dropY, captured, frame = releaseFrame)
                     } else if (wasDragging) {
                         styleBubble(screenFrame = releaseFrame)
@@ -729,11 +739,10 @@ class AiBubbleService : AccessibilityService() {
         var settleScale = 1f
             set(value) { field = value; invalidate() }
 
-        var searching = false
+        var captureReady = false
             set(value) {
                 if (field != value) { field = value; invalidate() }
             }
-        var animateSearch = true
 
         fun placeLens(x: Int, y: Int, size: Int) {
             if (lensX == x && lensY == y && lensSize == size) return
@@ -795,12 +804,10 @@ class AiBubbleService : AccessibilityService() {
             lensPaint.color = ColorUtils.blendARGB(lensColor, Color.WHITE, .72f)
             canvas.drawCircle(cx, cy, radius - size * .045f, lensPaint)
 
-            if (searching && !lensBlocked) {
-                val angle = if (animateSearch) (android.os.SystemClock.uptimeMillis() % 1200L) * .3f else -90f
+            if (captureReady && !lensBlocked) {
                 lensPaint.strokeWidth = size * .055f
                 lensPaint.color = Color.WHITE
-                canvas.drawArc(-radius, -radius, radius, radius, angle, 90f, false, lensPaint)
-                if (animateSearch && isAttachedToWindow) postInvalidateOnAnimation()
+                canvas.drawCircle(cx, cy, radius + size * .08f, lensPaint)
             }
             if (lensBlocked) {
                 lensPaint.strokeWidth = size * .055f
@@ -845,7 +852,6 @@ class AiBubbleService : AccessibilityService() {
         activeDragPointer = MotionEvent.INVALID_POINTER_ID
         bubble?.isPressed = false
         stopDragAnalysis()
-        dragLens?.searching = false
         if (draggingBubble) state = OverlayState.DOCKED
     }
 
@@ -935,9 +941,9 @@ class AiBubbleService : AccessibilityService() {
     }
 
     private fun stopDragAnalysis() {
-        dragLens?.removeCallbacks(updateDragPreview)
-        dragPreviewQueued = false
-        lastDragRead = 0L
+        handler.removeCallbacks(updateDragPreview)
+        captureReady = false
+        dragLens?.captureReady = false
         dragLens?.previewText = null
         lastLensDiagnostic = null
         restoreBubbleOpacity()
@@ -1222,6 +1228,7 @@ class AiBubbleService : AccessibilityService() {
                     else source.text
                 if (!toolLoading) {
                     enableTextSelection(this, source.packageName, focusOnLongPress = true)
+                    enableWebLinks(this)
                     setOnClickListener { if (inlineView === this@preview) openPanel(source) }
                 }
                 measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -1435,6 +1442,57 @@ class AiBubbleService : AccessibilityService() {
         var onSelectionChanged: ((Boolean) -> Unit)? = null
         var selectionMode: ActionMode? = null
         var focusOnlyOnLongPress = false
+        private var pressedLink: URLSpan? = null
+        private var downX = 0f
+        private var downY = 0f
+
+        private fun linkAt(x: Float, y: Float): URLSpan? {
+            val layout = layout ?: return null
+            val value = text as? Spanned ?: return null
+            val px = x - totalPaddingLeft + scrollX
+            val py = y - totalPaddingTop + scrollY
+            if (py < 0 || py >= layout.height) return null
+            val line = layout.getLineForVertical(py.toInt())
+            if (px < layout.getLineLeft(line) || px > layout.getLineRight(line)) return null
+            val offset = layout.getOffsetForHorizontal(line, px)
+            return value.getSpans(offset, offset, URLSpan::class.java).firstOrNull {
+                offset >= value.getSpanStart(it) && offset < value.getSpanEnd(it)
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pressedLink = linkAt(event.x, event.y)
+                    downX = event.x
+                    downY = event.y
+                    if (pressedLink != null) {
+                        super.onTouchEvent(event)
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val slop = ViewConfiguration.get(context).scaledTouchSlop
+                    if (kotlin.math.hypot(event.x - downX, event.y - downY) > slop) pressedLink = null
+                }
+                MotionEvent.ACTION_CANCEL -> pressedLink = null
+                MotionEvent.ACTION_UP -> {
+                    val link = pressedLink
+                    pressedLink = null
+                    if (link != null && linkAt(event.x, event.y) === link &&
+                        event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
+                        selectedText() == null
+                    ) {
+                        val cancel = MotionEvent.obtain(event)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        try { super.onTouchEvent(cancel) } finally { cancel.recycle() }
+                        link.onClick(this)
+                        return true
+                    }
+                }
+            }
+            return super.onTouchEvent(event)
+        }
 
         override fun onSelectionChanged(selStart: Int, selEnd: Int) {
             super.onSelectionChanged(selStart, selEnd)
@@ -1449,10 +1507,37 @@ class AiBubbleService : AccessibilityService() {
         }
 
         override fun performLongClick(): Boolean {
+            pressedLink = null
             val prepare = prepareSelection
             if (prepare != null && !hasWindowFocus()) return prepare { super.performLongClick() }
             return super.performLongClick()
         }
+    }
+
+    /** Web links retain selection behavior and launch only in response to a user tap. */
+    private fun enableWebLinks(view: SelectableTextView) {
+        val value = SpannableStringBuilder(view.text)
+        Linkify.addLinks(value, Linkify.WEB_URLS)
+        value.getSpans(0, value.length, URLSpan::class.java).forEach { span ->
+            val start = value.getSpanStart(span)
+            val end = value.getSpanEnd(span)
+            val flags = value.getSpanFlags(span)
+            val url = span.url
+            value.removeSpan(span)
+            value.setSpan(object : URLSpan(url) {
+                override fun onClick(widget: View) {
+                    val uri = runCatching { Uri.parse(url) }.getOrNull()
+                    if (uri == null || uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank()) return
+                    val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (runCatching { startActivity(intent) }.isFailure) {
+                        notifyUser(wording("تعذّر فتح الرابط.", "Could not open link."))
+                    }
+                }
+            }, start, end, flags)
+        }
+        view.setLinkTextColor(0xFF3187F4.toInt())
+        view.setText(value, TextView.BufferType.SPANNABLE)
     }
 
     private class ShimmerTextView(context: Context) : SelectableTextView(context) {
@@ -2008,7 +2093,6 @@ class AiBubbleService : AccessibilityService() {
             contentDescription = wording("تحدث", "Speak")
             setOnClickListener { requestInput(true) }
         }
-        header.addView(mic(), LinearLayout.LayoutParams(dp(48), dp(48)))
         header.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_lens_minimize)
             imageTintList = ColorStateList.valueOf(0xFF53D8AA.toInt())
@@ -2767,7 +2851,7 @@ class AiBubbleService : AccessibilityService() {
                     showToolResult(item, result, regenerate = {
                         capture = item
                         runTool(action, language, bot)
-                    }, comparison = false)
+                    }, comparison = false, translation = true)
                 } else showToolResult(item, result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2809,7 +2893,7 @@ class AiBubbleService : AccessibilityService() {
 
     private fun showToolResult(
         item: BubbleCapture, result: String, regenerate: (() -> Unit)? = null,
-        comparison: Boolean = regenerate != null
+        comparison: Boolean = regenerate != null, translation: Boolean = false
     ) {
         closeInline()
         val frame = screen()
@@ -2846,7 +2930,7 @@ class AiBubbleService : AccessibilityService() {
             } else notifyUser(wording("تغيّر الحقل. يمكنك نسخ النتيجة.", "The field changed. You can copy the result."))
         }
         fun addText(value: CharSequence) {
-            content.addView(SelectableTextView(this).apply {
+            val selectable = SelectableTextView(this).apply {
                 textSize = 16f
                 bindAppearance {
                     setTextColor(this@AiBubbleService.textColor)
@@ -2855,10 +2939,13 @@ class AiBubbleService : AccessibilityService() {
                 gravity = Gravity.CENTER
                 text = value
                 enableTextSelection(this, item.packageName)
+                enableWebLinks(this)
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
                 setPadding(dp(8), dp(5), dp(8), dp(5))
-            }, LinearLayout.LayoutParams(-1, -2))
+            }
+            content.addView(selectable, LinearLayout.LayoutParams(-1, -2))
+            addSelectionActions(content, selectable, item.packageName)
         }
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2876,7 +2963,7 @@ class AiBubbleService : AccessibilityService() {
         }
         if (item.canApply) addControl(com.example.R.drawable.ic_bubble_apply, wording("تطبيق", "Apply"), ::applyResult)
         if (regenerate != null) addControl(com.example.R.drawable.ic_output_refresh, wording("إعادة إنشاء", "Regenerate"), regenerate)
-        addControl(com.example.R.drawable.ic_archive_copy, wording("نسخ", "Copy")) { copy(result, item.packageName) }
+        if (!translation) addControl(com.example.R.drawable.ic_archive_copy, wording("نسخ", "Copy")) { copy(result, item.packageName) }
         if (comparison && regenerate != null && item.canApply) {
             addControl(com.example.R.drawable.ic_bubble_gradual, wording("لصق تدريجي", "Gradual paste")) {
                 pasteResultGradually(item, result)
@@ -2887,7 +2974,18 @@ class AiBubbleService : AccessibilityService() {
         card.addView(divider, LinearLayout.LayoutParams(0, dp(1).coerceAtLeast(1)))
         val actionScroll = centeredLensActions(controls)
         card.addView(actionScroll, LinearLayout.LayoutParams(-1, dp(48)))
-        if (!comparison) {
+        if (translation) {
+            fun section(title: String, copyLabel: String, value: String, original: Boolean) {
+                content.addView(LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(textView(title, 14, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(button(copyLabel) { copy(value, item.packageName, original) })
+                }, LinearLayout.LayoutParams(-1, -2))
+                addText(value)
+            }
+            section(wording("الترجمة", "Translation"), wording("نسخ الترجمة", "Copy translation"), result, false)
+            section(wording("النص الأصلي", "Original text"), wording("نسخ الأصل", "Copy original"), item.text, true)
+        } else if (!comparison) {
             addText(result)
         } else {
             // Bound the keyboard's quadratic word diff before running it on the overlay thread.
@@ -3011,6 +3109,7 @@ class AiBubbleService : AccessibilityService() {
             }
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             enableTextSelection(this, item.packageName) { panel }
+            enableWebLinks(this)
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
             setPadding(dp(12), dp(10), dp(12), dp(10))
             maxLines = 2

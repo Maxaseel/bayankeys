@@ -139,6 +139,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
@@ -350,6 +351,8 @@ fun BayanKeyboardView(
     botGroups: List<com.example.data.model.BotGroupItem> = emptyList(),
     isPreviewMode: Boolean = false,
     onKeyText: (String) -> Unit,
+    onGlideWord: (String) -> Unit = {},
+    glideAllowed: Boolean = true,
     onBackspace: () -> Unit,
     onShiftToggle: () -> Unit,
     onSymbolsToggle: (String) -> Unit,
@@ -652,6 +655,8 @@ fun BayanKeyboardView(
                     val oneHanded = sizeConfig.oneHandedMode != OneHandedMode.OFF &&
                         state.layer != KeyboardLayer.NUMPAD &&
                         !isPreviewMode
+                    val glideBounds = remember(rows) { mutableMapOf<Int, Pair<Rect, String>>() }
+                    var glideOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
 
                     Row(
                         modifier = Modifier
@@ -677,7 +682,39 @@ fun BayanKeyboardView(
                         }
 
                         Column(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
+                                .onGloballyPositioned { glideOrigin = it.positionInWindow() }
+                                .pointerInput(rows, sizeConfig.glideTyping, glideAllowed, isPreviewMode, state.layer) {
+                                    if (sizeConfig.glideTyping && glideAllowed && !isPreviewMode && state.layer == KeyboardLayer.LETTERS) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                            fun keyAt(position: androidx.compose.ui.geometry.Offset): String? =
+                                                glideBounds.values.firstOrNull { it.first.contains(position + glideOrigin) }?.second
+                                            val first = keyAt(down.position)
+                                            if (first != null) {
+                                                val keys = StringBuilder(first)
+                                                var active = false
+                                                var invalid = false
+                                                while (true) {
+                                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (event.changes.any { it.id != down.id && it.pressed }) { invalid = true; break }
+                                                    val key = keyAt(change.position)
+                                                    if (!active && change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) invalid = true
+                                                    if (!invalid && key != null && key != keys.last().toString()) {
+                                                        if (keys.length < 64) keys.append(key)
+                                                        active = true
+                                                    }
+                                                    if (active) change.consume()
+                                                    if (!change.pressed) {
+                                                        if (active && !invalid && keys.length >= 2) onGlideWord(keys.toString())
+                                                        break
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
                             verticalArrangement = Arrangement.spacedBy(if (isPreviewMode) 4.dp else 6.dp)
                         ) {
                             val splitActive = sizeConfig.splitKeyboard &&
@@ -735,7 +772,12 @@ fun BayanKeyboardView(
                                                 else -> keyFontSp
                                             },
                                             isPreviewMode = isPreviewMode,
-                                            modifier = Modifier.weight(spec.weight),
+                                            modifier = Modifier.weight(spec.weight).onGloballyPositioned {
+                                                val key = rowIndex * 100 + keyIdx
+                                                if (spec.kind == KeyKind.CHARACTER && spec.output.length == 1 && spec.output[0].isLetter()) {
+                                                    glideBounds[key] = it.boundsInWindow() to spec.output
+                                                } else glideBounds.remove(key)
+                                            },
                                             onTap = {
                                                 commaQuickActionsOpen = false
                                                 performHaptic()

@@ -172,6 +172,23 @@ class QuickToolsToolbarTest {
         assertFalse(SettingsRepository(context).sizeConfigFlow.first().quickToolsExpanded)
     }
 
+    @Test fun glideTypingSettingPersistsAndRestoresFromSettingsBackup() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val settings = SettingsRepository(context)
+        val original = settings.sizeConfigFlow.first().glideTyping
+        try {
+            settings.updateSizeConfig { it.copy(glideTyping = false) }
+            assertFalse(SettingsRepository(context).sizeConfigFlow.first().glideTyping)
+            val backup = settings.exportSettingsJson(JSONObject())
+            settings.updateSizeConfig { it.copy(glideTyping = true) }
+            assertTrue(SettingsRepository(context).sizeConfigFlow.first().glideTyping)
+            settings.importSettingsJson(backup)
+            assertFalse(SettingsRepository(context).sizeConfigFlow.first().glideTyping)
+        } finally {
+            settings.updateSizeConfig { it.copy(glideTyping = original) }
+        }
+    }
+
     @Test fun arabicSecondRowDragPreservesPhysicalAndSavedOrder() {
         var toolbar by mutableStateOf(ToolbarVisibilityConfig(order = listOf(ToolbarAction.CLIPBOARD, ToolbarAction.TOOL_COPY, ToolbarAction.TOOL_PASTE)))
         var order by mutableStateOf(emptyList<String>())

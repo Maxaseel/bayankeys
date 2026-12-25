@@ -62,6 +62,7 @@ internal fun KeyboardSettingsGrid(
         SettingsShortcut(pick(isAr, "الصف الرقمي", "Number row"), Icons.Rounded.Pin, size.showNumberRow) { onUpdateSize { it.copy(showNumberRow = !it.showNumberRow) } },
         SettingsShortcut(pick(isAr, "حدود المفاتيح", "Key borders"), Icons.Rounded.BorderAll, theme.showKeyBorders, onToggleBorders),
         SettingsShortcut(pick(isAr, "الاقتراحات", "Suggestions"), Icons.Rounded.Lightbulb, size.showSuggestions) { onUpdateSize { it.copy(showSuggestions = !it.showSuggestions) } },
+        SettingsShortcut(pick(isAr, "الكتابة بالسحب", "Glide typing"), Icons.Rounded.Edit, size.glideTyping) { onUpdateSize { it.copy(glideTyping = !it.glideTyping) } },
         SettingsShortcut(pick(isAr, "البحث في الحافظة", "Search clipboard"), Icons.Rounded.Search, action = onSearchClipboard),
         SettingsShortcut(pick(isAr, "التصحيح التلقائي", "Auto correct"), Icons.Rounded.Spellcheck, size.autoCorrectEnabled) { onUpdateSize { it.copy(autoCorrectEnabled = !it.autoCorrectEnabled) } },
         SettingsShortcut(pick(isAr, "لوحة مقسمة", "Split keyboard"), Icons.Rounded.ViewColumn, size.splitKeyboard) { onUpdateSize { it.copy(splitKeyboard = !it.splitKeyboard) } },

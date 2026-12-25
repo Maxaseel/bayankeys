@@ -52,6 +52,8 @@ class ImportedDictionaryTest {
             repository.addCustomWord("hero", KeyboardLanguage.ENGLISH)
             val suggestions = repository.getSuggestions("he", null, KeyboardLanguage.ENGLISH, listOf(KeyboardLanguage.ENGLISH), false)
             assertTrue(suggestions.any { it.text == "hello" && !it.isLearned })
+            assertEquals("hello", repository.glideCandidates("helo", KeyboardLanguage.ENGLISH).first())
+            assertTrue(repository.glideCandidates("helo", KeyboardLanguage.ARABIC).isEmpty())
             assertTrue(suggestions.any { it.text == "help" && !it.isLearned })
             assertTrue(suggestions.any { it.text == "hero" && it.isLearned })
             assertTrue(ImportedDictionaryStore(context).dictionaries.value.any { it.id == imported.id })

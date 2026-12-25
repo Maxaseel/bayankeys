@@ -1,6 +1,8 @@
 package com.example
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -23,6 +25,47 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class KeyboardVariantGestureTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun shortSwipeAcrossLettersDoesNotTapTheStartingKey() {
+        var typed = ""
+        var glide = ""
+        var allowed by androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                BayanKeyboardView(
+                    state = KeyboardUiState(activeLanguage = KeyboardLanguage.ENGLISH),
+                    themeConfig = KeyboardThemeConfig(), sizeConfig = KeyboardSizeConfig(),
+                    clipboardItems = emptyList(), onKeyText = { typed += it }, onGlideWord = { glide = it },
+                    glideAllowed = allowed,
+                    onBackspace = {}, onShiftToggle = {}, onSymbolsToggle = {}, onSwitchLanguage = {},
+                    onEnter = {}, onSuggestionClick = {}, onProofreadClick = {}, onTranslateClick = {},
+                    onUndoAiClick = {}, onSelectTranslateTarget = {}, onPanelChange = {},
+                    onClipboardPaste = {}, onClipboardPinToggle = {}, onClipboardDelete = {}, onOpenSettings = {}
+                )
+            }
+        }
+        val origin = compose.onRoot().fetchSemanticsNode().boundsInRoot.topLeft
+        val keys = listOf("h", "e", "l", "o").map {
+            compose.onNodeWithTag("keyboard_variant_key_$it").fetchSemanticsNode().boundsInRoot.center - origin
+        }
+        compose.onRoot().performTouchInput {
+            down(keys[0])
+            keys.drop(1).forEach { moveTo(it, delayMillis = 35) }
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals("", typed)
+            assertEquals("helo", glide)
+            glide = ""
+            allowed = false
+        }
+        compose.onRoot().performTouchInput {
+            down(keys[0])
+            keys.drop(1).forEach { moveTo(it, delayMillis = 35) }
+            up()
+        }
+        compose.runOnIdle { assertEquals("", glide) }
+    }
 
     private fun keyboard(language: KeyboardLanguage, onText: (String) -> Unit) {
         compose.setContent {

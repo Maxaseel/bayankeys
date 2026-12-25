@@ -1274,6 +1274,11 @@ fun ThemeStudioScreen(
                                         checked = sizeConfig.showSuggestions,
                                         onCheckedChange = { c -> onUpdateSizeConfig { it.copy(showSuggestions = c) } }
                                     )
+                                    SettingToggleRow(
+                                        label = pick(isAr, "الكتابة بالسحب", "Glide typing"),
+                                        checked = sizeConfig.glideTyping,
+                                        onCheckedChange = { c -> onUpdateSizeConfig { it.copy(glideTyping = c) } }
+                                    )
                                     if (sizeConfig.showNumberRow) {
                                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Text(

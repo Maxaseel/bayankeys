@@ -262,6 +262,14 @@ class BayanInputMethodService :
     private var statusJob: Job? = null
     private var aiGenerationJob: Job? = null
     private var suggestionJob: Job? = null
+    private var glideJob: Job? = null
+    private var glideGeneration = 0L
+
+    private fun cancelGlide() {
+        glideGeneration++
+        glideJob?.cancel()
+        glideJob = null
+    }
     private var gradualPasteJob: Job? = null
     private var speechRecognizer: SpeechRecognizer? = null
 
@@ -495,6 +503,8 @@ class BayanInputMethodService :
                     botGroups = botGroups.filter { it.isVisible },
                     isPreviewMode = false,
                     onKeyText = ::handleTextInput,
+                    onGlideWord = ::handleGlideWord,
+                    glideAllowed = !isProtectedEditor() && !isDecorationActive() && !currentInputEditorInfo.isTermuxTerminal(),
                     onCommitEmoji = { emoji ->
                         recordEditorUndoSnapshot()
                         commitAndResetComposing(emoji)
@@ -639,6 +649,7 @@ class BayanInputMethodService :
 
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        cancelGlide()
         scheduleVaultRelock()
         val request = vaultRequest
         if (request == null && !restarting) {
@@ -744,11 +755,13 @@ class BayanInputMethodService :
             }
         }
         if (oldSelStart != newSelStart || oldSelEnd != newSelEnd) {
+            cancelGlide()
             refreshSuggestions()
         }
     }
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        cancelGlide()
         editorVisible = false
         vaultSession.leave()
         stopVoiceListening()
@@ -854,7 +867,38 @@ class BayanInputMethodService :
         refreshSuggestions()
     }
 
+    private fun handleGlideWord(path: String) {
+        cancelGlide()
+        if (!sizeConfig.glideTyping || isProtectedEditor() || isDecorationActive() ||
+            currentInputEditorInfo.isTermuxTerminal() || keyboardState.value.panel != KeyboardPanel.KEYS
+        ) return
+        val connection = currentInputConnection ?: return
+        val language = keyboardState.value.activeLanguage
+        val generation = glideGeneration
+        glideJob = serviceScope.launch {
+            val candidates = repository.glideCandidates(path, language)
+            if (generation != glideGeneration || currentInputConnection !== connection || !editorVisible ||
+                isProtectedEditor() || !sizeConfig.glideTyping || keyboardState.value.activeLanguage != language ||
+                keyboardState.value.panel != KeyboardPanel.KEYS
+            ) return@launch
+            val word = candidates.firstOrNull()
+            if (word == null) {
+                showTransientStatus(if (language == KeyboardLanguage.ARABIC) "لم تُعثر كلمة؛ جرّب الكتابة العادية" else "No word found; type it normally", isError = false)
+                return@launch
+            }
+            val state = keyboardState.value
+            val output = when {
+                state.isCapsLocked -> word.uppercase()
+                state.isShifted && language != KeyboardLanguage.ARABIC -> word.replaceFirstChar { it.titlecase() }
+                else -> word
+            }
+            applySuggestion(SuggestionCandidate(text = output, replacesComposing = false))
+            releaseOneShotShift()
+        }
+    }
+
     private fun handleTextInput(text: String) {
+        cancelGlide()
         if (keyboardState.value.panel == KeyboardPanel.CLIPBOARD && keyboardState.value.isClipboardSearchVisible) {
             keyboardState.value = keyboardState.value.copy(
                 clipboardSearchQuery = keyboardState.value.clipboardSearchQuery + text
@@ -923,6 +967,7 @@ class BayanInputMethodService :
     }
 
     private fun handleBackspace() {
+        cancelGlide()
         if (keyboardState.value.panel == KeyboardPanel.CLIPBOARD && keyboardState.value.isClipboardSearchVisible) {
             val query = keyboardState.value.clipboardSearchQuery
             if (query.isNotEmpty()) {

@@ -234,6 +234,7 @@ class SettingsRepository(private val context: Context) {
         val INCOGNITO_MODE = booleanPreferencesKey("incognito_mode")
         val AUTO_CORRECT_ENABLED = booleanPreferencesKey("auto_correct_enabled")
         val SHOW_SUGGESTIONS = booleanPreferencesKey("show_suggestions")
+        val GLIDE_TYPING = booleanPreferencesKey("glide_typing")
 
         // Languages
         val ENABLED_LANGUAGES = stringPreferencesKey("enabled_languages")
@@ -423,7 +424,8 @@ class SettingsRepository(private val context: Context) {
             splitKeyboard = prefs[Keys.SPLIT_KEYBOARD] ?: false,
             incognitoMode = prefs[Keys.INCOGNITO_MODE] ?: false,
             autoCorrectEnabled = prefs[Keys.AUTO_CORRECT_ENABLED] ?: false,
-            showSuggestions = prefs[Keys.SHOW_SUGGESTIONS] ?: true
+            showSuggestions = prefs[Keys.SHOW_SUGGESTIONS] ?: true,
+            glideTyping = prefs[Keys.GLIDE_TYPING] ?: true
         )
     }
 
@@ -970,6 +972,7 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.INCOGNITO_MODE] = next.incognitoMode
             prefs[Keys.AUTO_CORRECT_ENABLED] = next.autoCorrectEnabled
             prefs[Keys.SHOW_SUGGESTIONS] = next.showSuggestions
+            prefs[Keys.GLIDE_TYPING] = next.glideTyping
         }
     }
 
@@ -1338,7 +1341,7 @@ class SettingsRepository(private val context: Context) {
         Keys.USER_KEYBOARD_THEMES, Keys.KEYBOARD_PROFILES, Keys.IMPORTED_FONTS)) + setOf(
         Keys.HEIGHT_SCALE, Keys.FONT_SCALE, Keys.BOTTOM_PADDING, Keys.TOOLBAR_ICON_SCALE, Keys.TOOLBAR_BUTTON_STYLE,
         Keys.QUICK_TOOLS_SECOND_ROW, Keys.QUICK_TOOLS_EXPANDED, Keys.SHOW_NUMBER_ROW, Keys.NUMBER_ROW_STYLE,
-        Keys.SHOW_SUGGESTIONS, Keys.AUTO_CORRECT_ENABLED, Keys.HAPTIC_FEEDBACK, Keys.SOUND_FEEDBACK,
+        Keys.SHOW_SUGGESTIONS, Keys.GLIDE_TYPING, Keys.AUTO_CORRECT_ENABLED, Keys.HAPTIC_FEEDBACK, Keys.SOUND_FEEDBACK,
         Keys.AUTO_CAPITALIZE, Keys.AUTO_SWITCH_LANG, Keys.LEARNING_ENABLED, Keys.ONE_HANDED_MODE, Keys.SPLIT_KEYBOARD,
         Keys.ENABLED_LANGUAGES, Keys.ACTIVE_LANGUAGE, Keys.TB_ORDER, Keys.TB_HIDDEN, Keys.TB_VISIBILITY_V2,
         Keys.TB_HIDDEN_CONTROLS, Keys.TB_ICON_OVERRIDES, Keys.TB_SHOW_PROOFREAD, Keys.TB_SHOW_BOTS,

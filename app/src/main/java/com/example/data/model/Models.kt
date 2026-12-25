@@ -866,7 +866,8 @@ data class KeyboardSizeConfig(
     val splitKeyboard: Boolean = false,
     val incognitoMode: Boolean = false,
     val autoCorrectEnabled: Boolean = false,
-    val showSuggestions: Boolean = true
+    val showSuggestions: Boolean = true,
+    val glideTyping: Boolean = true
 )
 
 data class AiProviderConfig(

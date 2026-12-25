@@ -460,19 +460,21 @@ class BubbleSizeOverlayTest {
             Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
             val preview = lens.javaClass.getDeclaredMethod("getPreviewText").apply { isAccessible = true }
             val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
-            touch(MotionEvent.ACTION_MOVE, end)
-            mainLooper.idleFor(Duration.ofMillis(32))
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            mainLooper.idleFor(Duration.ofMillis(499))
+            assertNull(preview.invoke(lens))
+            mainLooper.idleFor(Duration.ofMillis(1))
             assertEquals("Target line", preview.invoke(lens))
             assertNull(field("inlineView").get(service))
             assertNull(field("captureFlash").get(service))
 
             node.isPassword = true
-            touch(MotionEvent.ACTION_MOVE, end)
-            mainLooper.idleFor(Duration.ofMillis(32))
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            mainLooper.idleFor(Duration.ofMillis(500))
             assertNull(preview.invoke(lens))
             node.isPassword = false
-            touch(MotionEvent.ACTION_MOVE, end)
-            mainLooper.idleFor(Duration.ofMillis(32))
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+            mainLooper.idleFor(Duration.ofMillis(500))
             assertEquals("Target line", preview.invoke(lens))
 
             // A release sample at the top of the screen must not move the visible lens.
@@ -537,14 +539,17 @@ class BubbleSizeOverlayTest {
             assertNull(field("inlineView").get(service))
             assertSame(view, viewField.get(service))
 
-            Shadow.extract<ShadowAccessibilityService>(service).setWindows(emptyList())
+            node.setBoundsInScreen(frame)
             touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
             touch(MotionEvent.ACTION_MOVE, frame.left + 30f)
-            touch(MotionEvent.ACTION_UP, frame.left + 30f)
+            mainLooper.idleFor(Duration.ofMillis(500))
+            touch(MotionEvent.ACTION_MOVE, frame.left + 50f)
+            touch(MotionEvent.ACTION_UP, frame.left + 50f)
+            assertNull(field("inlineView").get(service))
             assertNull(field("captureFlash").get(service))
             assertEquals(140L, (field("dockAnimation").get(service) as android.animation.ValueAnimator).duration)
             (field("dockAnimation").get(service) as android.animation.ValueAnimator).end()
-            Shadow.extract<ShadowAccessibilityService>(service).setWindows(listOf(window))
+            node.setBoundsInScreen(target)
 
             val beforeCancel = listOf(params.x, params.y, params.width, params.height)
             touch(MotionEvent.ACTION_DOWN, params.x + tabWidth / 2f)
@@ -636,6 +641,7 @@ class BubbleSizeOverlayTest {
                 val lens = field("dragLens").get(service) as View
                 val lensY = lens.javaClass.getDeclaredField("lensY").apply { isAccessible = true }
                 val canvasY = (lens.layoutParams as WindowManager.LayoutParams).y
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
                 touch(MotionEvent.ACTION_UP, releaseX, frame.top.toFloat())
                 val animator = field("dockAnimation").get(service) as android.animation.ValueAnimator
                 assertEquals(beforeRelease, canvasY + lensY.getInt(lens))
@@ -947,10 +953,10 @@ class BubbleSizeOverlayTest {
             val item = checkNotNull(root.captureEditor())
             var regenerated = false
             service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java,
-                String::class.java, Function0::class.java, Boolean::class.javaPrimitiveType)
-                .apply { isAccessible = true }.invoke(service, item, "there", { regenerated = true }, true)
+                String::class.java, Function0::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(service, item, "there", { regenerated = true }, true, false)
             val card = field("inlineView") as View
-            val scroll = views(card).filterIsInstance<android.widget.HorizontalScrollView>().single()
+            val scroll = views(card).filterIsInstance<android.widget.HorizontalScrollView>().single { it.parent === card }
             val icons = views(scroll).filterIsInstance<android.widget.ImageButton>()
             fun icon(en: String, ar: String) = icons.single { it.contentDescription.toString() in setOf(en, ar) }
             assertEquals(4, icons.size)
@@ -1201,6 +1207,99 @@ class BubbleSizeOverlayTest {
         } finally { controller.destroy() }
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun webLinksOpenFromPreviewAndResultWhileTextSelectionRemainsAvailable() {
+        BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
+        val controller = Robolectric.buildService(AiBubbleService::class.java).create()
+        val service = controller.get()
+        fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(service)
+        fun layout(card: View) {
+            val params = card.layoutParams as WindowManager.LayoutParams
+            card.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(params.height, View.MeasureSpec.EXACTLY))
+            card.layout(0, 0, params.width, params.height)
+        }
+        fun tapLink(view: TextView, expectedUrl: String) {
+            val content = view.text as android.text.Spanned
+            val span = content.getSpans(0, content.length, android.text.style.URLSpan::class.java).single()
+            assertEquals(expectedUrl, span.url)
+            assertEquals(0xFF3187F4.toInt(), view.linkTextColors.defaultColor)
+            val offset = content.getSpanStart(span) + 4
+            val line = view.layout.getLineForOffset(offset)
+            val x = (view.layout.getPrimaryHorizontal(offset) + view.layout.getPrimaryHorizontal(offset + 1)) / 2 +
+                view.totalPaddingLeft - view.scrollX
+            val y = (view.layout.getLineTop(line) + view.layout.getLineBottom(line)) / 2f +
+                view.totalPaddingTop - view.scrollY
+            val linkMethod = Class.forName("com.example.bubble.AiBubbleService\$SelectableTextView")
+                .getDeclaredMethod("linkAt", Float::class.javaPrimitiveType, Float::class.javaPrimitiveType).apply { isAccessible = true }
+            assertSame("Link hit at $x,$y, layout=${view.layout.width}x${view.layout.height}, " +
+                "line=$line bounds=${view.layout.getLineLeft(line)}..${view.layout.getLineRight(line)} " +
+                "offset=${view.layout.getOffsetForHorizontal(line, x - view.totalPaddingLeft + view.scrollX)} " +
+                "span=${content.getSpanStart(span)}..${content.getSpanEnd(span)} padding=${view.totalPaddingLeft},${view.totalPaddingTop}",
+                span, linkMethod.invoke(view, x, y))
+            val now = android.os.SystemClock.uptimeMillis()
+            for ((action, time) in listOf(MotionEvent.ACTION_DOWN to now, MotionEvent.ACTION_UP to now + 50)) {
+                val event = MotionEvent.obtain(now, time, action, x, y, 0)
+                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            val intent = checkNotNull(Shadows.shadowOf(service.application).nextStartedActivity) { "No browser intent; selection=${view.selectionStart}..${view.selectionEnd}, focus=${view.hasWindowFocus()}" }
+            assertEquals(android.content.Intent.ACTION_VIEW, intent.action)
+            assertEquals(expectedUrl, intent.data.toString())
+            assertTrue(intent.hasCategory(android.content.Intent.CATEGORY_BROWSABLE))
+            assertTrue(intent.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        }
+        try {
+            service.javaClass.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(service)
+            val sourceText = "Open https://example.com/path here"
+            val node = AccessibilityNodeInfo.obtain(TextView(context), 17).apply {
+                packageName = context.packageName
+                isVisibleToUser = true
+                setBoundsInScreen(Rect(40, 40, 300, 100))
+                text = sourceText
+            }
+            val item = checkNotNull(node.captureAt(80, 60))
+            service.javaClass.getDeclaredMethod("showInline", BubbleCapture::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(service, item, false)
+            val preview = checkNotNull(field("inlineView")) as View
+            layout(preview)
+            val original = viewsIn(preview).filterIsInstance<TextView>().single { it.text.toString() == sourceText }
+            tapLink(original, "https://example.com/path")
+            assertSame(preview, field("inlineView"))
+            assertNull(field("panel"))
+            assertTrue(original.performLongClick())
+            val part = sourceText.indexOf("example")
+            android.text.Selection.setSelection(original.text as android.text.Spannable, part, part + 7)
+            buttonsIn(preview).single { it.text.toString() in setOf("Copy selection", "نسخ المحدد") }.performClick()
+            assertEquals("example", service.getSystemService(android.content.ClipboardManager::class.java)
+                .primaryClip?.getItemAt(0)?.text.toString())
+            assertNull(Shadows.shadowOf(service.application).nextStartedActivity)
+
+            val translation = "Read https://example.org/page now"
+            service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java, String::class.java,
+                Function0::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(service, item, translation, null, false, true)
+            val result = checkNotNull(field("inlineView")) as View
+            layout(result)
+            val resultText = viewsIn(result).filterIsInstance<TextView>().single { it.text.toString() == translation }
+            val resultOriginal = viewsIn(result).filterIsInstance<TextView>().single { it.text.toString() == sourceText }
+            tapLink(resultText, "https://example.org/page")
+            val resultSpan = (resultOriginal.text as android.text.Spanned)
+                .getSpans(0, resultOriginal.length(), android.text.style.URLSpan::class.java).single()
+            assertEquals("https://example.com/path", resultSpan.url)
+            for ((view, expected) in listOf(resultText to "Read", resultOriginal to "Open")) {
+                assertTrue(view.isTextSelectable)
+                assertTrue(view.performLongClick())
+                android.text.Selection.setSelection(view.text as android.text.Spannable, 0, 4)
+                val content = view.parent as android.view.ViewGroup
+                val selectionControls = content.getChildAt(content.indexOfChild(view) + 1)
+                assertEquals(View.VISIBLE, selectionControls.visibility)
+                buttonsIn(selectionControls).single { it.text.toString() in setOf("Copy selection", "نسخ المحدد") }.performClick()
+                assertEquals(expected, service.getSystemService(android.content.ClipboardManager::class.java)
+                    .primaryClip?.getItemAt(0)?.text.toString())
+            }
+        } finally { controller.destroy() }
+    }
+
     @Test fun openOrbitSurvivesKeyboardGeometryChange() {
         BubblePreferences.get(context).edit().putBoolean(BubblePreferences.ENABLED, true).commit()
         val controller = Robolectric.buildService(AiBubbleService::class.java).create()
@@ -1416,8 +1515,14 @@ class BubbleSizeOverlayTest {
             reply.complete("Ligne cible")
             main.idle()
             val scroll = (field("inlineView") as android.view.ViewGroup).getChildAt(0) as android.widget.ScrollView
-            val translated = (scroll.getChildAt(0) as android.view.ViewGroup).getChildAt(0) as TextView
-            assertEquals("Ligne cible", translated.text.toString())
+            fun text(label: String) = viewsIn(scroll).filterIsInstance<TextView>().single { it.text.toString() == label }
+            text("Ligne cible")
+            text("Target line")
+            val clipboard = service.getSystemService(android.content.ClipboardManager::class.java)
+            buttonsIn(scroll).single { it.text.toString() in setOf("نسخ الأصل", "Copy original") }.performClick()
+            assertEquals("Target line", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+            buttonsIn(scroll).single { it.text.toString() in setOf("نسخ الترجمة", "Copy translation") }.performClick()
+            assertEquals("Ligne cible", clipboard.primaryClip?.getItemAt(0)?.text.toString())
 
             handle.performLongClick()
             chooseMode(service, "الدردشة العائمة", "Floating chat")
@@ -1644,12 +1749,12 @@ class BubbleSizeOverlayTest {
             assertTrue(labels(resultCard).any { it.text.toString() == translatedLabel })
             val resultParams = resultCard.layoutParams as WindowManager.LayoutParams
             assertTrue(resultParams.width < 240 * service.resources.displayMetrics.density)
-            assertTrue(resultParams.height < 200 * service.resources.displayMetrics.density)
+            assertTrue(resultParams.height <= 360 * service.resources.displayMetrics.density)
             resultCard.measure(View.MeasureSpec.makeMeasureSpec(resultParams.width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(resultParams.height, View.MeasureSpec.EXACTLY))
             resultCard.layout(0, 0, resultParams.width, resultParams.height)
             val shortText = views(resultCard).filterIsInstance<android.widget.ScrollView>().single()
-            val shortControls = views(resultCard).filterIsInstance<android.widget.HorizontalScrollView>().single()
+            val shortControls = views(resultCard).filterIsInstance<android.widget.HorizontalScrollView>().single { it.parent === resultCard }
             val resultDivider = views(resultCard).single { it.tag == "lens_card_divider" }
             assertTrue(resultDivider.height > 0)
             assertEquals(0xFF4285F4.toInt(), (resultDivider.background as android.graphics.drawable.ColorDrawable).color)
@@ -1671,10 +1776,8 @@ class BubbleSizeOverlayTest {
             assertTrue(kotlin.math.abs(firstEdge - (shortControls.width - lastEdge)) <= 1)
             assertEquals(1, translationButtons.map { it.colorFilter }.distinct().size)
             val regenerateIndex = translationButtons.indexOfFirst { it.contentDescription.toString() in setOf("Regenerate", "إعادة إنشاء") }
-            val copyIndex = translationButtons.indexOfFirst { it.contentDescription.toString() in setOf("Copy", "نسخ") }
             assertTrue(regenerateIndex >= 0)
-            assertEquals(1, kotlin.math.abs(regenerateIndex - copyIndex))
-            assertFalse(labels(shortText).any { it.text.toString().contains("Target line") })
+            assertTrue(labels(shortText).any { it.text.toString() == "Target line" })
             // Regeneration uses the original selection even if the pinned preference changes.
             BubblePreferences.get(context).edit().putString(BubblePreferences.TRANSLATION_TARGET, "de").commit()
             shadow.setWindows(listOf(window))
@@ -1693,11 +1796,11 @@ class BubbleSizeOverlayTest {
             val longResult = "هذه نتيجة طويلة للترجمة يجب أن تظهر كاملة داخل البطاقة.\n".repeat(40) + "نهاية النص"
             val item = checkNotNull(source.captureAt(100, 100))
             val showResult = service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java,
-                String::class.java, Function0::class.java, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+                String::class.java, Function0::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
             val iconPrefs = BubblePreferences.get(context)
             iconPrefs.edit().putBoolean(BubblePreferences.COLORED_CARD_ICONS, true).commit()
             for (regenerate in listOf(null, { Unit })) {
-                showResult.invoke(service, item, longResult, regenerate, regenerate != null)
+                showResult.invoke(service, item, longResult, regenerate, regenerate != null, false)
                 val longCard = field("inlineView") as View
                 val params = longCard.layoutParams as WindowManager.LayoutParams
                 longCard.measure(View.MeasureSpec.makeMeasureSpec(params.width, View.MeasureSpec.EXACTLY),
@@ -1707,14 +1810,14 @@ class BubbleSizeOverlayTest {
                 val text = labels(scroll).first { it.text.toString() == longResult }
                 assertEquals(text.text.length, text.layout.getLineEnd(text.lineCount - 1))
                 assertTrue(scroll.height > 0)
-                val controls = views(longCard).filterIsInstance<android.widget.HorizontalScrollView>().single()
+                val controls = views(longCard).filterIsInstance<android.widget.HorizontalScrollView>().single { it.parent === longCard }
                 val divider = views(longCard).single { it.tag == "lens_card_divider" }
                 assertEquals(scroll.bottom, divider.top)
                 assertEquals(divider.bottom, controls.top)
                 assertTrue(divider.height > 0)
                 assertTrue(scroll.bottom <= controls.top)
                 assertTrue(controls.bottom <= longCard.height)
-                assertTrue(labels(scroll).all { it.textAlignment == View.TEXT_ALIGNMENT_CENTER })
+                assertTrue(labels(scroll).filterNot { it is Button }.all { it.textAlignment == View.TEXT_ALIGNMENT_CENTER })
                 if (regenerate != null) {
                     val icons = views(controls).filterIsInstance<android.widget.ImageButton>()
                     assertTrue(icons.size > 1)

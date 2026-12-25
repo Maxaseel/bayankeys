@@ -678,6 +678,22 @@ class BayanRepository(
     }
 
     // --- Smart Suggestions + Spell Correction + Cross-Layout Auto-Switch Detection ---
+    suspend fun glideCandidates(path: String, language: KeyboardLanguage): List<String> = withContext(Dispatchers.IO) {
+        val normalizedPath = normalizeForMatch(path, language)
+        if (normalizedPath.length < 2) return@withContext emptyList()
+        val imported = importedDictionaries?.glideWords(normalizedPath.take(1), language).orEmpty()
+        val seed = when (language) {
+            KeyboardLanguage.ARABIC -> com.example.data.local.SeedDictionary.arabicCoreWords
+            KeyboardLanguage.ENGLISH -> com.example.data.local.SeedDictionary.englishCoreWords
+            KeyboardLanguage.FRENCH -> com.example.data.local.SeedDictionary.frenchCoreWords
+            KeyboardLanguage.SPANISH -> com.example.data.local.SeedDictionary.spanishCoreWords
+            KeyboardLanguage.TURKISH -> com.example.data.local.SeedDictionary.turkishCoreWords
+        }
+        com.example.ime.GlideWordMatcher.rank(normalizedPath, imported + seed.map { it to 0 }) {
+            normalizeForMatch(it, language)
+        }
+    }
+
     suspend fun getSuggestions(
         composingWord: String,
         previousWord: String?,

@@ -125,8 +125,8 @@ class BubbleAppearanceTest {
             await("open tools after selecting dark") { bg(panel) == dark.background && title.currentTextColor == dark.text && bg(button) == dark.card }
             assertSame(panel, field("panel"))
             service.javaClass.getDeclaredMethod("showToolResult", BubbleCapture::class.java, String::class.java,
-                Function0::class.java, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
-                .invoke(service, capture, "hello friend", { Unit }, true)
+                Function0::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+                .invoke(service, capture, "hello friend", { Unit }, true, false)
             val result = field("inlineView") as View
             val resultText = all(result).filterIsInstance<TextView>().first { it.text.toString() == "hello friend" }
             assertEquals(dark.card, bg(result))

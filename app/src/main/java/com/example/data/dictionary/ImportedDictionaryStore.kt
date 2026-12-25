@@ -172,6 +172,25 @@ class ImportedDictionaryStore(private val context: Context) {
         return matches.sortedByDescending { it.second }.map { it.first }.distinct().take(limit)
     }
 
+    /** Bounded local candidate set for a glide starting on [prefix]. */
+    fun glideWords(prefix: String, layout: KeyboardLanguage, limit: Int = 8000): List<Pair<String, Int>> {
+        if (prefix.isBlank()) return emptyList()
+        val matches = mutableListOf<Pair<String, Int>>()
+        for (entry in mutableDictionaries.value.filter { it.layout == layout }) {
+            if (matches.size >= limit.coerceIn(1, 8000)) break
+            val file = File(folder, "${entry.id}.sqlite")
+            runCatching {
+                SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    db.rawQuery("SELECT word, frequency FROM words WHERE normalized >= ? AND normalized < ? ORDER BY frequency DESC LIMIT ?",
+                        arrayOf(prefix, prefix + "\uDBFF\uDFFF", (limit.coerceIn(1, 8000) - matches.size).toString())).use { cursor ->
+                        while (cursor.moveToNext()) matches.add(cursor.getString(0) to cursor.getInt(1))
+                    }
+                }
+            }
+        }
+        return matches.sortedByDescending { it.second }.distinctBy { it.first }.take(limit.coerceIn(1, 8000))
+    }
+
     private fun loadDictionaries(): List<ImportedDictionary> = folder.listFiles { f -> f.name.endsWith(".sqlite") }.orEmpty().mapNotNull { file ->
         runCatching {
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
