@@ -461,7 +461,7 @@ class BubbleSizeOverlayTest {
             val preview = lens.javaClass.getDeclaredMethod("getPreviewText").apply { isAccessible = true }
             val mainLooper = Shadows.shadowOf(Looper.getMainLooper())
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
-            mainLooper.idleFor(Duration.ofMillis(199))
+            mainLooper.idleFor(Duration.ofMillis(99))
             assertNull(preview.invoke(lens))
             mainLooper.idleFor(Duration.ofMillis(1))
             assertEquals("Target line", preview.invoke(lens))
@@ -470,11 +470,11 @@ class BubbleSizeOverlayTest {
 
             node.isPassword = true
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
-            mainLooper.idleFor(Duration.ofMillis(200))
+            mainLooper.idleFor(Duration.ofMillis(100))
             assertNull(preview.invoke(lens))
             node.isPassword = false
             service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
-            mainLooper.idleFor(Duration.ofMillis(200))
+            mainLooper.idleFor(Duration.ofMillis(100))
             assertEquals("Target line", preview.invoke(lens))
 
             // A release sample at the top of the screen must not move the visible lens.

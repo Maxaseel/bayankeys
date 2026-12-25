@@ -128,7 +128,7 @@ private const val DRAG_LENS_SIZE_DP = 40
 
 
 private const val CAPTURE_FLASH_MS = 260L
-private const val CAPTURE_HOLD_MS = 200L
+private const val CAPTURE_HOLD_MS = 100L
 
 class AiBubbleService : AccessibilityService() {
     private val app get() = application as BayanApplication
